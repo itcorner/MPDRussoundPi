@@ -1,0 +1,156 @@
+"""Installer package P4: tool/install_pi.py and install-pi-target.yml (docs/plans/general_open_installer.md)."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+import yaml
+
+from tool import install_host, install_pi
+
+ROOT = Path(__file__).resolve().parents[1]
+REVISION = "a" * 40
+SELECTION = {"kind": "release-image-candidate", "version": "1.0.0", "revision": REVISION}
+
+
+class FakePi:
+    """Answers the installer's commands; records the steps it ran."""
+
+    def __init__(self, tooling="absent", committed=None, failing=None):
+        self.tooling, self.committed, self.failing = tooling, committed, failing
+        self.steps = []
+
+    def __call__(self, argv, **kwargs):
+        if argv[0] == "ssh":
+            command = argv[-1]
+            if "bootstrap-pending" in command:
+                return Mock(returncode=0, stdout=self.tooling + "\n", stderr="")
+            if "deployment_state status" in command:
+                deployments = {} if self.committed is None else {"russound": {"committed": self.committed}}
+                return Mock(returncode=0, stdout=json.dumps({"blocked": False, "deployments": deployments}), stderr="")
+            if "rm -f" in command:
+                self.steps.append("finish")
+                return Mock(returncode=0, stdout="", stderr="")
+            raise AssertionError(command)
+        if argv[0].endswith("ansible-playbook"):
+            play = Path(argv[3]).name
+            extra = [argv[i + 1] for i, value in enumerate(argv) if value == "-e"]
+            self.steps.append((play, *extra))
+            return Mock(returncode=1 if play == self.failing else 0)
+        if argv[1:3] == ["-m", "tool.deployment_operator"]:
+            self.steps.append("operator-deploy")
+            return Mock(returncode=1 if self.failing == "operator" else 0)
+        if argv[1:3] == ["-m", "tool.deployment_images"]:
+            Path(argv[argv.index("--output") + 1]).write_text(json.dumps(SELECTION))
+            self.steps.append("resolve" + (" " + argv[-1] if "--version" in argv else ""))
+            return Mock(returncode=0)
+        raise AssertionError(argv)
+
+
+class InstallPiTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.base = Path(directory.name)
+        key = self.base / "key"
+        key.write_text("192.168.1.105 ssh-ed25519 AAAA\n")
+        self.folder = install_host.init("musicpi", "192.168.1.105", "musicpi", base=self.base, known_hosts_from=key)
+        self.said = []
+
+    def installer(self, pi, **kwargs):
+        return install_pi.Installer("musicpi", base=self.base, run=pi, say=self.said.append, **kwargs)
+
+    def test_a_new_pi_runs_every_step_in_order_and_you_approve_the_deploy(self):
+        pi = FakePi()
+        self.installer(pi).install()
+        spec, config, selection = (str(self.folder / name) for name in ("target.json", "russound_config.json",
+                                                                         "selection.json"))
+        self.assertEqual(pi.steps, [
+            "resolve",
+            ("install-pi.yml",),
+            ("bootstrap-deployment.yml", f"deployment_tools_revision={REVISION}"),
+            ("deploy-mdns.yml",),
+            ("deploy-web-tls.yml", "web_tls_start=true"),
+            ("deploy-updater.yml", f"updater_target_spec={spec}"),
+            ("install-pi-target.yml", f"install_spec_file={spec}", f"install_config_file={config}",
+             f"install_selection_file={selection}"),
+            "operator-deploy",
+            ("deploy-web-tls.yml", "web_tls_start=true"),
+            "finish",
+        ])
+        self.assertEqual(json.loads((self.folder / "russound_config.json").read_text())["controllers"],
+                         [{"id": 1, "zone_count": 6}])
+        self.assertTrue(any("Installed. Open https://musicpi.local" in line for line in self.said))
+
+    def test_a_rerun_skips_what_the_pi_already_has(self):
+        (self.folder / "selection.json").write_text(json.dumps(SELECTION))
+        pi = FakePi(tooling=REVISION, committed={"selection": {"candidate": SELECTION}})
+        self.installer(pi).install()
+        self.assertNotIn("resolve", pi.steps)
+        self.assertNotIn("operator-deploy", pi.steps)
+        self.assertFalse(any(isinstance(step, tuple) and step[0] in ("bootstrap-deployment.yml", "install-pi-target.yml")
+                             for step in pi.steps))
+        self.assertEqual(pi.steps[-1], "finish")
+
+    def test_stops_on_a_failed_step_or_a_foreign_installation(self):
+        for pi, message in ((FakePi(failing="install-pi.yml"), "install-pi.yml did not complete"),
+                            (FakePi(failing="operator"), "first deploy did not complete"),
+                            (FakePi(tooling="b" * 40), "not the release's"),
+                            (FakePi(tooling=REVISION, committed={"selection": {"candidate": {"other": 1}}}),
+                             "already runs another release")):
+            with self.subTest(message=message), self.assertRaisesRegex(install_pi.InstallError, message):
+                self.installer(pi).install()
+            self.assertNotIn("finish", pi.steps, "the marker stays until everything passed")
+
+    def test_explicit_version_and_minimal_config(self):
+        pi = FakePi()
+        self.installer(pi, version="1.0.0-rc.1", zones=4, inputs=3).install()
+        self.assertEqual(pi.steps[0], "resolve 1.0.0-rc.1")
+        config = json.loads((self.folder / "russound_config.json").read_text())
+        self.assertEqual(([zone["name"] for zone in config["zones"]], len(config["inputs"])),
+                         (["Zone 1", "Zone 2", "Zone 3", "Zone 4"], 3))
+        with self.assertRaisesRegex(install_pi.InstallError, "1 to 8"):
+            install_pi.minimal_config(9, 6)
+
+    def test_dev_channel_installs_the_newest_develop_build(self):
+        pi = FakePi()
+        original = FakePi.__call__
+        def call(self_, argv, **kwargs):
+            if argv[1:3] == ["-m", "tool.deployment_images"]:
+                self_.steps.append("resolve " + argv[argv.index("--channel") + 1])
+                Path(argv[argv.index("--output") + 1]).write_text(json.dumps(
+                    dict(SELECTION, kind="development-image-candidate")))
+                return Mock(returncode=0)
+            return original(self_, argv, **kwargs)
+        pi.__class__ = type("DevPi", (FakePi,), {"__call__": call})
+        self.installer(pi, channel="dev").install()
+        self.assertEqual(pi.steps[0], "resolve dev")
+        self.assertTrue(any("follows the Development channel by itself" in line for line in self.said))
+        with self.assertRaisesRegex(install_pi.InstallError, "Stable channel"):
+            self.installer(FakePi(), channel="dev", version="1.0.0")
+
+    def test_needs_the_host_folder(self):
+        with self.assertRaisesRegex(install_pi.InstallError, "install_host init"):
+            install_pi.Installer("kitchen", base=self.base, run=FakePi())
+
+
+class InstallPiTargetPlayTests(unittest.TestCase):
+    def setUp(self):
+        self.play = yaml.safe_load((ROOT / "ansible/playbooks/install-pi-target.yml").read_text())[0]
+        self.tasks = {task["name"]: task for task in self.play["tasks"]}
+
+    def test_runs_only_during_an_installation_and_never_overwrites(self):
+        guard = self.play["pre_tasks"][-1]
+        self.assertEqual(guard["ansible.builtin.assert"]["that"], ["install_marker.stat.exists"])
+        config = self.tasks["Install the web configuration only if none exists yet"]["ansible.builtin.copy"]
+        self.assertIs(config["force"], False)
+        self.assertEqual(self.tasks["Create the private secrets directory"]["ansible.builtin.file"]["mode"], "0700")
+        baseline = self.tasks["Render and install the protected Compose baseline"]["ansible.builtin.command"]["argv"]
+        self.assertEqual(baseline[1:3], ["-m", "tool.deployment_baseline"])
+        self.assertIn("rc == 0", self.tasks["Require a successful preflight"]["ansible.builtin.assert"]["that"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()
