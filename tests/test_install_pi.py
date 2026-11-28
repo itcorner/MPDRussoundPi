@@ -12,17 +12,21 @@ from tool import install_host, install_pi
 
 ROOT = Path(__file__).resolve().parents[1]
 REVISION = "a" * 40
-SELECTION = {"kind": "release-image-candidate", "version": "1.0.0", "revision": REVISION}
+SELECTION = {"kind": "release-image-candidate", "version": "1.0.0", "revision": "c" * 40}
 
 
 class FakePi:
     """Answers the installer's commands; records the steps it ran."""
 
-    def __init__(self, tooling="absent", committed=None, failing=None):
+    def __init__(self, tooling="absent", committed=None, failing=None, dirty="", pushed="  origin/develop"):
         self.tooling, self.committed, self.failing = tooling, committed, failing
+        self.dirty, self.pushed = dirty, pushed
         self.steps = []
 
     def __call__(self, argv, **kwargs):
+        if argv[0] == "git":
+            output = {"status": self.dirty, "rev-parse": REVISION, "branch": self.pushed}[argv[1]]
+            return Mock(returncode=0, stdout=output + "\n", stderr="")
         if argv[0] == "ssh":
             command = argv[-1]
             if "bootstrap-pending" in command:
@@ -97,7 +101,9 @@ class InstallPiTests(unittest.TestCase):
     def test_stops_on_a_failed_step_or_a_foreign_installation(self):
         for pi, message in ((FakePi(failing="install-pi.yml"), "install-pi.yml did not complete"),
                             (FakePi(failing="operator"), "first deploy did not complete"),
-                            (FakePi(tooling="b" * 40), "not the release's"),
+                            (FakePi(tooling="b" * 40), "not this checkout's"),
+                            (FakePi(dirty=" M tool/install_pi.py"), "local changes"),
+                            (FakePi(pushed=""), "not pushed"),
                             (FakePi(tooling=REVISION, committed={"selection": {"candidate": {"other": 1}}}),
                              "already runs another release")):
             with self.subTest(message=message), self.assertRaisesRegex(install_pi.InstallError, message):
