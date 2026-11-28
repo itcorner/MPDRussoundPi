@@ -360,7 +360,7 @@ Remove an explicit override to let browser edits take effect for that field.
 | `RUSSOUND_SERIAL_GID` | Host GID owning the serial device | required in the managed/standalone gateway layouts |
 | `RUSSOUND_CONFIG` | Config file path | `/config/russound_config.json` |
 | `RUSSOUND_STATE` | State file path | `/data/russound_state.json` |
-| `RUSSOUND_DEBUG` | Enable debug logging; Waitress remains the HTTP server and Flask's debugger is not enabled | image `false`; new dev profile `true`, prod layout `false` |
+| `RUSSOUND_DEBUG` | Enable debug logging; Waitress remains the HTTP server and Flask's debugger is not enabled | `false` in the image and both layouts; the dev profile takes `RUSSOUND_DEBUG=true` from the rendering environment |
 | `RUSSOUND_WAITRESS_THREADS` | Waitress worker threads | `24` |
 | `RUSSOUND_MAX_EVENT_STREAMS` | Max concurrent live-update (SSE) streams; capped at threads − 4 so page loads and API calls always have free threads | threads − 4 |
 | `RUSSOUND_TCP_USER_TIMEOUT_SECONDS` | Drop client connections whose sent data stays unacknowledged this long (Linux only, `0` disables) | `30` |

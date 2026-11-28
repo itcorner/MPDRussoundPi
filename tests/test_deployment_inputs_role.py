@@ -60,7 +60,9 @@ class DeploymentInputFilterTests(unittest.TestCase):
                      "deploy-playback-egress.yml", "setup-musicpi.yml"):
             raw = yaml.safe_load((ROOT / "ansible/playbooks" / name).read_text())[0]
             self.assertNotIn("vars", raw, name)
-            self.assertEqual(raw["pre_tasks"][0]["ansible.builtin.import_role"]["name"], "../roles/deployment_inputs")
+            # The single-host check comes first; input validation right after it.
+            self.assertEqual(raw["pre_tasks"][0]["name"], "Require exactly one selected Pi")
+            self.assertEqual(raw["pre_tasks"][1]["ansible.builtin.import_role"]["name"], "../roles/deployment_inputs")
         self.assertFalse(playbook("setup-musicpi.yml")["vars"]["mpd_russoundpi_manage_serial_gateway"])
 
 

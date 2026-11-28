@@ -68,7 +68,7 @@ class ContainerProfileTests(unittest.TestCase):
                 self.assertNotIn("build", web)
                 self.assertNotIn("depends_on", web)
                 self.assertNotIn("container_name", web)
-                self.assertEqual(web["environment"]["RUSSOUND_DEBUG"], str(profile == "dev").lower())
+                self.assertEqual(web["environment"]["RUSSOUND_DEBUG"], "false", "debug logging is opt-in")
                 self.assertEqual(web["environment"]["RUSSOUND_PLAYBACK_AGENTS"], "")
                 self.assertEqual(web["logging"]["options"], {"max-size": "10m", "max-file": "3"})
                 self.assertEqual(web["stop_grace_period"], "30s")

@@ -117,7 +117,10 @@ class WebTlsPlaybookTests(unittest.TestCase):
             self.assertIn("web_tls_start | bool", self.tasks[name]["when"], name)
         guard = self.tasks["Refuse to stop an nginx that serves more than Debian's default site"]
         self.assertIn("reject('equalto', '/etc/nginx/sites-enabled/default')", guard["ansible.builtin.assert"]["that"][0])
-        self.assertIn("Refuse to compete with the package's own Caddy service for the ports", self.tasks)
+        self.assertIn("Refuse to compete with a caddy.service that serves a changed Caddyfile", self.tasks)
+        for name in ("Record that this play disabled the package's Caddy default site (for the rollback)",
+                     "Stop and disable the package's Caddy default site, which serves nothing of ours"):
+            self.assertIn("web_tls_start | bool", self.tasks[name]["when"], name)
 
     def test_only_the_public_certificate_leaves_the_pi(self):
         fetches = [task for task in self.play["tasks"] if "ansible.builtin.fetch" in task]
@@ -130,12 +133,14 @@ class WebTlsPlaybookTests(unittest.TestCase):
 
     def test_rollback_runs_only_on_request_and_keeps_the_ca(self):
         rollback = [task for task in self.play["tasks"] if "rollback" in task.get("tags", [])]
-        self.assertEqual(len(rollback), 5)
+        self.assertEqual(len(rollback), 8, "proxy and timer, nginx (3), Caddy default site (3)")
         for task in rollback:
             self.assertIn("never", task["tags"], task["name"])
         self.assertFalse(any("web_tls_dir }}/ca" in yaml.safe_dump(task) for task in rollback), "devices stay trusted")
         reenable = self.tasks["Re-enable the nginx default site"]
         self.assertEqual(reenable["when"], "web_tls_nginx_marker.stat.exists", "only if this play disabled it")
+        caddy = self.tasks["Start the package's Caddy default site again"]
+        self.assertEqual(caddy["when"], "web_tls_caddy_marker.stat.exists", "only if this play disabled it")
 
 
 @unittest.skipUnless(ANSIBLE.is_file(), "local Ansible required")

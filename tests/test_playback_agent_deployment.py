@@ -25,7 +25,7 @@ class PlaybackAgentDeploymentTests(unittest.TestCase):
         return [task for task in play["tasks"] if module in task]
 
     def test_agent_play_only_stages_a_revision_pinned_candidate(self):
-        self.assertEqual(self.deploy["hosts"], "musicpi")
+        self.assertEqual(self.deploy["hosts"], "all", "any single Pi (fresh installation acceptance, gap 6)")
         self.assertFalse(self.deploy["become"])
         for task in self.deploy["tasks"]:
             self.assertNotIn("ansible.builtin.systemd_service", task)
@@ -134,7 +134,7 @@ class PlaybackAgentDeploymentTests(unittest.TestCase):
 
     def test_tls_proxy_is_separate_loopback_only_and_start_is_opt_in(self):
         play = playbook("deploy-playback-agent-proxy.yml")
-        self.assertEqual(play["hosts"], "musicpi")
+        self.assertEqual(play["hosts"], "all")
         self.assertTrue(play["become"])
         self.assertFalse(play["vars"]["playback_proxy_start"])
         environment = Environment(undefined=StrictUndefined)

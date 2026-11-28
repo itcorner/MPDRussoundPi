@@ -1,6 +1,6 @@
 ---
 - name: Retire only the playback agent while retaining files and credentials
-  hosts: musicpi
+  hosts: all
   become: false
   vars:
     ansible_python_interpreter: /usr/bin/python3
@@ -8,6 +8,13 @@
     playback_agent_environment:
       XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts['user_uid'] }}"
       DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ ansible_facts['user_uid'] }}/bus"
+  pre_tasks:
+    - name: Require exactly one selected Pi
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
+      tags: always
   tasks:
     - name: Require the existing non-root audio account
       ansible.builtin.assert:

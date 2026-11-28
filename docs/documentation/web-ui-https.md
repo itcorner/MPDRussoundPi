@@ -66,9 +66,22 @@ ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-web-tls.yml 
 ```
 
 The play prints the **CA SHA-256 fingerprint** and copies the public root
-certificate to `docker/secrets/musicpi-web-ca.crt` on the controller. It
-verifies `https://<pi>/status` with the CA pinned, the redirect on port 80
-and the trust page.
+certificate to `docker/secrets/<inventory host>-web-ca.crt` on the controller
+(`musicpi-web-ca.crt` for the reference Pi; one file per Pi, so a second Pi
+never overwrites the first one's copy). It verifies `https://<pi>/status` with
+the CA pinned, the redirect on port 80 and the trust page. On a new Pi this
+play runs before the first deploy: then no web app answers yet, the HTTPS
+check accepts the proxy's 502 (certificate and CA are still verified) and the
+play asks to be rerun after the first deploy.
+
+If the `caddy` package's own `caddy.service` runs its unchanged default site
+(it starts on port 80 when the package is installed), `web_tls_start=true`
+stops and disables it like nginx's default site, and `--tags rollback` starts
+it again. A changed `/etc/caddy/Caddyfile` is refused.
+
+The playbooks for the Pi (`deploy-mdns.yml`, `deploy-web-tls.yml`, the
+playback and audio plays) run on any single inventory host; select it with
+`--limit` or a dedicated inventory.
 
 Inputs (defaults in `ansible/roles/deployment_inputs/defaults/web_tls.yml`):
 `web_tls_dns_names` (default `<hostname>.local`, `<hostname>`),
