@@ -5,12 +5,16 @@
 #   ansible-playbook -i <inventory> ansible/playbooks/install-pi.yml --limit <pi>
 #
 # Refuses a Pi that already has an installation before changing anything. Rerunning
-# after an interruption is safe. A needed reboot stops the play (never an automatic
-# reboot): reboot the Pi, then run the same command again.
+# after an interruption is safe. A reboot the image's updates need happens automatically:
+# this is a new card with nothing running yet (user, 2026-11-29). Only installer runs
+# reboot (their marker); the Pi system updates of an installed Pi never do.
 - name: Prepare a new Raspberry Pi for MPDRussoundPi (checks and packages)
   hosts: all
   become: true
-  gather_facts: true
+  # Facts are gathered below without sudo: a fresh image has no passwordless sudo yet, and
+  # gathering them with become would fail with Ansible's bare "Missing sudo password"
+  # before the check that explains the fix (first installer run, 2026-11-29).
+  gather_facts: false
   vars:
     install_pi_min_free_bytes: "{{ 4 * 1024 ** 3 }}"
     install_pi_docker_key_url: https://download.docker.com/linux/debian/gpg
@@ -36,6 +40,24 @@
           - ansible_play_hosts_all | length == 1
         fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
       tags: always
+    - name: Gather facts without sudo
+      ansible.builtin.setup:
+      become: false
+    - name: Check passwordless sudo for the SSH user
+      ansible.builtin.command:
+        argv: [sudo, -n, "true"]
+      become: false
+      changed_when: false
+      register: install_pi_sudo
+      failed_when: false
+    - name: Explain how to allow passwordless sudo
+      ansible.builtin.assert:
+        that:
+          - install_pi_sudo.rc == 0
+        fail_msg: >-
+          The tooling needs passwordless sudo for {{ ansible_user | default('the SSH user') }}.
+          On the Pi run: echo '{{ ansible_user | default('musicpi') }} ALL=(ALL) NOPASSWD: ALL' |
+          sudo tee /etc/sudoers.d/010_{{ ansible_user | default('musicpi') }}-nopasswd
   tasks:
     # ------------------------------------------------------------------ step 1: checks
 
@@ -49,23 +71,6 @@
           Found {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}
           ({{ ansible_facts.architecture }}); the installer supports Raspberry Pi OS Lite
           (64-bit) based on Debian 13 only.
-
-    - name: Require passwordless sudo for the SSH user
-      ansible.builtin.command:
-        argv: [sudo, -n, "true"]
-      become: false
-      changed_when: false
-      register: install_pi_sudo
-      failed_when: false
-
-    - name: Explain how to allow passwordless sudo
-      ansible.builtin.assert:
-        that:
-          - install_pi_sudo.rc == 0
-        fail_msg: >-
-          The tooling needs passwordless sudo for {{ ansible_user | default('the SSH user') }}.
-          On the Pi run: echo '{{ ansible_user | default('musicpi') }} ALL=(ALL) NOPASSWD: ALL' |
-          sudo tee /etc/sudoers.d/010_{{ ansible_user | default('musicpi') }}-nopasswd
 
     - name: Require enough free space on the root file system
       ansible.builtin.assert:
@@ -165,12 +170,29 @@
       register: install_pi_reboot
       changed_when: false
 
-    - name: Stop until the Pi was rebooted (never rebooted automatically)
+    - name: Inspect the installer marker before rebooting
+      ansible.builtin.stat:
+        path: /var/lib/mpdrussoundpi-install/pending
+      register: install_pi_reboot_marker
+      when: install_pi_reboot.stdout == 'needed'
+
+    - name: Reboot the new Pi and wait until it is back (installer runs only)
+      ansible.builtin.reboot:
+        msg: "MPDRussoundPi installer: rebooting for the image's updates"
+        reboot_timeout: 900
+        post_reboot_delay: 15
+      when:
+        - install_pi_reboot.stdout == 'needed'
+        - install_pi_reboot_marker.stat.exists | default(false)
+
+    - name: Stop when a reboot is needed outside an installer run
       ansible.builtin.fail:
         msg: >-
-          The updates need a reboot. Reboot the Pi (sudo reboot), wait until it is reachable
-          again, then run the same installer command; it continues from here.
-      when: install_pi_reboot.stdout == 'needed'
+          The updates need a reboot, and this Pi is not being installed; reboot it yourself
+          (sudo reboot), then run the same command again.
+      when:
+        - install_pi_reboot.stdout == 'needed'
+        - not (install_pi_reboot_marker.stat.exists | default(false))
 
     # ----------------------------------------------------------- step 2: Docker repository
 

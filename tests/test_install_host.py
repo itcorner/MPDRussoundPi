@@ -49,6 +49,7 @@ class InstallHostTests(unittest.TestCase):
         self.assertEqual(host["ansible_ssh_common_args"],
                          f"-o UserKnownHostsFile={folder / 'known_hosts'} -o StrictHostKeyChecking=yes")
         self.assertEqual(host["web_tls_ca_copy"], str(folder / "web-ca.crt"))
+        self.assertEqual(host["ansible_python_interpreter"], "/usr/bin/python3")
         spec = json.loads((folder / "target.json").read_text())
         self.assertEqual(specification(spec), spec)
         self.assertEqual((spec["gateway"], spec["publish_host"], spec["adopt"]), ("managed", "127.0.0.1", False))

@@ -18,13 +18,19 @@ class InstallPiPlayTests(unittest.TestCase):
         return self.tasks[self.names.index(name)]
 
     def test_one_pi_with_facts(self):
-        self.assertEqual((self.play["hosts"], self.play["become"], self.play["gather_facts"]), ("all", True, True))
+        self.assertEqual((self.play["hosts"], self.play["become"], self.play["gather_facts"]), ("all", True, False))
+        # Facts and the sudo check run without sudo, so a fresh image gets the explanation, not a bare error.
+        pre = self.play["pre_tasks"]
+        self.assertEqual([task["name"] for task in pre[1:]], [
+            "Gather facts without sudo", "Check passwordless sudo for the SSH user",
+            "Explain how to allow passwordless sudo"])
+        self.assertTrue(all(task.get("become") is False for task in pre[1:3]))
         self.assertEqual(self.play["pre_tasks"][0]["ansible.builtin.assert"]["that"],
                          ["ansible_play_hosts_all | length == 1"])
 
     def test_every_check_and_the_refusal_come_before_any_change(self):
         first_change = self.names.index("Prepare the installer's private directory")
-        for name in ("Require Raspberry Pi OS Lite 64-bit on Debian 13 (trixie)", "Explain how to allow passwordless sudo",
+        for name in ("Require Raspberry Pi OS Lite 64-bit on Debian 13 (trixie)",
                      "Require enough free space on the root file system",
                      "Require a synchronised clock (package signatures and certificates depend on it)",
                      "Refuse a Pi that already has an installation"):
@@ -35,14 +41,22 @@ class InstallPiPlayTests(unittest.TestCase):
         self.assertIn("/var/lib/mpdrussoundpi-operations", markers)
         self.assertIn("/opt/mpdrussoundpi-deploy", markers)
 
-    def test_a_needed_reboot_stops_and_nothing_reboots_automatically(self):
-        text = (ROOT / "ansible/playbooks/install-pi.yml").read_text()
-        self.assertNotIn("ansible.builtin.reboot", text)
-        self.assertNotIn("systemctl reboot", text)
-        stop = self.task("Stop until the Pi was rebooted (never rebooted automatically)")
-        self.assertEqual(stop["when"], "install_pi_reboot.stdout == 'needed'")
-        self.assertLess(self.names.index("Stop until the Pi was rebooted (never rebooted automatically)"),
+    def test_a_needed_reboot_happens_automatically_only_during_an_installation(self):
+        reboot = self.task("Reboot the new Pi and wait until it is back (installer runs only)")
+        self.assertEqual(reboot["when"], ["install_pi_reboot.stdout == 'needed'",
+                                          "install_pi_reboot_marker.stat.exists | default(false)"])
+        self.assertGreaterEqual(reboot["ansible.builtin.reboot"]["reboot_timeout"], 600)
+        stop = self.task("Stop when a reboot is needed outside an installer run")
+        self.assertIn("not (install_pi_reboot_marker.stat.exists | default(false))", stop["when"])
+        marker = self.task("Inspect the installer marker before rebooting")["ansible.builtin.stat"]["path"]
+        self.assertEqual(marker, "/var/lib/mpdrussoundpi-install/pending")
+        # The marker is written before the reboot check, and everything after it continues after the reboot.
+        self.assertLess(self.names.index("Mark the installation as in progress"),
+                        self.names.index("Reboot the new Pi and wait until it is back (installer runs only)"))
+        self.assertLess(self.names.index("Reboot the new Pi and wait until it is back (installer runs only)"),
                         self.names.index("Install the fixed package list without recommended extras"))
+        text = (ROOT / "ansible/playbooks/install-pi.yml").read_text()
+        self.assertEqual(text.count("ansible.builtin.reboot:"), 1)
         self.assertIn("linux-image-|raspi-firmware", self.task("Check whether the upgrade needs a reboot")["ansible.builtin.shell"])
 
     def test_docker_key_is_checked_before_the_repository_is_trusted(self):
