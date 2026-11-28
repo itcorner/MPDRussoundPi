@@ -14,6 +14,7 @@ confirmed by the user on 2026-11-28 as recommended.
 |---|---|---|
 | 2026-11-28 | P1: `ansible/playbooks/install-pi.yml` (checks, upgrade with reboot stop, Docker repository with pinned key fingerprint, fixed package list, system MPD disabled, resumable marker `/var/lib/mpdrussoundpi-install/pending`) | Implemented; refusal verified on the reference Pi (`changed=0`). The full run needs a freshly flashed card: the spare card already carries the manual test installation and is refused too. |
 | 2026-11-28 | P2: `tool/deployment_baseline.py` (render from the target spec and a registry selection with a clean environment, both layout additions, checks, install root 0600, never replaces) | Implemented; the real render of the shipped Compose files is accepted by `ComposeDeployment` (contract test). Byte comparison with the fresh card's hand-made baseline follows on the card. |
+| 2026-11-28 | P3: `tool/install_host.py` (`init`/`show`: `~/.config/russound/<host>/` with inventory, pinned known hosts, target spec with the reference layout, evidence; host key confirmed on the terminal or imported; never replaces) and `web_tls_ca_copy` for the CA copy | Implemented; an inventory created for the reference Pi (key imported) connects with strict host-key checking and points the CA copy into its folder. |
 
 ## Goal for 1.0.0
 
