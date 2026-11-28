@@ -236,16 +236,17 @@ all missing or undocumented install steps:
 |---|---|---|---|
 | 2 | No passwordless `sudo` in the current image | 2 | prerequisites, installer part 1 |
 | 3, 4 | Packages and upgrade are manual; no fixed package list | 2 | installer part 1 |
-| 5 | Bootstrap needs `python3-packaging`; a failed run blocks a rerun | 3.1 | `bootstrap-deployment.yml` |
-| 6 | mDNS and HTTPS plays bound to `hosts: musicpi` | 3.2, 3.3 | playbooks, installer principle "several Pis" |
-| 7 | Caddy's default site runs after installation | 3.3 | prerequisites, installer part 1 |
-| 8 | HTTPS play checks `/status` before the first deploy exists | 3.3 | `deploy-web-tls.yml`, `web-ui-https.md` |
-| 9 | Referenced baseline procedure does not exist | 3.4 | `container-deployment.md` |
+| 5 | Bootstrap needs `python3-packaging`; a failed run blocks a rerun (**fixed** 2026-11-28: installed by the bootstrap; an unfinished bootstrap resumes with the same revision) | 3.1 | `bootstrap-deployment.yml` |
+| 6 | mDNS and HTTPS plays bound to `hosts: musicpi` (**fixed** 2026-11-28: all seven Pi plays run on any single host; the CA copy is per inventory host) | 3.2, 3.3 | playbooks, installer principle "several Pis" |
+| 7 | Caddy's default site runs after installation (**fixed** 2026-11-28: an unchanged default site is stopped on start, restored by rollback) | 3.3 | prerequisites, installer part 1 |
+| 8 | HTTPS play checks `/status` before the first deploy exists (**fixed** 2026-11-28: accepts the proxy's 502 without a web app and asks for a rerun) | 3.3 | `deploy-web-tls.yml`, `web-ui-https.md` |
+| 9 | Referenced baseline procedure does not exist (**fixed** 2026-11-28: written as "Prepare the target baseline") | 3.4 | `container-deployment.md` |
 | 11 | Preflight needs the `docker` group | 3.4 | `container-deployment.md` |
 | 12 | **Bug:** managed-gateway preflight cannot pass through `deploy-dev.yml` (**fixed** 2026-11-28: the probe task runs as root for serial gateways) | 3.4 | `deploy-dev.yml` |
 | 13 | Review names `"host": "fixture"` (**fixed** 2026-11-28: the target's own host name) | 3.7 | `tool/deployment_compose.py` |
 | 16 | Manual SSH needs the per-host known-hosts file | 3 | docs, installer |
 | 19 | No supported audio activation (known) | 4 | installer part 2 |
+| – | The baseline rendered from `compose.dev.yml` enabled debug logging (**fixed** 2026-11-28: `RUSSOUND_DEBUG` is opt-in) | 3.4 | `compose.dev.yml` |
 
 **Fix before `0.9.0`?** None is required: they concern a new installation,
 which `0.9.0` does not claim to support, and the bug (12) has a documented

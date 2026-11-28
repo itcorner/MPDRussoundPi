@@ -20,12 +20,25 @@
       ansible.builtin.stat:
         path: /opt/mpdrussoundpi-deploy
       register: deployment_tools_destination
+    # A bootstrap that failed part way (for example while creating the venv) leaves this
+    # marker with its revision; only that same bootstrap may continue over its own checkout.
+    - name: Read an unfinished bootstrap of this play, if any
+      ansible.builtin.slurp:
+        src: /var/lib/mpdrussoundpi-deploy/bootstrap-pending
+      register: deployment_tools_pending
+      failed_when: false
     - name: Refuse implicit replacement of existing trusted tooling
       ansible.builtin.assert:
         that:
-          - not deployment_tools_destination.stat.exists
           - not deployment_tools_destination.stat.islnk | default(false)
-        fail_msg: Existing or partial tooling requires separate administrative review; no replacement or cleanup is automatic.
+          - >-
+            not deployment_tools_destination.stat.exists or
+            (deployment_tools_pending.content is defined and
+             (deployment_tools_pending.content | b64decode | trim) == deployment_tools_revision)
+        fail_msg: >-
+          Existing tooling, or a partial bootstrap of a different revision, requires separate
+          administrative review; no replacement or cleanup is automatic. An unfinished bootstrap
+          continues only with the same deployment_tools_revision.
   tasks:
     - name: Require target Python suitable for the deployment Ansible controller
       ansible.builtin.command:
@@ -34,6 +47,32 @@
           - -c
           - "import sys; assert sys.version_info >= (3, 11), 'Deployment tooling requires Python 3.11+'"
       changed_when: false
+    - name: Install the Python packaging module that Ansible's pip module needs
+      # Not in Raspberry Pi OS Lite; every play that builds a venv with ansible.builtin.pip needs it.
+      ansible.builtin.shell: |
+        set -eu
+        if dpkg-query -W -f='${Status}' python3-packaging 2>/dev/null | grep -q 'install ok installed'; then
+          echo present
+        else
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-packaging >/dev/null
+          echo installed
+        fi
+      register: deployment_tools_packaging
+      changed_when: deployment_tools_packaging.stdout == 'installed'
+    - name: Prepare the private bootstrap marker directory
+      ansible.builtin.file:
+        path: /var/lib/mpdrussoundpi-deploy
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+    - name: Mark this bootstrap as unfinished until the tooling is complete
+      ansible.builtin.copy:
+        dest: /var/lib/mpdrussoundpi-deploy/bootstrap-pending
+        content: "{{ deployment_tools_revision }}\n"
+        owner: root
+        group: root
+        mode: "0600"
     - name: Fetch only the approved tooling commit
       ansible.builtin.git:
         repo: https://github.com/itcorner/MPDRussoundPi.git
@@ -62,3 +101,7 @@
       loop:
         - /var/lib/mpdrussoundpi-deploy
         - /var/lib/mpdrussoundpi-operations
+    - name: Mark the bootstrap as complete
+      ansible.builtin.file:
+        path: /var/lib/mpdrussoundpi-deploy/bootstrap-pending
+        state: absent

@@ -234,8 +234,10 @@ backend layout publishes its gateway on a reviewed host address/port. Web defaul
 they must also have separate data directories and non-conflicting host ports.
 
 None of these files contains `build`. Starting containers never implicitly
-builds an application image. The development profile enables debug logging;
-the production layout disables it. Every container rotates Docker logs at
+builds an application image. Debug logging is off in both layouts; the
+development profile enables it only when rendered with `RUSSOUND_DEBUG=true`
+(new installations render their baseline from it and must not log at debug
+level). Every container rotates Docker logs at
 10 MiB, three files. Updated runtime source implements the following logging
 and configuration contract; older pinned images do not acquire it on redeploy.
 
@@ -266,7 +268,7 @@ still opens the existing setup UI and never triggers an automatic rewrite.
 
 | Component | Destination and level |
 |---|---|
-| Web | stdout plus optional `RUSSOUND_LOG_FILE`; DEBUG in development, WARNING/errors plus essential health/security events in production. Files rotate at 10 MiB plus five backups. Waitress serves both modes; no Flask debugger. |
+| Web | stdout plus optional `RUSSOUND_LOG_FILE`; DEBUG only when enabled (`RUSSOUND_DEBUG=true`), otherwise WARNING/errors plus essential health/security events in production. Files rotate at 10 MiB plus five backups. Waitress serves both modes; no Flask debugger. |
 | Native playback agent / supervisor | stderr, captured by the user-service journal; same production minimum, with explicit `--debug` for development. No implicit log files. |
 | Interactive audio/MPD setup commands | stderr at INFO for requested setup actions, DEBUG with `--debug`; imports/`--help` do not configure logging. |
 | Protocol-frame audit | Separate explicit opt-in via saved config; 5 MiB plus three backups. Ordinary reruns preserve that choice. Disabling an existing audit requires the separately approved, backed-up migration. |
@@ -776,6 +778,57 @@ environment. The newer checkout remains retained under its upgrade path.
 Interrupted restore or uncertain state requires inspection before any retry;
 neither playbook removes old or partial trees automatically.
 
+### Prepare the target baseline (first install)
+
+A first install needs a protected, fully rendered Compose baseline on the
+target. This is the procedure used for the fresh installation acceptance
+(2026-11-28, [result](../plans/general_done_fresh-install-acceptance.md)); the
+installer planned for `1.0.0` will automate it. Run everything on the Pi, from
+the trusted tooling checkout (`/opt/mpdrussoundpi-deploy`), after
+`bootstrap-deployment.yml`, `deploy-web-tls.yml` and `deploy-updater.yml`.
+
+1. **Directories.** Create `<data_dir>/config`, `data` and `logs` owned by the
+   service UID/GID (mode `0755`) and `<data_dir>/secrets` (mode `0700`). Write
+   the web configuration to `<data_dir>/config/russound_config.json`; check it
+   with `validate_russound_config` before the first deploy.
+2. **Render.** Use the same files and interpolation environment as the Ansible
+   preview (`ansible/roles/container_dev/tasks/main.yml`): `compose.dev.yml`
+   plus `compose.gateway.yml` for a managed USB gateway (`compose.dummy.yml`
+   for dummy, nothing more for external), a clean environment and no `.env`
+   file. For the managed gateway on the reference layout:
+
+   ```sh
+   cd /opt/mpdrussoundpi-deploy
+   sudo env -i PATH=/usr/bin:/bin COMPOSE_DISABLE_ENV_FILE=1 \
+     RUSSOUND_WEB_IMAGE=<web reference from the selection> \
+     RUSSOUND_SER2NET_IMAGE=<ser2net reference from the selection> \
+     RUSSOUND_PLATFORM=linux/arm64 RUSSOUND_DATA_DIR=/srv/russound \
+     RUSSOUND_UID=1000 RUSSOUND_GID=1000 \
+     RUSSOUND_PUBLISH_HOST=127.0.0.1 RUSSOUND_PUBLISH_PORT=8000 \
+     RUSSOUND_SERIAL_DEVICE=/dev/ttyUSB0 RUSSOUND_SERIAL_GID=20 \
+     RUSSOUND_SERIAL_OPTIONS= RUSSOUND_PLAYBACK_AGENTS= \
+     RUSSOUND_ALLOWED_HOSTS= RUSSOUND_ALLOWED_ORIGINS= RUSSOUND_TRUSTED_PROXY_COUNT=0 \
+     docker compose --env-file /dev/null --project-name russound \
+       -f compose.dev.yml -f compose.gateway.yml config --format json > /root/russound-compose.json
+   ```
+
+   The references are the selection's exact `repository@sha256:…` index
+   references. Debug logging stays off (`RUSSOUND_DEBUG` unset).
+3. **Add the two accepted layout additions** to the web service, exactly as
+   described under [Deploy, rerun and update](#deploy-rerun-and-update): the
+   updater socket mount, and the HTTPS layout (loopback listener, which the
+   render above already has, `RUSSOUND_TRUSTED_PROXY_COUNT` `"1"`,
+   `RUSSOUND_REQUIRE_HTTPS_LOGIN` `"true"` and the `/run/web-tls` mount). On a
+   first install they are part of the baseline, not a later `layout_change`.
+4. **Install** the result as root, mode `0600`, at the path the target
+   specification names (for example
+   `/etc/mpdrussoundpi-deploy/russound-compose.json`), and remove the
+   temporary copy.
+5. **Preflight** with `deploy-dev.yml -e russound_action=preflight` (see
+   [Explicit target preflight](#explicit-target-preflight)), then write the
+   target specification below and run the first operator `deploy` without
+   `--update`.
+
 ### Explicit target specification
 
 Create a private controller JSON file, mode `0600`, containing exactly these
@@ -939,7 +992,7 @@ docker compose --env-file /dev/null -p russound-backend \
 chmod 600 /absolute/private/backend-baseline.json
 ```
 
-Use the protected target-baseline preparation procedure above to install these
+Use the [target baseline procedure](#prepare-the-target-baseline-first-install) to install these
 reviewed bytes on the backend. `COMPOSE_DISABLE_ENV_FILE=1` and a clean, explicit
 interpolation environment prevent accidental ambient settings; the Ansible
 preview supplies that complete environment automatically.

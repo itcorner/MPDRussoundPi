@@ -8,9 +8,21 @@
 # Roll back to plain HTTP (keeps the CA, so devices stay trusted):
 #   ... --tags rollback
 - name: Configure HTTPS for the web UI
-  hosts: musicpi
+  hosts: all
   become: true
   pre_tasks:
+    - name: Require exactly one selected Pi
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
+      tags: always
+    - name: Require an inventory host name usable as the controller's CA file name
+      ansible.builtin.assert:
+        that:
+          - inventory_hostname is match('^[a-z0-9][a-z0-9.-]{0,62}$')
+        fail_msg: "Use a plain inventory host name (lowercase letters, digits, dots, dashes)."
+      tags: always
     - name: Validate web TLS inputs
       ansible.builtin.import_role:
         name: ../roles/deployment_inputs
@@ -36,11 +48,27 @@
     - name: Inspect system services
       ansible.builtin.service_facts:
 
-    - name: Refuse to compete with the package's own Caddy service for the ports
+    # Installing the caddy package starts its default site on port 80. An unchanged package
+    # Caddyfile serves nothing of ours and is stopped like nginx's default site (on start);
+    # a changed one may serve something else and is left to the administrator.
+    - name: Check whether the running caddy.service serves only the package's default Caddyfile
+      ansible.builtin.shell: |
+        set -eu
+        packaged=$(dpkg-query -W -f='${Conffiles}\n' caddy | awk '$1 == "/etc/caddy/Caddyfile" {print $2}')
+        current=$(md5sum /etc/caddy/Caddyfile | cut -d' ' -f1)
+        if [ -n "$packaged" ] && [ "$packaged" = "$current" ]; then echo default; else echo changed; fi
+      register: web_tls_caddy_site
+      changed_when: false
+      check_mode: false
+      when: ansible_facts.services['caddy.service'].state | default('inactive') == 'running'
+
+    - name: Refuse to compete with a caddy.service that serves a changed Caddyfile
       ansible.builtin.assert:
         that:
-          - ansible_facts.services['caddy.service'].state | default('inactive') != 'running'
-        fail_msg: "caddy.service (the package's default site) is running; stop and disable it first."
+          - web_tls_caddy_site is skipped or web_tls_caddy_site.stdout == 'default'
+        fail_msg: >-
+          caddy.service is running with a changed /etc/caddy/Caddyfile; move that site behind the
+          web proxy or stop and disable caddy.service by hand.
 
     - name: Ensure the tool, certificate and proxy data directories exist
       ansible.builtin.file:
@@ -102,7 +130,8 @@
     - name: Copy only the public CA certificate to the controller
       ansible.builtin.fetch:
         src: "{{ web_tls_dir }}/ca/ca.crt"
-        dest: "{{ playbook_dir }}/../../docker/secrets/musicpi-web-ca.crt"
+        # One copy per inventory host, so a second Pi never overwrites the first one's CA.
+        dest: "{{ playbook_dir }}/../../docker/secrets/{{ inventory_hostname }}-web-ca.crt"
         flat: true
       when: not ansible_check_mode
 
@@ -177,6 +206,26 @@
         enabled: false
       when: web_tls_nginx_sites is not skipped and web_tls_nginx_sites.files is defined
 
+    - name: Record that this play disabled the package's Caddy default site (for the rollback)
+      ansible.builtin.copy:
+        content: "caddy.service default site disabled by deploy-web-tls.yml\n"
+        dest: "{{ web_tls_dir }}/package-caddy-disabled"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - web_tls_start | bool
+        - web_tls_caddy_site is not skipped
+
+    - name: Stop and disable the package's Caddy default site, which serves nothing of ours
+      ansible.builtin.systemd_service:
+        name: caddy.service
+        state: stopped
+        enabled: false
+      when:
+        - web_tls_start | bool
+        - web_tls_caddy_site is not skipped
+
     - name: Start and enable the web proxy
       ansible.builtin.systemd_service:
         name: "{{ web_tls_unit }}.service"
@@ -195,19 +244,42 @@
         - web_tls_start | bool
         - not ansible_check_mode
 
+    # On a new Pi this play runs before the first deploy, so no web app answers yet: the proxy
+    # then returns 502, which still proves the certificate, the CA and the listener.
+    - name: Check whether the web app answers on its loopback port
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ web_tls_upstream_port }}/status"
+        status_code: 200
+      register: web_tls_upstream
+      failed_when: false
+      when:
+        - web_tls_start | bool
+        - not ansible_check_mode
+
     - name: Verify the web UI over HTTPS with the CA pinned
       ansible.builtin.uri:
         url: "https://{{ web_tls_ip_addresses[0] }}:{{ web_tls_https_port }}/status"
         ca_path: "{{ web_tls_dir }}/ca/ca.crt"
         validate_certs: true
-        status_code: 200
+        status_code: "{{ [200] if web_tls_upstream.status | default(-1) == 200 else [502] }}"
       register: web_tls_https_check
       retries: 5
       delay: 2
-      until: web_tls_https_check.status == 200
+      until: web_tls_https_check.status in ([200] if web_tls_upstream.status | default(-1) == 200 else [502])
       when:
         - web_tls_start | bool
         - not ansible_check_mode
+
+    - name: Say that the web app check waits for the first deploy
+      ansible.builtin.debug:
+        msg: >-
+          HTTPS and the certificate work, but no web app answers on port {{ web_tls_upstream_port }}
+          yet (a new installation). Rerun this play with web_tls_start=true after the first deploy
+          to check the web UI through the proxy.
+      when:
+        - web_tls_start | bool
+        - not ansible_check_mode
+        - web_tls_upstream.status | default(-1) != 200
 
     - name: Verify plain HTTP redirects and the CA page is served
       ansible.builtin.uri:
@@ -268,5 +340,25 @@
     - name: Forget the nginx marker
       ansible.builtin.file:
         path: "{{ web_tls_dir }}/nginx-disabled"
+        state: absent
+      tags: [never, rollback]
+
+    - name: Check whether this play disabled the package's Caddy default site
+      ansible.builtin.stat:
+        path: "{{ web_tls_dir }}/package-caddy-disabled"
+      register: web_tls_caddy_marker
+      tags: [never, rollback]
+
+    - name: Start the package's Caddy default site again
+      ansible.builtin.systemd_service:
+        name: caddy.service
+        state: started
+        enabled: true
+      when: web_tls_caddy_marker.stat.exists
+      tags: [never, rollback]
+
+    - name: Forget the Caddy marker
+      ansible.builtin.file:
+        path: "{{ web_tls_dir }}/package-caddy-disabled"
         state: absent
       tags: [never, rollback]
