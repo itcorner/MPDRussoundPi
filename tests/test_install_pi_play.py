@@ -41,14 +41,22 @@ class InstallPiPlayTests(unittest.TestCase):
         self.assertIn("/var/lib/mpdrussoundpi-operations", markers)
         self.assertIn("/opt/mpdrussoundpi-deploy", markers)
 
-    def test_a_needed_reboot_stops_and_nothing_reboots_automatically(self):
-        text = (ROOT / "ansible/playbooks/install-pi.yml").read_text()
-        self.assertNotIn("ansible.builtin.reboot", text)
-        self.assertNotIn("systemctl reboot", text)
-        stop = self.task("Stop until the Pi was rebooted (never rebooted automatically)")
-        self.assertEqual(stop["when"], "install_pi_reboot.stdout == 'needed'")
-        self.assertLess(self.names.index("Stop until the Pi was rebooted (never rebooted automatically)"),
+    def test_a_needed_reboot_happens_automatically_only_during_an_installation(self):
+        reboot = self.task("Reboot the new Pi and wait until it is back (installer runs only)")
+        self.assertEqual(reboot["when"], ["install_pi_reboot.stdout == 'needed'",
+                                          "install_pi_reboot_marker.stat.exists | default(false)"])
+        self.assertGreaterEqual(reboot["ansible.builtin.reboot"]["reboot_timeout"], 600)
+        stop = self.task("Stop when a reboot is needed outside an installer run")
+        self.assertIn("not (install_pi_reboot_marker.stat.exists | default(false))", stop["when"])
+        marker = self.task("Inspect the installer marker before rebooting")["ansible.builtin.stat"]["path"]
+        self.assertEqual(marker, "/var/lib/mpdrussoundpi-install/pending")
+        # The marker is written before the reboot check, and everything after it continues after the reboot.
+        self.assertLess(self.names.index("Mark the installation as in progress"),
+                        self.names.index("Reboot the new Pi and wait until it is back (installer runs only)"))
+        self.assertLess(self.names.index("Reboot the new Pi and wait until it is back (installer runs only)"),
                         self.names.index("Install the fixed package list without recommended extras"))
+        text = (ROOT / "ansible/playbooks/install-pi.yml").read_text()
+        self.assertEqual(text.count("ansible.builtin.reboot:"), 1)
         self.assertIn("linux-image-|raspi-firmware", self.task("Check whether the upgrade needs a reboot")["ansible.builtin.shell"])
 
     def test_docker_key_is_checked_before_the_repository_is_trusted(self):

@@ -12,11 +12,12 @@ confirmed by the user on 2026-11-28 as recommended.
 
 | Date | Package | State |
 |---|---|---|
-| 2026-11-28 | P1: `ansible/playbooks/install-pi.yml` (checks, upgrade with reboot stop, Docker repository with pinned key fingerprint, fixed package list, system MPD disabled, resumable marker `/var/lib/mpdrussoundpi-install/pending`) | Implemented; refusal verified on the reference Pi (`changed=0`). The full run needs a freshly flashed card: the spare card already carries the manual test installation and is refused too. |
+| 2026-11-28 | P1: `ansible/playbooks/install-pi.yml` (checks, upgrade with reboot, Docker repository with pinned key fingerprint, fixed package list, system MPD disabled, resumable marker `/var/lib/mpdrussoundpi-install/pending`) | Implemented; refusal verified on the reference Pi (`changed=0`). The full run needs a freshly flashed card: the spare card already carries the manual test installation and is refused too. |
 | 2026-11-28 | P2: `tool/deployment_baseline.py` (render from the target spec and a registry selection with a clean environment, both layout additions, checks, install root 0600, never replaces) | Implemented; the real render of the shipped Compose files is accepted by `ComposeDeployment` (contract test). Byte comparison with the fresh card's hand-made baseline follows on the card. |
 | 2026-11-28 | P3: `tool/install_host.py` (`init`/`show`: `~/.config/russound/<host>/` with inventory, pinned known hosts, target spec with the reference layout, evidence; host key confirmed on the terminal or imported; never replaces) and `web_tls_ca_copy` for the CA copy | Implemented; an inventory created for the reference Pi (key imported) connects with strict host-key checking and points the CA copy into its folder. |
 | 2026-11-28 | P4: `tool/install_pi.py` (one command: resolve the release, minimal web configuration per D6, `install-pi.yml`, bootstrap, mDNS, HTTPS, updater, `install-pi-target.yml`, the first operator deploy approved by the user, HTTPS check, marker removed; reruns skip tooling and deploy when present) and `ansible/playbooks/install-pi-target.yml` (directories, config never overwritten, baseline, preflight; only while the installer marker exists) | Implemented; on the reference Pi the target play refuses without an installer run (`changed=0`) and the read-only state queries work. The complete run is the acceptance on a freshly flashed card. |
 | 2026-11-29 | P4 fix: the Pi's tooling comes from the controller checkout's commit (clean `tool/` and `ansible/`, pushed), not from the image's commit. Images are only rebuilt when they change, so the `dev` image can be older than the tooling (found before the first run: `dev` stayed at `b85f1c8` after tooling-only merges). `--channel dev` installs the newest develop build; a dev installation follows the Development channel by itself. | Implemented |
+| 2026-11-29 | First run on the fresh card: passwordless sudo now explained before anything needs it (facts gathered without sudo); the image's updates needed a reboot, which the installer now does by itself and continues (installer runs only) | Implemented |
 
 ## Goal for 1.0.0
 
@@ -86,8 +87,10 @@ Steps, each idempotent and reported:
    deb822 source), then a fixed list with `--no-install-recommends`
    (`docker-ce docker-ce-cli containerd.io docker-compose-plugin git caddy
    nftables openssl mpd pipewire python3-venv python3-packaging`); the system
-   `mpd` service stays disabled. Full upgrade first; a needed reboot is
-   reported and the play stops until the user reboots (no automatic reboot).
+   `mpd` service stays disabled. Full upgrade first; a needed reboot happens
+   automatically during an installer run (changed by the user on 2026-11-29 after
+   the first run stopped there: a new card has nothing running yet), and the play
+   continues once the Pi is back.
 3. **Tooling, mDNS, HTTPS, updater:** the existing plays in order
    (`bootstrap-deployment`, `deploy-mdns`, `deploy-web-tls` with start,
    `deploy-updater`), reusing their checks.

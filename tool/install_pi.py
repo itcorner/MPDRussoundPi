@@ -5,7 +5,7 @@
 
 Runs, from the Pi's folder ``~/.config/russound/<host>/`` (tool/install_host.py):
 
-1. ``install-pi.yml``: checks, upgrade (stops for a needed reboot), packages
+1. ``install-pi.yml``: checks, upgrade (reboots the new Pi itself if needed), packages
 2. the trusted tooling at this controller checkout's commit (``bootstrap-deployment.yml``); the
    plays come from the same checkout, so both sides match. The images have their own commit
    (an image is only rebuilt when it changes).
@@ -17,9 +17,9 @@ Runs, from the Pi's folder ``~/.config/russound/<host>/`` (tool/install_host.py)
 8. ``deploy-web-tls.yml`` again, now checking the web app through the proxy
 9. the installer marker is removed: the Pi counts as installed
 
-Every step can run again; after an interruption (for example the reboot stop) the same
+Every step can run again; after an interruption (for example a network error) the same
 command continues. Steps 2 and 7 are skipped when the Pi already has them. Nothing is
-approved on your behalf and nothing reboots automatically.
+approved on your behalf; only the new Pi reboots by itself, for the image's updates.
 """
 
 import argparse
