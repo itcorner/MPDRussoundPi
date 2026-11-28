@@ -7,6 +7,7 @@ import sys
 import tempfile
 import types
 import unittest
+from playbackfixtures import installed_commands
 from unittest.mock import Mock, patch
 
 
@@ -14,10 +15,9 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "mpdrussoundpi/russound"
 fake_mpd = types.ModuleType("mpd")
 fake_mpd.MPDError = type("MPDError", (Exception,), {})
 fake_mpd.MPDClient = Mock()
-with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
-    with patch.dict(sys.modules, {"mpd": fake_mpd}):
-        audit = importlib.import_module("playbackaudit")
-        routes = importlib.import_module("lib.streamroute")
+with patch.dict(sys.modules, {"mpd": fake_mpd}):
+    audit = importlib.import_module("mpdrussoundpi.russound.playbackaudit")
+    routes = importlib.import_module("mpdrussoundpi.russound.lib.streamroute")
 
 
 class PlaybackAuditTests(unittest.TestCase):
@@ -163,10 +163,12 @@ class PlaybackAuditTests(unittest.TestCase):
         self.assertEqual(json.loads((self.output / "summary.json").read_text())["status"], "snapshot")
 
     def test_service_is_independent_of_playback_units_and_not_started(self):
-        with patch.object(audit.Path, "home", return_value=self.directory):
+        with patch.object(audit.Path, "home", return_value=self.directory), \
+                installed_commands(self.directory, "playback-audit") as bin_dir:
             with patch.object(audit.subprocess, "run") as run:
                 path = audit.install_service(self.config, self.output, 72)
         text = path.read_text()
+        self.assertIn(f'ExecStart="{bin_dir / "playback-audit"}" ', text)
         self.assertIn("Restart=on-failure", text)
         self.assertIn("--output", text)
         self.assertNotIn("Requires=", text)

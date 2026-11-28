@@ -7,13 +7,15 @@ import subprocess
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "mpdrussoundpi/russound"
-with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
-    with patch.dict(sys.modules, {"mpd": Mock()}):
-        supervisor = importlib.import_module("mpdsupervisor")
+with patch.dict(sys.modules, {"mpd": Mock()}):
+    supervisor = importlib.import_module("mpdrussoundpi.russound.mpdsupervisor")
 
 
 class SupervisorTests(unittest.TestCase):
     def setUp(self):
+        logging_patcher = patch.object(supervisor, "configure_console")
+        logging_patcher.start()
+        self.addCleanup(logging_patcher.stop)
         patcher = patch.object(supervisor, "MPDBackend")
         self.api = patcher.start().return_value
         self.addCleanup(patcher.stop)

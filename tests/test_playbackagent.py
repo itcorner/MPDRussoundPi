@@ -15,8 +15,7 @@ from unittest.mock import Mock, patch
 from test_playbackstatus import status
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "mpdrussoundpi/russound"
-with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
-    agent = importlib.import_module("lib.playbackagent")
+agent = importlib.import_module("mpdrussoundpi.russound.lib.playbackagent")
 
 TOKEN = "test-service-token-" + "x" * 32
 
@@ -81,9 +80,34 @@ class PlaybackAgentTests(unittest.TestCase):
 
     def test_identity_and_token_are_required(self):
         for identity, token in (("MusicPi", TOKEN), ("x/y", TOKEN), ("musicpi", ""),
-                                ("musicpi", "x" * 32 + "\n"), ("musicpi", "\u00e9" * 32)):
+                                ("musicpi", "x" * 31), ("musicpi", "x" * 4097),
+                                ("musicpi", "x" * 32 + "\n"), ("musicpi", "\u00e9" * 32),
+                                ("musicpi", "x" * 32 + "\x7f"), ("musicpi", "x" * 32 + " ")):
             with self.assertRaises(ValueError):
                 agent.create_app(self.observer, identity, token)
+        for size in (32, 4096):
+            app = agent.create_app(self.observer, "musicpi", "x" * size)
+            response = app.test_client().get("/v1/health", headers={"Authorization": "Bearer " + "x" * size})
+            self.assertEqual(response.status_code, 200)
+
+    def test_cli_rejects_credentials_before_opening_config_or_creating_ledger(self):
+        with tempfile.TemporaryDirectory() as directory:
+            token = Path(directory) / "private-token"
+            ledger = Path(directory) / "operations.sqlite"
+            config = Path(directory) / "missing-config.json"
+            for identity, value in (("musicpi", "short-secret"), ("MusicPi", TOKEN),
+                                    ("musicpi", TOKEN + "\n\n")):
+                token.write_text(value)
+                result = subprocess.run([
+                    sys.executable, "-m", "mpdrussoundpi.russound.playbackagent", str(config),
+                    "--agent-id", identity, "--token-file", str(token),
+                    "--operations-db", str(ledger),
+                ], capture_output=True, text=True, timeout=5, cwd=SCRIPTS.parents[1])
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Invalid agent identity or service token file", result.stderr)
+                self.assertNotIn(value.strip(), result.stdout + result.stderr)
+                self.assertFalse(ledger.exists())
+                self.assertFalse(config.exists())
 
     def test_cold_inventory_and_single_output_are_cached(self):
         self.observer.tick()
@@ -223,6 +247,55 @@ class PlaybackAgentTests(unittest.TestCase):
         self.collector.close.assert_called_once()
         with self.assertRaises(RuntimeError):
             self.observer.start()
+
+    def test_audio_refresh_precedes_unchanged_freshness_deadline(self):
+        with patch.object(agent.time, "monotonic", return_value=100):
+            self.observer.tick()
+        self.assertEqual(agent.AUDIO_REFRESH_INTERVAL_SECONDS, 20)
+        self.assertEqual(self.observer._audio_due, 120)
+        first = replace(self.collector.outputs[0], readiness=status.Probe(
+            "ok", "fixture", status.TimedValue("fixture", 100.4, status.Readiness())))
+        self.collector.outputs = (first,)
+        self.collector.refresh.reset_mock()
+        with patch.object(agent.time, "monotonic", return_value=119.9):
+            self.observer.tick()
+        self.assertFalse(any(call.kwargs.get("audio") for call in self.collector.refresh.call_args_list))
+        with patch.object(agent.time, "monotonic", return_value=120.1):
+            self.observer.tick()
+        self.collector.refresh.assert_any_call(audio=True, playback=False)
+        self.assertAlmostEqual(self.observer._audio_due, 140.1)
+        self.assertFalse(self.observer.snapshot().outputs[0].to_dict(122)["audio"]["readiness"]["stale"])
+
+        refreshed = replace(first, readiness=status.Probe(
+            "ok", "fixture", status.TimedValue("fixture", 122, status.Readiness())))
+        self.collector.outputs = (refreshed,)
+        with patch.object(agent.time, "monotonic", return_value=122.1):
+            self.observer.tick()
+        report = self.observer.snapshot().outputs[0].to_dict(130.5)["audio"]["readiness"]
+        self.assertTrue(report["value"]["ready"])
+        self.assertFalse(report["stale"])
+
+    def test_scheduled_audio_refresh_does_not_extend_old_observation_freshness(self):
+        with patch.object(agent.time, "monotonic", return_value=100):
+            self.observer.tick()
+        self.collector.outputs = (replace(self.collector.outputs[0], readiness=status.Probe(
+            "ok", "fixture", status.TimedValue("fixture", 100, status.Readiness()))),)
+        with patch.object(agent.time, "monotonic", return_value=120):
+            self.observer.tick()
+        published = self.observer.snapshot().outputs[0]
+        self.assertFalse(published.to_dict(129.999)["audio"]["readiness"]["stale"])
+        self.assertTrue(published.to_dict(130)["audio"]["readiness"]["stale"])
+        self.assertTrue(published.to_dict(131)["audio"]["readiness"]["value"]["ready"])
+
+        self.collector.outputs = (replace(published, readiness=status.Probe(
+            "error", "fixture", last_known=published.readiness.current,
+            error=status.ObservationError("audio_unavailable", "Audio inspection failed."))),)
+        with patch.object(agent.time, "monotonic", return_value=131):
+            self.observer.tick()
+        failed = self.observer.snapshot().outputs[0].to_dict(131)["audio"]["readiness"]
+        self.assertTrue(failed["stale"])
+        self.assertEqual(failed["status"], "error")
+        self.assertIsNone(failed["value"])
 
     def test_unexpected_scheduler_failure_is_explicit_and_sanitized(self):
         with patch.object(self.observer, "tick", side_effect=TypeError("private")):
@@ -369,10 +442,10 @@ class PlaybackAgentTests(unittest.TestCase):
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             process = subprocess.Popen([
-                sys.executable, str(SCRIPTS / "playbackagent.py"),
+                sys.executable, "-m", "mpdrussoundpi.russound.playbackagent",
                 str(Path(directory) / "missing.json"), "--agent-id", "musicpi",
                 "--token-file", str(token_file), "--port", str(port),
-            ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=SCRIPTS.parents[1])
             try:
                 deadline = time.monotonic() + 5
                 while True:
@@ -401,7 +474,7 @@ class PlaybackAgentTests(unittest.TestCase):
 class PlaybackFavoritesAgentTests(unittest.TestCase):
     def setUp(self):
         import test_mpdbackend as backend_tests
-        from lib.playbackoperations import OperationManager
+        from mpdrussoundpi.russound.lib.playbackoperations import OperationManager
         backend_tests.MPDBackendTests.setUp(self)
         self.config["outputs"][1].pop("default_station")
         self.path.write_text(json.dumps(self.config))
@@ -551,6 +624,152 @@ class PlaybackFavoritesAgentTests(unittest.TestCase):
         self.assertEqual(updated.configured_db, -12)
         self.assertIs(updated.playback, original.playback)
         self.assertEqual(self.get("/v1/outputs/output_0").json["output"]["gain"]["configured_db"], -12)
+
+
+class FakeHost:
+    """Stands in for the host collector; serving a request must never collect."""
+
+    def __init__(self):
+        self.document = {key: value for key, value in json.loads(
+            (Path(__file__).parent / "fixtures/host-info-v1.json").read_text())["agent_response"].items()
+            if key not in ("api_version", "agent_id", "epoch")}
+        self.refresh = Mock()
+        self.refresh_due = Mock()
+
+    def snapshot(self):
+        return self.document
+
+
+class PlaybackAgentHostRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.backend = Mock()
+        self.observer = agent.AgentObserver("unused.json", backend=self.backend)
+        self.addCleanup(self.observer.close)
+        self.host = FakeHost()
+        self.auth = {"Authorization": "Bearer " + TOKEN}
+        self.client = agent.create_app(self.observer, "musicpi", TOKEN, None, self.host).test_client()
+
+    def test_capability_is_advertised_only_with_a_collector(self):
+        with_host = self.client.get("/v1/capabilities", headers=self.auth).json
+        self.assertEqual(with_host["read_features"][-1], "host_info")
+        without = agent.create_app(self.observer, "musicpi", TOKEN).test_client()
+        self.assertNotIn("host_info", without.get("/v1/capabilities", headers=self.auth).json["read_features"])
+
+    def test_host_route_requires_authentication_like_every_route(self):
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            response = self.client.get("/v1/host", headers=headers)
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
+        self.host.refresh.assert_not_called()
+
+    def test_host_route_returns_identity_and_cached_sections_without_collecting(self):
+        response = self.client.get("/v1/host", headers=self.auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        health = self.client.get("/v1/health", headers=self.auth).json
+        body = response.json
+        self.assertEqual((body["api_version"], body["agent_id"], body["epoch"]), (1, "musicpi", health["epoch"]))
+        self.assertEqual({key: value for key, value in body.items() if key not in ("api_version", "agent_id", "epoch")},
+                         self.host.document)
+        self.host.refresh.assert_not_called()
+        self.host.refresh_due.assert_not_called()
+
+    def test_host_route_is_read_only_and_takes_no_parameters(self):
+        self.assertEqual(self.client.get("/v1/host?refresh=1", headers=self.auth).status_code, 400)
+        self.assertEqual(self.client.post("/v1/host", headers=self.auth, json={}).status_code, 405)
+        self.assertEqual(self.client.get("/v1/host/extra", headers=self.auth).status_code, 404)
+
+    def test_host_route_does_not_exist_without_a_collector(self):
+        client = agent.create_app(self.observer, "musicpi", TOKEN).test_client()
+        self.assertEqual(client.get("/v1/host", headers=self.auth).status_code, 404)
+
+    def test_command_line_can_disable_host_information(self):
+        with tempfile.TemporaryDirectory() as directory:
+            token = Path(directory) / "token"
+            token.write_text(TOKEN)
+            result = subprocess.run([
+                sys.executable, "-m", "mpdrussoundpi.russound.playbackagent", "--help",
+            ], capture_output=True, text=True, timeout=20, cwd=SCRIPTS.parents[1])
+        self.assertIn("--disable-host-info", result.stdout)
+
+
+class PlaybackAgentAudioRouteTests(unittest.TestCase):
+    def setUp(self):
+        from mpdrussoundpi.russound.lib.outputconfig import parse_configuration
+        from playbackfixtures import configuration
+        self.parse = lambda config: parse_configuration(json.dumps(config).encode())
+        self.config = self.parse(configuration())
+        self.backend = Mock()
+        self.backend.configuration_snapshot.return_value = (self.config, (), "a" * 64)
+        self.backend.favorites.return_value = ((), "a" * 64, "b" * 64)
+        self.observer = agent.AgentObserver("unused.json", backend=self.backend)
+        self.addCleanup(self.observer.close)
+        patcher = patch.object(agent, "PlaybackCollector", return_value=FakeCollector())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.auth = {"Authorization": "Bearer " + TOKEN}
+        self.client = agent.create_app(self.observer, "musicpi", TOKEN, audio=True).test_client()
+
+    def test_capability_is_opt_in_for_the_factory_and_listed_last(self):
+        self.assertEqual(self.client.get("/v1/capabilities", headers=self.auth).json["read_features"][-1], "audio_info")
+        plain = agent.create_app(self.observer, "musicpi", TOKEN).test_client()
+        self.assertNotIn("audio_info", plain.get("/v1/capabilities", headers=self.auth).json["read_features"])
+        self.assertEqual(plain.get("/v1/audio", headers=self.auth).status_code, 404)
+
+    def test_route_serves_the_cached_description_with_identity_and_revision(self):
+        self.assertEqual(self.client.get("/v1/audio", headers=self.auth).status_code, 503, "nothing observed yet")
+        self.observer.tick()
+        response = self.client.get("/v1/audio", headers=self.auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        body = response.json
+        self.assertEqual((body["api_version"], body["agent_id"], body["config_revision"]), (1, "musicpi", "a" * 64))
+        self.assertEqual(set(body), {"api_version", "agent_id", "epoch", "config_revision", "devices", "outputs"})
+        self.assertEqual([item["id"] for item in body["outputs"]], ["front", "rear"])
+        self.backend.configuration_snapshot.assert_called_once()  # the request never read the configuration
+
+    def test_route_requires_authentication_and_is_read_only(self):
+        self.observer.tick()
+        for headers in ({}, {"Authorization": "Bearer wrong"}):
+            self.assertEqual(self.client.get("/v1/audio", headers=headers).status_code, 401)
+        self.assertEqual(self.client.get("/v1/audio?x=1", headers=self.auth).status_code, 400)
+        self.assertEqual(self.client.post("/v1/audio", headers=self.auth, json={}).status_code, 405)
+
+    def test_description_follows_the_configuration_revision_and_clears_when_invalid(self):
+        self.observer.tick()
+        first = self.observer.audio_info()
+        self.observer._config_due = 0
+        self.observer.tick()
+        self.assertIs(self.observer.audio_info(), first, "an unchanged revision keeps the cached description")
+        changed = copy_config_with_output_label(self.parse)
+        self.backend.configuration_snapshot.return_value = (changed, (), "c" * 64)
+        self.observer._config_due = 0
+        self.observer.tick()
+        self.assertEqual(self.observer.audio_info()[0], "c" * 64)
+        self.backend.configuration_snapshot.side_effect = agent.BackendError("invalid")
+        self.observer._config_due = 0
+        self.observer.tick()
+        self.assertIsNone(self.observer.audio_info())
+        self.assertEqual(self.client.get("/v1/audio", headers=self.auth).status_code, 503)
+
+    def test_a_description_problem_never_breaks_the_playback_inventory(self):
+        with patch.object(agent, "describe_audio", side_effect=TypeError("unexpected shape")):
+            self.observer.tick()
+        self.assertIsNone(self.observer.audio_info())
+        self.assertEqual(self.observer.snapshot().error_code, "ok")
+        self.assertIsNotNone(self.observer.snapshot().outputs)
+
+    def test_command_line_can_disable_audio_information(self):
+        result = subprocess.run([sys.executable, "-m", "mpdrussoundpi.russound.playbackagent", "--help"],
+                                capture_output=True, text=True, timeout=20, cwd=SCRIPTS.parents[1])
+        self.assertIn("--disable-audio-info", result.stdout)
+
+
+def copy_config_with_output_label(parse):
+    from playbackfixtures import configuration
+    config = configuration()
+    config["outputs"][0]["label"] = "Renamed"
+    return parse(config)
 
 
 if __name__ == "__main__":

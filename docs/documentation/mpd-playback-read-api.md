@@ -11,7 +11,7 @@ valid. Production S07 writes were enabled with approval on 2026-10-17;
 S07 is done and production-verified by the user on that date.
 Changes to this baseline require updating this document and its
 [contract fixtures](../../tests/fixtures/playback-read-v1.json) together.
-See the [implementation plan](../plans/general_open_mpd-web-integration.md).
+See the [implementation plan](../plans/general_done_mpd-web-integration.md).
 
 ## 1. Scope and component boundaries
 
@@ -110,8 +110,10 @@ are a different domain, not defined by this read contract.
 | `GET /v1/capabilities` | Capabilities object |
 | `GET /v1/outputs` | Inventory envelope |
 | `GET /v1/outputs/{output_id}` | Same envelope metadata with `output` instead of `outputs` |
+| `GET /v1/host` | Host information, only when `host_info` is advertised (see [Host information](#host-information)) |
+| `GET /v1/audio` | Audio hardware description, only when `audio_info` is advertised (see [Audio hardware](#audio-hardware)) |
 
-All four routes require configured service authentication. Under selected D06,
+All routes require configured service authentication. Under selected D06,
 TLS terminates at Caddy on the Pi and forwards to the loopback-only agent; the
 Docker client trusts the self-signed certificate using `tls_ca_file` with
 hostname validation enabled. Proxy and credential provisioning remain part of
@@ -134,7 +136,9 @@ claim audio readiness. Configuration health is reported by inventory errors.
 `api_version`, `agent_id`, `epoch`, `read_features`, `write_operations`.
 
 Initial `read_features` lists `inventory`, `playback`, `now_playing`,
-`audio_diagnostics`; `write_operations` is `[]`. Metadata capability does not
+`audio_diagnostics`, plus `host_info` when the agent serves `GET /v1/host` and `audio_info` when it
+serves `GET /v1/audio` (additive capabilities: clients that do not know it ignore it, and a client
+must not call the route unless it is advertised); `write_operations` is `[]`. Metadata capability does not
 mean every station supplies tags. Optional diagnostics that are unsupported
 are omitted from the feature list and have explicit `unsupported` probe status.
 Do not advertise writes before their handlers, authentication and semantics
@@ -168,6 +172,57 @@ after valid inventory establishes the ID is absent.
 Desired control state is published separately under `control` when writes are
 enabled (see the [operations API](./mpd-playback-operations-api.md)). A station label is not
 now-playing metadata.
+
+### Host information
+
+`GET /v1/host` returns `api_version`, `agent_id`, `epoch`, `snapshot_at` and one
+**probe object** (below) per section: `system`, `cpu`, `memory`, `temperature`,
+`power`, `disk`, `network`, `clock`. Values are read by a background collector
+every few seconds (CPU, memory, temperature, system 5 to 10 s; network 10 s;
+disk, power and clock 30 s); the route returns the cache and never starts a
+probe. `unsupported` means the host has no such source (no `vcgencmd`, thermal
+zone, NetworkManager or Wi-Fi), which is not an error. `last_known` is always
+null. Failed probes use `error.code` `probe_failed` with a fixed message.
+
+| Section | `value` fields |
+| --- | --- |
+| `system` | `model`, `os`, `kernel` (printable ASCII, at most 64 characters, or null), `uptime_seconds`, `cores` |
+| `cpu` | `cores`, `load` (1, 5, 15 minutes), `busy_percent` (null until two samples exist), `frequency_mhz` |
+| `memory` | `total_bytes`, `available_bytes`, `swap_total_bytes`, `swap_used_bytes` |
+| `temperature` | `celsius` |
+| `power` | `raw` (hexadecimal `get_throttled` value), `now` and `since_boot`, each with `under_voltage`, `frequency_capped`, `throttled`, `soft_temperature_limit` |
+| `disk` | `total_bytes`, `free_bytes` of the root file system |
+| `network` | `state` (`connected`, `disconnected`, `no_uplink`), `interface_type` (`wifi`, `ethernet`, `other`, null), `addresses` (global IPv4/IPv6 of the uplink interface as `{family, address, prefix}`, or null when unavailable), `wifi` (`signal_dbm`, `link_rate_mbps`, `band`; null unless Wi-Fi) |
+| `clock` | `synchronized` |
+
+**Never reported:** MAC addresses, serial number, machine id, boot id, host
+name, the Wi-Fi network name, its channel, the gateway and DNS servers, secrets
+and file paths. The collector never requests the network name, never triggers a
+Wi-Fi scan (`nmcli ... --rescan no`), runs only fixed commands without a shell
+and never takes the playback mutation lock. `--disable-host-info` turns the
+route and capability off. The proxy must allow `GET`/`HEAD /v1/host`; a proxy
+from before this route returns 403 or 404 for it, which the web reports as
+`unavailable`. Fixture and schema:
+[host-info-v1.json](../../tests/fixtures/host-info-v1.json).
+
+### Audio hardware
+
+`GET /v1/audio` returns `api_version`, `agent_id`, `epoch`, `config_revision`,
+`devices` and `outputs`. It is built from the validated admin configuration at
+the revision named by `config_revision`, with an allowlist, so it changes only
+when the configuration does.
+
+| Field | Content |
+| --- | --- |
+| `devices[]` | One per configured sound card: `profile` (card profile, printable ASCII, at most 64 characters, or null), `usb` (`vendor` and `product`, four lowercase hex digits each, or null: a model identifier shared by every unit of the model) and `sinks[]` |
+| `sinks[]` | `id`, `description`, `card_channels` and `output_channels` (channel names such as `FL`, `FR`, `FC`, `LFE`, or null when unusual), `remix` |
+| `outputs[]` | `id` and `sink`: which sink each output plays through |
+
+**Never reported:** the device `name` (it can embed the USB serial number and
+bus path), serial numbers, file paths, ports and anything else in the file.
+`--disable-audio-info` turns the route and capability off. The proxy must allow
+`GET`/`HEAD /v1/audio`; an older proxy returns 403 or 404, which the web reports
+as unavailable. Fixture: [audio-info-v1.json](../../tests/fixtures/audio-info-v1.json).
 
 ### Probe object (playback and each audio subprobe)
 
@@ -353,7 +408,7 @@ At the S02/S03 local acceptance checkpoint, the collector/helpers and agent
 were tested on Pi loopback with a separate config copy, while web modules and
 production transport/migration were still future work. The later production
 deployment is recorded in the
-[implementation plan](../plans/general_open_mpd-web-integration.md). Use
+[implementation plan](../plans/general_done_mpd-web-integration.md). Use
 the Pi script directory's existing `lib` import layout initially; do not perform
 an unrelated package migration. Agent dependency manifest belongs with Pi
 scripts. Web client dependencies stay in web requirements; the Docker image

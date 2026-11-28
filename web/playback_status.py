@@ -4,21 +4,35 @@ from datetime import datetime, timezone
 from http.client import HTTPException
 import ipaddress
 import json
-import logging
 import math
 import re
+import socket
 import ssl
 import threading
+import time
 from typing import Any, Callable, cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
-from mpdrussoundpi.russound.lib.tunein import TuneInCatalog
+from mpdrussoundpi.common.tunein import TuneInCatalog
 from web.config_types import env_str
+from web.audio_status import Invalid as AudioInvalid, validate_audio_response
+from web.host_status import snapshot_view, validate_host_response
+from mpdrussoundpi.common.servicecredentials import read_service_token
 
 POLL_INTERVAL_SECONDS = 2.0
 REQUEST_TIMEOUT_SECONDS = 2.0
+# Host facts change slowly and have their own state, so they are fetched less often and
+# never touch the playback revision or its change events.
+HOST_POLL_INTERVAL_SECONDS = 10.0
+HOST_STALE_AFTER_SECONDS = HOST_POLL_INTERVAL_SECONDS * 3
+# The audio hardware description only changes with the configuration, so it is refetched
+# when the configuration revision changes and otherwise rarely. The proxy certificate is
+# observed with one verified TLS handshake per hour.
+AUDIO_POLL_INTERVAL_SECONDS = 60.0
+CERTIFICATE_POLL_INTERVAL_SECONDS = 3600.0
+KNOWN_READ_FEATURES = frozenset({"inventory", "playback", "now_playing", "audio_diagnostics", "host_info", "audio_info"})
 AGENT_ID_PATTERN = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 WRITE_ACTIONS = {"play", "pause", "stop", "set_gain", "set_tunein_station", "select_favorite"}
 FAVORITE_ACTIONS = {"add_favorite", "remove_favorite", "move_favorite"}
@@ -118,7 +132,10 @@ class PlaybackAgentConfig:
 
     @classmethod
     def from_environment(cls) -> tuple[PlaybackAgentConfig, ...] | None:
-        raw_value = env_str("RUSSOUND_PLAYBACK_AGENTS")
+        return cls.from_json(env_str("RUSSOUND_PLAYBACK_AGENTS"))
+
+    @classmethod
+    def from_json(cls, raw_value: str | None) -> tuple[PlaybackAgentConfig, ...] | None:
         if raw_value is None:
             return None
         try:
@@ -160,18 +177,16 @@ class PlaybackStatusClient:
     """One read-only polling/cache worker for the configured playback agent."""
 
     def __init__(self, config: PlaybackAgentConfig, on_change: Callable[[], None] | None = None) -> None:
-        with open(config.token_file, encoding="utf-8") as token_file:
-            token = token_file.read(4097).strip()
-        if len(token) > 4096:
-            raise ValueError("Playback token file exceeds the supported size")
-        if not token or "\n" in token or "\r" in token:
-            raise ValueError("Playback token file must contain one non-empty token")
+        token = read_service_token(config.token_file)
         self._config = config
-        self._ssl_context = (
-            ssl.create_default_context(cafile=config.tls_ca_file)
-            if config.tls_ca_file is not None
-            else ssl.create_default_context()
-        )
+        try:
+            self._ssl_context = (
+                ssl.create_default_context(cafile=config.tls_ca_file)
+                if config.tls_ca_file is not None
+                else ssl.create_default_context()
+            )
+        except (OSError, ValueError):
+            raise ValueError("Cannot load playback TLS trust; check the protected CA file") from None
         self._on_change_callback = on_change
         self._token = token
         self._lock = threading.Lock()
@@ -188,6 +203,20 @@ class PlaybackStatusClient:
         }
         self._revision = 0
         self._write_operations: list[str] = []
+        self._host: dict[str, Any] | None = None
+        self._host_status = "pending"
+        self._host_error: dict[str, str] | None = None
+        self._host_received: float | None = None
+        self._host_last_success_at: str | None = None
+        self._host_due = 0.0
+        self._read_features: list[str] = []
+        self._audio: dict[str, Any] | None = None
+        self._audio_status = "pending"
+        self._audio_error: dict[str, str] | None = None
+        self._audio_due = 0.0
+        self._certificate_expires: float | None = None
+        self._certificate_status = "pending"
+        self._certificate_due = 0.0
 
     @property
     def agent_id(self) -> str:
@@ -210,7 +239,120 @@ class PlaybackStatusClient:
                 }],
             }
 
+    def host_snapshot(self) -> dict[str, Any]:
+        """Validated host facts of this agent's host, never blocking on the network."""
+        with self._lock:
+            host, received = self._host, self._host_received
+            result: dict[str, Any] = {
+                "agent_id": self._config.agent_id, "status": self._host_status, "error": self._host_error,
+                "last_success_at": self._host_last_success_at, "stale": False, "host": None,
+            }
+        if host is not None and received is not None:
+            elapsed = time.monotonic() - received
+            result["stale"] = elapsed > HOST_STALE_AFTER_SECONDS
+            # Effective age: what the agent reported plus the time since this web process received it.
+            sections = {
+                name: dict(probe, age_ms=None if probe["age_ms"] is None else probe["age_ms"] + int(elapsed * 1000))
+                for name, probe in host["sections"].items()
+            }
+            result["host"] = dict(host, sections=sections)
+        return result
+
+    def _set_host(self, status: str, error: str | None = None, host: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            self._host_status = status
+            self._host = host
+            self._host_error = None if error is None else {"code": error, "message": _error_message(error)}
+            if host is not None:
+                self._host_received = time.monotonic()
+                self._host_last_success_at = _timestamp()
+            elif status != "ok":
+                self._host_received = None
+
+    def overview_snapshot(self) -> dict[str, Any]:
+        """Agent facts for the Status overview: advertised features, audio hardware, certificate expiry."""
+        with self._lock:
+            audio, status, error = self._audio, self._audio_status, self._audio_error
+            features = list(self._read_features)
+            expires, certificate_status = self._certificate_expires, self._certificate_status
+        days_left = None if expires is None else int((expires - time.time()) // 86400)
+        return {
+            "agent_id": self._config.agent_id,
+            "read_features": features,
+            "audio": {"status": status, "error": error, "data": audio},
+            "certificate": {
+                "status": certificate_status,
+                "expires_at": None if expires is None else datetime.fromtimestamp(expires, timezone.utc)
+                .isoformat(timespec="seconds").replace("+00:00", "Z"),
+                "days_left": days_left,
+            },
+        }
+
+    def _set_audio(self, status: str, error: str | None = None, audio: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            self._audio_status = status
+            self._audio = audio
+            self._audio_error = None if error is None else {"code": error, "message": _error_message(error)}
+
+    def _poll_audio(self, supported: bool, config_revision: object) -> None:
+        if not supported:
+            self._set_audio("unsupported")
+            return
+        with self._lock:
+            current = self._audio
+        revision_changed = current is None or current["config_revision"] != config_revision
+        if not revision_changed and time.monotonic() < self._audio_due:
+            return
+        self._audio_due = time.monotonic() + AUDIO_POLL_INTERVAL_SECONDS
+        try:
+            response = self._get_json("/v1/audio")
+            _validate_identity(response, self._config.agent_id)
+            self._set_audio("ok", audio=validate_audio_response(response))
+        except AudioInvalid:
+            self._set_audio("unavailable", "invalid_agent_response")
+        except (HTTPError, URLError, TimeoutError, OSError, HTTPException, ValueError) as exc:
+            if isinstance(exc, HTTPError):
+                exc.close()
+            self._set_audio("unavailable", _error_code(exc))
+
+    def _poll_certificate(self) -> None:
+        if time.monotonic() < self._certificate_due:
+            return
+        self._certificate_due = time.monotonic() + CERTIFICATE_POLL_INTERVAL_SECONDS
+        parts = urlsplit(self._config.base_url)
+        if parts.scheme != "https" or not parts.hostname:
+            with self._lock:
+                self._certificate_status, self._certificate_expires = "not_applicable", None
+            return
+        try:
+            certificate = _peer_certificate(parts.hostname, parts.port or 443, self._ssl_context, REQUEST_TIMEOUT_SECONDS)
+            expires = float(ssl.cert_time_to_seconds(str(certificate["notAfter"])))
+        except (OSError, ssl.SSLError, KeyError, ValueError, TypeError):
+            with self._lock:
+                self._certificate_status, self._certificate_expires = "unavailable", None
+            return
+        with self._lock:
+            self._certificate_status, self._certificate_expires = "ok", expires
+
+    def _poll_host(self, supported: bool) -> None:
+        if not supported:
+            self._set_host("unsupported")
+            return
+        if time.monotonic() < self._host_due:
+            return
+        self._host_due = time.monotonic() + HOST_POLL_INTERVAL_SECONDS
+        try:
+            response = self._get_json("/v1/host")
+            _validate_identity(response, self._config.agent_id)
+            self._set_host("ok", host=snapshot_view(validate_host_response(response)))
+        except (HTTPError, URLError, TimeoutError, OSError, HTTPException, ValueError) as exc:
+            if isinstance(exc, HTTPError):
+                exc.close()
+            self._set_host("unavailable", _error_code(exc))
+
     def poll_once(self) -> bool:
+        if self._stop.is_set():
+            return False
         attempted = _timestamp()
         with self._lock:
             self._last_attempt_at = attempted
@@ -219,15 +361,28 @@ class PlaybackStatusClient:
             _validate_identity(health, self._config.agent_id)
             if health.get("status") != "alive":
                 raise ValueError("agent_not_alive")
+            if self._stop.is_set():
+                return False
             capabilities = self._get_json("/v1/capabilities")
             _validate_identity(capabilities, self._config.agent_id)
             writes = _write_capabilities(capabilities.get("write_operations"))
+            raw_features = capabilities.get("read_features")
+            features = sorted(
+                item for item in cast(list[Any], raw_features if isinstance(raw_features, list) else [])
+                if isinstance(item, str) and item in KNOWN_READ_FEATURES
+            )
+            host_supported = "host_info" in features
+            audio_supported = "audio_info" in features
+            if self._stop.is_set():
+                return False
             inventory = self._get_json("/v1/outputs")
             _validate_identity(inventory, self._config.agent_id)
             if not isinstance(inventory.get("outputs"), list):
                 raise ValueError("invalid_agent_response")
             for output in inventory["outputs"]:
                 _validate_output(output)
+            if self._stop.is_set():
+                return False
             snapshot = {
                 key: inventory[key]
                 for key in ("api_version", "agent_id", "epoch", "revision", "config_revision", "snapshot_at", "snapshot_age_ms", "stale", "outputs")
@@ -236,6 +391,10 @@ class PlaybackStatusClient:
             snapshot["favorites"] = self._favorites() if "select_favorite" in writes else None
         except (HTTPError, URLError, TimeoutError, OSError, HTTPException, ValueError) as exc:
             code = _error_code(exc)
+            self._set_audio("unavailable", code)
+            self._audio_due = 0.0
+            self._set_host("unavailable", code)
+            self._host_due = 0.0
             with self._lock:
                 changed = self._status != "unavailable" or self._error is None or self._error["code"] != code
                 self._status = "unavailable"
@@ -256,11 +415,15 @@ class PlaybackStatusClient:
             )
             self._status = "ok"
             self._error = None
+            self._read_features = features
             self._snapshot = snapshot
             self._write_operations = list(writes)
             self._last_success_at = _timestamp()
             if changed:
                 self._revision += 1
+        self._poll_host(host_supported)
+        self._poll_audio(audio_supported, snapshot.get("config_revision"))
+        self._poll_certificate()
         return True
 
     def start(self) -> None:
@@ -285,12 +448,16 @@ class PlaybackStatusClient:
         if self._on_change_callback is not None:
             self._on_change_callback()
 
-    def close(self) -> None:
+    def request_stop(self) -> None:
+        """Stop after the active request, without dispatching another poll request."""
         self._stop.set()
+
+    def close(self) -> None:
+        self.request_stop()
         if self._thread is not None:
             self._thread.join(timeout=REQUEST_TIMEOUT_SECONDS * 4)
             if self._thread.is_alive():
-                logging.error("Playback status poller did not stop within its timeout")
+                raise RuntimeError("Playback status poller did not stop within its timeout")
 
     def _favorites(self) -> dict[str, Any] | None:
         """Favorites are optional: before the agent's first observation they are unavailable."""
@@ -492,6 +659,13 @@ def _validate_output(output: Any) -> None:
                 source = cast(dict[str, Any], probe).get("current_source")
                 if source is not None and not isinstance(source, str):
                     raise ValueError("invalid_agent_response")
+
+
+def _peer_certificate(host: str, port: int, context: ssl.SSLContext, timeout: float) -> dict[str, Any]:
+    """The verified peer certificate of the agent's TLS endpoint (only its validity dates are used)."""
+    with socket.create_connection((host, port), timeout=timeout) as raw:
+        with context.wrap_socket(raw, server_hostname=host) as tls:
+            return cast(dict[str, Any], tls.getpeercert())
 
 
 def _error_code(exc: Exception) -> str:

@@ -114,7 +114,7 @@ Hardware-driven automatic playback is not implemented.
 
 Start with the [playback deployment guide](docs/documentation/playback-agent-deployment.md).
 The [architecture](docs/documentation/mpd-web-integration-architecture.md) and
-[implementation roadmap](docs/plans/general_open_mpd-web-integration.md) cover
+[implementation roadmap](docs/plans/general_done_mpd-web-integration.md) cover
 design and outstanding acceptance, not installation instructions.
 
 ## Requirements
@@ -155,7 +155,7 @@ Then open:
 
 With no valid config, the browser opens setup. Configure the serial/TCP gateway,
 controllers, zones and sources. No hardware is needed to save configuration.
-For a fully hardware-free test use the [dummy stack](#dummy-backend-container-no-hardware).
+For a fully hardware-free test use the [dummy layout](docs/documentation/container-deployment.md#dummy-no-hardware).
 An offline hardware warning is separate from web service health.
 
 ## Choose a deployment
@@ -163,9 +163,14 @@ An offline hardware warning is separate from web service health.
 | Goal | Procedure |
 | --- | --- |
 | Run locally from source | Quick start above |
-| Web container with an existing Pi/LAN serial gateway | [Web-only Docker](#first-run-setup-and-recovery) |
-| Web plus a USB serial gateway container on Linux | [Serial gateway](#serial-gateway-container-ser2net) |
+| New isolated development containers, external/managed/dummy gateway | [Manual Compose setup](docs/documentation/container-deployment.md#1-prepare-one-deployment-file) |
+| Separate web host and prepared hybrid gateway/audio host | [Split-host development deployment](docs/documentation/container-deployment.md#split-host-deployment-on-prepared-hosts) |
+| Select matching published dev images without pulling or deploying | [Image selection](docs/documentation/container-deployment.md#select-published-development-images) |
+| Preview the new development layout without changing a host | [Ansible preview](docs/documentation/container-deployment.md#ansible-preview) |
+| Inspect prerequisites for a new Linux target without deploying | [Explicit target preflight](docs/documentation/container-deployment.md#explicit-target-preflight) |
+| Set up, adopt, rerun, update or recover a prepared Linux development target | [Reviewed deployment and recovery](docs/documentation/container-deployment.md#reviewed-development-deployment-and-recovery) |
 | Native Linux web service | [Native web deployment](#native-web-deployment) |
+| One-time return of a matching prepared Pi from native web/gateway to Docker | [Reviewed Pi handover](docs/documentation/container-deployment.md#experimental-pi-native-to-docker-handover) |
 | Pi playback, agent, TLS and outbound enforcement | [Playback deployment](docs/documentation/playback-agent-deployment.md) |
 
 Web deployment does not install MPD/audio. Pi playback setup is separate and
@@ -260,9 +265,10 @@ See [the module-by-module coverage review](docs/documentation/test-coverage.md) 
 
 ## Docker
 
-The web image is built and deployed. The full USB serial-container provisioning
-path still needs target acceptance; do not treat web health as proof of serial
-device access or physical controller communication.
+Prepared-Pi web and USB gateway deployment, controller/playback routing,
+recovery and six-hour observation passed. This is not a fresh-machine
+provisioning guarantee; web HTTP health alone never proves serial or audio
+readiness. See the [support matrix](docs/documentation/container-deployment.md#support-and-acceptance-boundaries).
 
 Each part runs in its own container:
 
@@ -272,43 +278,24 @@ Each part runs in its own container:
 | `mpdrussoundpi-ser2net` | `Dockerfile.ser2net` | Serial gateway (RS-232 to TCP) |
 | `mpdrussoundpi-dummy` | `Dockerfile.dummy` | Hardware-free [dummy backend](tool/dummy_backend/README.md) |
 
-Two stacks combine them: `docker-compose.yml` runs the web application with the ser2net gateway (hardware), `docker-compose.dummy.yml` runs it with the dummy backend (no hardware).
+Use the [container deployment guide](docs/documentation/container-deployment.md)
+for the new web-only development profile and its optional managed-gateway or
+dummy overlay. It provides one procedure for images, data paths, startup and
+verification. The Ansible preview entry point remains read-only. For prepared
+same-layout Linux development deployments, the reviewed remote operator adds
+explicit approval, verified local or pinned registry images, independently held
+backups, controlled apply and separately approved recovery. Production and
+automatic dummy-artifact deployment are not available yet.
 
-For the hardware stack, use a Linux USB host with no other gateway holding the
-serial device. Create bind-mount directories as your deployment user before
-Compose starts, and set matching ownership and serial-group IDs:
-
-```bash
-mkdir -p docker/config docker/data docker/logs
-install -d -m 700 docker/secrets
-export RUSSOUND_UID="$(id -u)"
-export RUSSOUND_GID="$(id -g)"
-export RUSSOUND_SERIAL_GID="$(stat -c '%g' /dev/ttyUSB0)"
-docker compose up -d --build
-```
-
-Persist the numeric IDs in the local `.env` for future Compose runs. Existing
-root-owned mount directories need ownership correction before starting.
-
-The UI is then available on `http://<host>:8000/`. With no valid configuration,
-the browser opens setup. Set the TCP gateway to `russound-ser2net`, port `6666`,
-select the installed controllers and zone counts, and enable/name the connected
-zones and sources. An existing valid config is retained.
+The old build-oriented Compose stacks and in-place web/Docker Ansible installers
+have been removed. Use explicit retained Compose files and the reviewed
+operator, not bare `docker compose up`. Existing host data and recovery inputs
+are untouched; see the [retirement and migration boundary](docs/documentation/container-deployment.md#existing-installations-and-legacy-entry-points).
 
 ### First-run setup and recovery
 
 The web image can start with empty config/data volumes; no template file is required.
-For example, using an image built from this checkout:
-
-```bash
-docker build -t russound-web:local .
-docker run -d --name russound-web --restart unless-stopped \
-  -p 8000:8000 \
-  -v russound-config:/config \
-  -v russound-data:/data \
-  -v russound-logs:/logs \
-  russound-web:local
-```
+See the [container guide](docs/documentation/container-deployment.md) for startup.
 
 Open `http://<host>:8000/` and configure the backend and hardware layout. The
 web-only example requires an existing TCP gateway reachable from the container,
@@ -332,51 +319,15 @@ an authenticated reverse proxy; the setup page can change the backend destinatio
 
 ### Serial gateway container (ser2net)
 
-The `russound-ser2net` container bridges the USB serial cable to TCP, so no gateway is needed on the host. The web container connects to it on `russound-ser2net:6666` over the compose network.
-
-The USB device is changeable without rebuilding the image:
-
-```bash
-RUSSOUND_SERIAL_DEVICE=/dev/ttyUSB1 docker compose up -d
-```
-
-The same variable also controls the `devices:` passthrough, so the device is mapped into the container at the same path.
-
-Set `RUSSOUND_SERIAL_GID` to the group owning the device on the host (`stat -c '%g' /dev/ttyUSB0`, usually `dialout`) so the non-root container user may open it.
-
-To use a ser2net instance on the host or another machine instead, point the web container elsewhere and skip the gateway service:
-
-```bash
-RUSSOUND_BACKEND_HOST=192.168.1.105 docker compose up -d --build --no-deps russound-web
-```
-
-This skips the serial container on startup. If a gateway container is already
-running, explicitly stop it only when switching away from that device.
-`host.docker.internal` can be used when the gateway runs on the Docker host.
+Use the [managed gateway procedure](docs/documentation/container-deployment.md#managed-usb-gateway).
+An external gateway uses the web-only profile instead; no disabled serial
+service or serial-device defaults are required in that layout.
 
 ### Dummy backend container (no hardware)
 
-`docker-compose.dummy.yml` starts the dummy backend together with the web container, which is pointed at `russound-dummy:6666`:
-
-```bash
-mkdir -p docker/config docker/data docker/dummy-data
-export RUSSOUND_UID="$(id -u)"
-export RUSSOUND_GID="$(id -g)"
-docker compose -f docker-compose.dummy.yml up -d --build
-```
-
-On first run, configure the controller/zone/source layout in the web setup page.
-The dummy stack overrides the TCP backend to `russound-dummy:6666`; the editor
-shows these environment overrides explicitly.
-
-The curses TUI runs inside a `tmux` session in the container and can be attached
-to at any time:
-
-```bash
-docker exec -it russound-dummy tmux attach -t dummy
-```
-
-Detach again with `Ctrl-b d`; pressing `Q` in the TUI quits the backend and stops the container. `S` saves the state to `docker/dummy-data/dummy_state.json`, which is seeded from `tool/dummy_backend/example_state.json` on first start. Set `RUSSOUND_DUMMY_TUI=false` to run the TCP server only.
+Use the [dummy procedure](docs/documentation/container-deployment.md#dummy-no-hardware)
+for isolated state, explicit image builds and optional TUI access. This layout
+does not validate physical controller communication.
 
 ### Volumes
 
@@ -389,7 +340,10 @@ Config, data, and log mounts must be **directories**. Config and state are writt
 ### Endpoint configuration
 
 Host and port are configurable through environment variables, which take precedence over the `backend` block of the config file.
-Unset or empty overrides use the saved configuration. The image does not force a
+Unset or empty overrides leave that field to the saved configuration or
+application default. A nonempty valid override for either field selects TCP,
+even when the saved configuration uses a serial device; removing just one
+override does not restore serial mode while the other remains set. The image does not force a
 backend port; the application defaults to `6666` when a port is not configured.
 Remove an explicit override to let browser edits take effect for that field.
 
@@ -403,85 +357,127 @@ Remove an explicit override to let browser edits take effect for that field.
 | `RUSSOUND_SERIAL_OPTIONS` | Serial line settings (ser2net container) | `19200n81` |
 | `RUSSOUND_SER2NET_BIND` | ser2net bind address | `0.0.0.0` |
 | `RUSSOUND_SER2NET_PORT` | ser2net listening port | `6666` |
-| `RUSSOUND_SERIAL_GID` | Host GID owning the serial device | `20` |
+| `RUSSOUND_SERIAL_GID` | Host GID owning the serial device | required in the managed/standalone gateway layouts |
 | `RUSSOUND_CONFIG` | Config file path | `/config/russound_config.json` |
 | `RUSSOUND_STATE` | State file path | `/data/russound_state.json` |
-| `RUSSOUND_DEBUG` | Enable debug logging | `false` |
+| `RUSSOUND_DEBUG` | Enable debug logging; Waitress remains the HTTP server and Flask's debugger is not enabled | image `false`; new dev profile `true`, prod layout `false` |
 | `RUSSOUND_WAITRESS_THREADS` | Waitress worker threads | `24` |
 | `RUSSOUND_MAX_EVENT_STREAMS` | Max concurrent live-update (SSE) streams; capped at threads − 4 so page loads and API calls always have free threads | threads − 4 |
 | `RUSSOUND_TCP_USER_TIMEOUT_SECONDS` | Drop client connections whose sent data stays unacknowledged this long (Linux only, `0` disables) | `30` |
 | `RUSSOUND_ALLOWED_HOSTS` | Comma-separated `Host` names/IPs accepted (blocks DNS rebinding); empty accepts any | empty |
 | `RUSSOUND_ALLOWED_ORIGINS` | Extra comma-separated origins allowed to send API writes, e.g. `https://music.example` | empty |
-| `RUSSOUND_TRUSTED_PROXY_COUNT` | Number of reverse proxies whose `X-Forwarded-*` headers are trusted | `0` |
+| `RUSSOUND_TRUSTED_PROXY_COUNT` | Number of reverse proxies whose `X-Forwarded-*` headers are trusted. Set it only when the web port is reachable from the proxy alone (for example published on `127.0.0.1`); otherwise any client can claim HTTPS or another address | `0` |
+| `RUSSOUND_REQUIRE_HTTPS_LOGIN` | Refuse administrator login and reauthentication over plain HTTP (see [HTTPS for the web UI](docs/documentation/web-ui-https.md)); needs `RUSSOUND_TRUSTED_PROXY_COUNT` | `false` |
+| `RUSSOUND_WEB_TLS_STATUS_FILE` | Public facts of the HTTPS certificate written by `tool/web_tls.py`, shown on the Status page; missing means no HTTPS row | `/run/web-tls/status.json` |
+| `RUSSOUND_ADMIN_PASSWORD_FILE` | Administrator password hash file set by the deployment (see [Administrator login](#administrator-login)); missing means no administrator login | `/run/secrets/russound-admin.scrypt` |
+| `RUSSOUND_ADMIN_PASSWORD_OVERRIDE_FILE` | Writable hash file for a password changed on the page; when present it wins over `RUSSOUND_ADMIN_PASSWORD_FILE` | `russound-admin.scrypt` next to the state file (`/data` in the container) |
+| `RUSSOUND_UPDATE_CHECK` | `off` stops the read-only check for a newer published web image on Docker Hub (Status page, every 6 h); local builds are never checked | `on` |
 
 Core server settings also have command-line flags (`--host`, `--port`,
-`--config`, `--state`, `--debug`); an explicit flag wins over its environment
-default. `RUSSOUND_PLAYBACK_AGENTS` is an optional JSON list of agent URLs and
+`--config`, `--state`, `--debug`). Explicit host, port, config and state flags
+override their environment defaults. `--debug` / `--no-debug` override
+`RUSSOUND_DEBUG`, including an invalid environment value. These settings only control
+diagnostic logging; they do not enable Flask's development server or
+interactive debugger. Debug logs may include detailed protocol and connection
+data, so protect and rotate them.
+`RUSSOUND_PLAYBACK_AGENTS` is an optional JSON list of agent URLs and
 token/certificate file paths; see the [playback guide](docs/documentation/playback-agent-deployment.md).
 
 On Linux hosts, set `RUSSOUND_UID`/`RUSSOUND_GID` to your `id -u`/`id -g` so the container may write the bind-mounted directories.
 
-### Raspberry Pi provisioning
+### Deployment on a prepared Raspberry Pi
 
-`ansible/playbooks/deploy-russound-docker.yml` prepares a Pi for the container deployment: it installs Docker Engine and the Compose plugin, clones the repository, seeds `docker/config/russound_config.json`, writes a `.env` file, and starts the `docker-compose.yml` stack (web application plus ser2net gateway).
-
-```bash
-ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-russound-docker.yml
-```
-
-It disables the host `ser2net` and `russound-web` services when present, because the container now provides both.
-
-Override the defaults per host or on the command line:
-
-```bash
-ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-russound-docker.yml \
-  -e russound_serial_device=/dev/ttyUSB1 -e russound_publish_port=8080
-```
-
-The playbook detects the serial device's group and the deployment user's UID/GID
-and creates writable config/data/log directories. Target serial passthrough
-still needs verification. Existing runtime configuration is preserved and a
-dirty Git checkout is not forcibly reset.
-
-For an existing host/LAN gateway, keep its host ser2net service and start only web:
-
-```bash
-ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-russound-docker.yml \
-  -e russound_manage_serial_gateway=false \
-  -e russound_backend_host=192.168.1.105
-```
-
-This mode does not stop an already-running serial container. Stop a previous
-container explicitly if it is no longer wanted. The play rewrites `.env`;
-manage playback integration through its `russound_playback_agents` variable
-rather than hand-editing that file after each run. Provision the referenced
-token and certificate files under `docker/secrets` on the target web host first.
+The [Ansible preview](docs/documentation/container-deployment.md#ansible-preview)
+does not change or contact the Pi. The
+[reviewed operator](docs/documentation/container-deployment.md#reviewed-development-deployment-and-recovery)
+deploys to a prepared Linux host; it does not install Docker, provision the OS,
+or replace the audio stack. The former provisioning play was removed, not
+redirected. Existing overrides and local-only images must be retained for
+reviewed adoption/recovery; see the
+[migration boundary](docs/documentation/container-deployment.md#existing-installations-and-legacy-entry-points).
 
 ### Native web deployment
 
-Use this instead of Docker, not alongside another web process on port 8000:
-
-```bash
-ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-russound-web.yml
-```
-
-The play installs a separate web venv under `~/.local/share/russound-web/venv`,
-starts native ser2net and installs `russound-web.service`. It retains configuration
-in `~/.config/russound-web/russound_config.json` and runtime state in
-`~/.local/state/russound-web/russound_state.json`, outside the Git checkout.
-On first launch, open `http://<pi>:8000/config` to configure the gateway/layout.
-Configure `russound_playback_agents` with native token/certificate paths when
-adding playback integration. Changing deployment type does not automatically
-copy a previous web config/state; back up and copy those files explicitly.
-For an external gateway, set `russound_manage_serial_gateway=false`; the native
-web play then leaves ser2net configuration and service state untouched.
+The [prepared native workflow](docs/documentation/container-deployment.md#prepared-native-web-and-gateway)
+stages sealed source/venv releases, then separately reviews activation,
+off-host backup and recovery. It manages native web and a loopback-only
+ser2net unit while preserving the Pi's existing native agent/audio/proxy stack.
+Docker-to-native cutover requires an explicit matching recorded deployment;
+it is never an ordinary redeploy. The old in-place installer and source-only
+web staging play have been removed, not redirected.
+Fresh audio provisioning, legacy-native adoption, external-native gateways,
+OS upgrades and schema migration are not supported by this workflow.
+Prepared-Pi native cutover, unchanged rerun, release-switch recovery, reboot,
+and a four-hour observation passed. The later one-time return to managed
+Docker preserved current data and passed a separate six-hour observation.
+Neither establishes fresh-machine provisioning or arbitrary version migration.
 
 ## Deployment Notes
 
-- There is no user authentication: anyone who can reach the web port can control the system. State-changing API requests are protected against cross-site request forgery (same-origin check via `Origin`/`Sec-Fetch-Site`, JSON-only bodies), see `web/API.md`.
+- Rooms and playback have no user authentication: anyone who can reach the web UI can control them. Saving the configuration and installing updates or restoring backups need the administrator password once one is set, see [Administrator login](#administrator-login); everyone can still read the configuration. Without HTTPS (see [HTTPS for the web UI](docs/documentation/web-ui-https.md)) that password and the session cookie travel in plain text on the local network. State-changing API requests are protected against cross-site request forgery (same-origin check via `Origin`/`Sec-Fetch-Site`, JSON-only bodies), see `web/API.md`.
 - Set `RUSSOUND_ALLOWED_HOSTS` to the host names/IPs you use to reach the UI to block DNS-rebinding attacks.
 - For non-local deployments, place the service behind a TLS-terminating reverse proxy and set `RUSSOUND_TRUSTED_PROXY_COUNT`.
 - Restrict network access to trusted clients.
+
+## Administrator login
+
+Privileged actions (saving the configuration, installing updates, restoring a
+backup) need one shared administrator password. Only its scrypt hash is stored.
+The deployment provides it in the secrets directory (`RUSSOUND_ADMIN_PASSWORD_FILE`,
+default `/run/secrets/russound-admin.scrypt` inside the container, read-only).
+Without it the login is reported as "not set up", no privileged action is
+possible, and the configuration stays open for the first setup.
+
+**Change it on the page:** signed in, Menu → *Change password* (current password,
+then the new one twice, at least 12 characters; 4 or more, for example a PIN, after
+accepting the risk shown in the dialog, see below). The new hash goes to a writable
+file next to the state (`/data/russound-admin.scrypt` in the container,
+`RUSSOUND_ADMIN_PASSWORD_OVERRIDE_FILE`), which wins over the deployment's file.
+Every other session ends; yours continues.
+
+**Lost password:** reset it on the Pi over SSH. The command asks for the new
+password twice and writes the same file; every session ends and the lockout is
+cleared (the login dialog shows this command under "Forgot the password?"):
+
+```sh
+docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt
+```
+
+To go back to the deployment's password instead, remove that file
+(`docker exec $(docker ps -qf name=russound-web) rm /data/russound-admin.scrypt`).
+Setting the deployment's file itself works as before, locally on the host; a new
+file revokes every administrator session and clears the login lockout:
+
+```sh
+# Native or on a host with this checkout: write the file directly
+python -m web.admin_auth set --file /path/to/secrets/russound-admin.scrypt --uid 10001 --gid 10001
+
+# Docker: print a hash inside the running web container, then write it on the host
+docker exec -it <web container> python -m web.admin_auth hash
+echo 'scrypt$...' | sudo tee /path/to/data/secrets/russound-admin.scrypt >/dev/null
+sudo chown <service uid>:<service gid> /path/to/data/secrets/russound-admin.scrypt
+sudo chmod 0400 /path/to/data/secrets/russound-admin.scrypt
+```
+
+Signed in, the Software updates section of the Status page can install the newest
+development image: it shows a review (version, images, interruption, where the
+backup is kept), asks you to type `update` to confirm and follows the progress
+across the restart of the web application. If the update fails, the Restore
+backup section opens with the backup taken just before it (time, version, size).
+This works only on a single Pi running the Docker containers with the updater
+service installed (see the
+[container deployment guide](docs/documentation/container-deployment.md)); other
+installations keep using the reviewed SSH operator.
+
+The password needs at least 12 characters. `--allow-short` accepts 4 or more
+(for example a 4-digit PIN): online guessing is still slowed by the lockout
+(5 tries per 15 minutes, so about 10 days on average for a 4-digit PIN), but a
+copied hash file reveals a PIN within minutes, and the lockout can be triggered
+deliberately to keep the login closed. Five failed attempts in total lock the
+login for 15 minutes (attempts during the lock extend it); the reset above is the
+recovery. Sessions end after 15 minutes without activity and after 8 hours at the
+latest. Logins, failures and logouts are recorded in `admin-audit.log` next to
+`RUSSOUND_LOG_FILE` and in the web log, never with the password.
 
 ## AI-Assisted Development Disclosure
 

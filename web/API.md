@@ -39,6 +39,12 @@ Exceptions:
 
 - `GET /api/events` returns an event stream, not JSON
 - `GET /api/status` returns connected-client and event-history data, not the main controller view payload
+- `GET /api/status/host` returns validated host facts of each configured playback agent's host (see below)
+- `GET /api/status/overview` returns the component and audio sections of the Status page (see below)
+- `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`, `POST /api/admin/reauthenticate` handle the administrator session (see below)
+- `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore` (administrator) install updates through the updater service (see below)
+- `GET /api/status/system-updates` (public) and `GET /api/admin/system-updates`, `POST /api/admin/system-updates/check|review|approve|cancel` (administrator) check and install Pi package updates, and restart or shut down the Pi (see below)
+- `GET /api/status/updates` returns the cached web image update check; `POST /api/status/updates/check` asks for a check now (see below)
 - `GET /api/playback`, `/api/playback/health`, and
   `/api/playback/agents/{agent_id}/outputs/{output_id}` return playback-only
   status payloads, independently of the Russound view payload
@@ -183,7 +189,12 @@ For example:
 Plain HTTP is accepted only for loopback URLs; remote agents require HTTPS.
 The token-file path is a secret reference and the token value is never included
 in an API response or browser code. Invalid/partial entries, duplicate agent
-identities, or unreadable/invalid token files are startup errors. The web
+identities, or unreadable/invalid token files are startup errors.
+Web and native agent use the same token contract: 32-4096 printable ASCII
+characters (bytes 33-126), without whitespace or control characters. A token
+file may end with one LF or CRLF; other leading/trailing whitespace, extra
+newlines and oversized files are rejected, not stripped into a different
+credential. Validation errors omit token contents and protected file paths.
 The TLS file is used as a trust anchor with normal certificate and hostname
 validation; it is not an insecure verification bypass. The hostname in `url`
 must resolve from Docker and match the certificate's subject alternative name.
@@ -256,6 +267,11 @@ Returns one output from the web process's cached inventories with its playback
 integration status. Returns `404` when playback is disabled or no configured
 agent has that output id.
 
+When `playback.value.mpd_error` is present, the playback page displays the
+reported error on the output card and in its configuration dialog. If the
+desired state is play, it also notes that playback is intended to play. A
+stale or last-known error is labeled as last reported rather than current.
+
 The output's `selection.source` and `playback.value.current_source` fields are
 redacted display values containing only the HTTP(S) scheme and host. They omit
 path, user-info, query and fragment. These are the selected station's source
@@ -315,7 +331,8 @@ as `/api/rooms`.
 
 - Response type: JSON.
 - Returns `config_required`, `backend_status`, `backend` (the saved backend
-  settings), visible `zones` with their advanced sound values (`bass`,
+  settings), `effective_backend` (the same metadata as `/api/config`), visible
+  `zones` with their advanced sound values (`bass`,
   `treble`, `balance`, `loudness`, `turn_on_volume`), `resolved_inputs`,
   `revision` and `epoch`.
 
@@ -425,6 +442,266 @@ Response shape:
 }
 ```
 
+### GET /api/status/overview
+
+Returns the sections shown in the Status page's "System overview":
+`web` (uptime, runtime, build revision, live clients), `gateway` (transport,
+endpoint with its source, last hardware poll, controllers and zone counts), and
+per playback agent `agent:{id}` (connection, features, controls, TLS certificate
+expiry) and `audio:{id}` (per output: playback, station, stream format, audio
+route, device readiness, gain, MPD; plus the sound card model and channel
+mapping). Everything comes from cached data; a request never probes an agent,
+the gateway or the network, and the response is `no-store`.
+
+- Every section is `{id, title, level, summary, rows, groups}` with `level` one
+  of `ok`, `warning`, `problem`, `unknown`; rows are `{label, value, level}` and
+  every value is plain text. `overall` is the worst level of all sections.
+- Provenance is part of the text: the revision reads "reported by the build" (the
+  image carries it as `RUSSOUND_BUILD_REVISION`, the build time and source
+  (`ci` or `local`) as `RUSSOUND_BUILD_TIME` and `RUSSOUND_BUILD_SOURCE`;
+  anything missing or malformed reads "not reported by this build"). CI images
+  also carry the registry image name and exact tag (`RUSSOUND_BUILD_IMAGE`,
+  `RUSSOUND_BUILD_VERSION`); a valid pair (`<namespace>/mpdrussoundpi-<name>` with
+  `dev-<commit>` or `X.Y.Z[-rc.N]`) is shown as "Development image", "Release
+  candidate" or "Release" with a row that links to that tag on Docker Hub (the
+  only kind of link the page renders). Local builds read "local build, not
+  published to a registry". The values are what the image was published as at
+  build time; the page cannot see which registry digest the container was started
+  from, the runtime "detected", and anything not available is "not reported".
+- The TLS certificate warns below 30 days and is a problem once expired.
+- **Never present:** the serial number or bus path of a sound card, device
+  paths, MPD ports, Wi-Fi details, MAC addresses and secrets. The sound card is
+  identified by profile and USB vendor:product only.
+
+### Administrator session
+
+Privileged actions need the administrator session described in the
+[README](../README.md#administrator-login). All four routes answer `no-store`,
+never record frontend events and never log the password.
+
+- `GET /api/admin/session`: `configured`, `authenticated`, `locked_for_seconds`;
+  when logged in also `csrf_token`, `idle_expires_in_seconds`,
+  `expires_in_seconds` and `recently_authenticated`. Always also the transport:
+  `secure` (the request came over HTTPS through the trusted proxy),
+  `https_required` (`RUSSOUND_REQUIRE_HTTPS_LOGIN`) and `https_url` (the
+  HTTPS address for this host when required, otherwise `null`).
+- `POST /api/admin/login` with `{"password": "..."}`: `200` with the session
+  description and the cookie `russound_admin` (`HttpOnly`, `SameSite=Strict`,
+  `Path=/api/`, `Secure` over HTTPS); `401` "Login failed." for any wrong input;
+  `429` with `Retry-After` when locked (five failures in total, 15 minutes) or
+  throttled (ten attempts per minute from one client); `503` when not set up.
+  With `RUSSOUND_REQUIRE_HTTPS_LOGIN`, a login over plain HTTP gets `403` with
+  code `https_required` and `https_url`. It is refused before the body is
+  read, so the password is neither checked nor counted as a failure. The same
+  applies to reauthentication.
+- `POST /api/admin/logout` and `POST /api/admin/reauthenticate` (`{"password"}`)
+  need the session cookie **and** the `X-CSRF-Token` header with the session's
+  token. Reauthentication refreshes the "recently authenticated" window (5
+  minutes) that a restore requires.
+- `POST /api/admin/password` (`{"current_password", "new_password"}`, session and
+  `X-CSRF-Token`): changes the password when `password_changeable` (in the session
+  description) is true. The current password is checked like a login (throttle and
+  lockout count). `200` with the session description (this session continues, every
+  other one ends), `403 invalid` for a wrong current password, `400 weak` outside
+  12–256 characters, `409 not_changeable` without a writable location. With
+  `"allow_short": true` (the user accepted the risk in the dialog) 4 to 11
+  characters are accepted too, for example a PIN; the audit log records it as
+  `password_changed_short`. The hash is
+  written next to the state and wins over the deployment's file.
+- `POST /api/admin/extend` (`{}`, session and `X-CSRF-Token`): counts as activity,
+  so the idle time starts again ("Extend" in the administrator strip). Answers the
+  session description like `GET /api/admin/session`. Reading the session never
+  extends it.
+
+Privileged routes answer `401` without a session, `403` with code `csrf` without
+a valid token and `403` with code `reauthenticate` when the password must be
+entered again. The same-origin guard and JSON body rules apply as for every
+other write.
+
+### Installing updates
+
+Available only on single-host Docker installations with the updater service (its
+socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
+`RUSSOUND_UPDATER_SOCKET` overrides the path); elsewhere the status reports
+`configured: false` and actions answer `503`. See the
+[plan](../docs/plans/general_open_user-triggered-image-updates.md).
+
+- `GET /api/status/update-operation` (public): `configured`, `phase`
+  (`idle`, `resolving`, `awaiting_approval`, `running`, `succeeded`,
+  `up_to_date`, `cancelled`, `failed`, `failed_before_interruption`,
+  `outcome_unknown`, `restore_awaiting_approval`, `restoring`, `restored`,
+  `waiting_for_release`), `kind`, `operation`, `installed_revision`,
+  `installed_version` (`X.Y.Z` for an installed release, otherwise `null`),
+  `channel` (`stable` or `development`, see below), `candidate_revision`,
+  `candidate_version`, `error`,
+  `finished_at`, `cleanup` (after a successful update: `removed` old images and
+  `freed_bytes`, or `null`), `retention` (after a successful update: the number
+  of older `operations` whose large files were removed and `freed_bytes`, or
+  `null`), `restore_available`, `backups`, `busy`, `updated_at`.
+  Never the review. `backups` lists the restorable backups, newest first (today
+  at most the failed update's own one, up to five later): `operation`, `taken_at`
+  (ISO time from the backup's manifest), `revision` (the version it contains),
+  `size_bytes` and a short `reason`; unknown values are `null`.
+  `progress` (only while `running`, otherwise `null`): `step` of `steps` (1
+  preparing, 2 stopping the services and taking the backup, 3 loading and
+  starting the new version, 4 checks, 5 cleanup; read from the Pi's deployment
+  record), `elapsed_seconds` since the confirmation, `step_elapsed_seconds`, and
+  `typical_seconds` (seconds per step of the last successful update, or `null`).
+  The web application is stopped during steps 2 and 3. Then the page reads
+  `/update-status.json`, which the HTTPS proxy serves from the updater
+  directly (`schema_version`, `phase`, `kind`, `operation`, `busy`, `error`,
+  `progress` with `step`, `steps`, `started_at` and `step_started_at` in
+  seconds since the epoch and `typical_seconds`, `updated_at`; compared with
+  the response's `Date` header). Without the proxy it estimates the steps from
+  `typical_seconds`.
+- `GET /api/admin/update` (administrator session): the same plus `review`
+  (`operation`, `digest`, `expires_in_seconds`, `action`, `revision`, `version`
+  (`X.Y.Z` for a release, otherwise `null`), `images`,
+  `layout_change`, `interruption`, `backup`, `cleanup`, `retention`) while a confirmation is pending.
+- `POST /api/admin/update/review` (`{}`), `/approve`
+  (`{"operation", "digest"}`) and `/cancel` (`{"operation"}`) need the session
+  and the `X-CSRF-Token` header. `/restore` (`{"operation"}`) additionally needs
+  the password entered within the last 5 minutes (`403 reauthenticate`
+  otherwise). `202` when the updater
+  accepted the request, `409` with its reason when it refused (busy, no pending
+  review, wrong or expired confirmation), `503` when it is not installed or does
+  not answer. Each action is written to the audit log.
+- `POST /api/admin/update/channel` (`{"channel": "stable"}` or `"development"`,
+  session and `X-CSRF-Token`) chooses what the next check offers
+  ([plan](../docs/plans/general_new_release-channels.md)): stable releases or
+  development builds. It installs nothing; `202` when stored (the update check
+  then runs again at once), `409` while an update runs or for another value.
+  Without a choice the channel is the one of the installed version. On the
+  stable channel a release is offered only when it is newer than the installed
+  release or contains the installed development build; otherwise the phase is
+  `waiting_for_release` and nothing goes back to an older version.
+
+### Pi system updates
+
+Through the same updater service and with the same availability (see the
+[plan](../docs/plans/general_open_pi-system-updates.md)). The web never runs a
+command on the host; package names and versions are text.
+
+- `GET /api/status/system-updates` (public): `configured`, `phase` (`idle`,
+  `preparing`, `awaiting_approval`, `installing`, `verifying`, `installed`,
+  `checks_failed`, `install_failed`, `failed_before_install`, `outcome_unknown`,
+  `up_to_date`, `cancelled`, `rebooting`, `verifying_restart`, `restarted`,
+  `restart_failed`, `shutting_down`, `shut_down` (the Pi was shut down and has
+  started again), `shutdown_failed`), `kind` (`install`, `restart` or
+  `shutdown`), `busy`, `error`,
+  `updated_at` and `check`: `state` (`pending`, `checking`, `ready`, `failed`),
+  `checked_at`, `index_updated_at` (when the package lists were refreshed),
+  `index_stale` (older than two days), the counts `upgrades`, `new`, `removals`
+  and `security` (`null` while unknown, never `0` for "not checked"),
+  `restart_needed` and `error`.
+- `GET /api/admin/system-updates` (administrator session): the same, plus in
+  `check` the `packages` (`name`, `from`, `to`, `security`; at most 600),
+  `removed`, `restart_reasons`, `retry_after_seconds` and `automatic` (the last
+  run of the automatic security updates: `at`, `result` `installed`, `nothing`,
+  `failed` or `running`, `packages`); `result` (`finished_at`, `checks`
+  `passed`/`failed`, `missing`, `kept_configs`, `restart_needed`); and `review`
+  while a confirmation is pending (`operation`, `digest`, `expires_in_seconds`,
+  `action` `install`, `restart` or `shutdown`, the counts, `removed`, `reasons`,
+  `index_updated_at`, `index_stale`, `docker`, `restart_after`, `interruption`,
+  `undo`, `config`, `power`).
+- `POST /api/admin/system-updates/check` (`{}`: refresh the package lists, at
+  most every 10 minutes), `/review` (`{"kind": "install"}`,
+  `{"kind": "restart"}` or `{"kind": "shutdown"}`; restart and shutdown at any
+  time), `/approve` (`{"operation", "digest"}`) and `/cancel`
+  (`{"operation"}`) need the session and the `X-CSRF-Token` header; any other
+  action is `404`. `202` when accepted, `409` with the reason when refused (an
+  image or system operation in progress, an unfinished deployment, the operator
+  or dpkg lock held, a recent check), `503` without the updater. Each action
+  is written to the audit log, a review with its `kind`.
+
+### GET /api/status/updates and POST /api/status/updates/check
+
+The cached result of the read-only web image update check (see the
+[plan](../docs/plans/general_open_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21)).
+`state` is `pending`, `checking`, `up_to_date`, `update_available`,
+`waiting_for_release` (stable channel, a development build that the newest
+release does not contain yet), `no_release` (stable channel, no release
+published yet: `latest` does not exist; a successful check with
+`result.available: null`), `check_failed`, `unsupported` (local build or no
+published identity, with a `reason`) or `disabled` (`RUSSOUND_UPDATE_CHECK=off`).
+`channel` is the compared tag (`dev` or `latest`) and `selected_channel` the
+updater's choice (`stable`, `development` or `null` without an updater, then the
+channel of the running build decides). `result.available` names the
+newest published tag of the compared channel, its revision,
+publication time and Docker Hub link. Whether a release contains a development
+build is read from GitHub's public compare API (commit identifiers only). A failed check keeps the last result with
+`check_failed: true` and `stale: true`; the error text is fixed. Nothing is ever
+pulled or installed. `build` identifies the running build for every kind of
+build (`revision` and `built_at`, `null` when the build does not report them). An
+open Status page remembers it and reloads itself once when it changes, so after
+an update or a restore the page runs the new code. The details are shown in the
+"Software updates" block, above the System overview; the overview carries no
+update information.
+
+`POST /api/status/updates/check` (JSON body `{}`, same-origin) requests a check:
+`202` when accepted or already running (requests coalesce), `429` with
+`Retry-After` within 60 s of the previous check, `409` when the image cannot be
+checked. The response carries the current snapshot as `updates`.
+
+### GET /api/status/host
+
+Returns operational facts about the host each configured playback agent runs
+on: network connection and addresses, Wi-Fi signal, CPU, memory, temperature,
+power/throttling, disk and clock. The data is read from the agent's
+`GET /v1/host` (see the [read contract](../docs/documentation/mpd-playback-read-api.md#host-information)),
+cached by the web application and refreshed about every 10 seconds; a request
+never probes the agent or the host.
+
+- Response type: JSON. Not pushed over SSE (it changes constantly); the Status
+  page polls it.
+- Every section is rebuilt from an allowlist with strict types and bounds, so
+  only the documented fields can appear. **Never present:** MAC addresses,
+  serial number, machine id, boot id, host name, Wi-Fi network name, channel,
+  gateway and DNS servers. Addresses are those of the uplink interface
+  (global IPv4 and IPv6 only).
+- An agent that does not advertise the `host_info` capability is reported as
+  `unsupported`; an unreachable agent or host route as `unavailable`. Neither
+  affects the playback endpoints.
+
+```json
+{
+  "api_version": 1,
+  "configured": true,
+  "hosts": [{
+    "agent_id": "musicpi",
+    "status": "ok",
+    "error": null,
+    "last_success_at": "2026-11-21T10:00:05Z",
+    "stale": false,
+    "host": {
+      "sections": {"network": {"status": "ok", "age_ms": 5000, "stale": false, "error": null,
+        "value": {"state": "connected", "interface_type": "wifi",
+                  "addresses": [{"family": 4, "address": "192.168.1.105", "prefix": 24}],
+                  "wifi": {"signal_dbm": -76, "link_rate_mbps": 270.0, "band": "5 GHz"}}}},
+      "assessment": {"wifi": {"level": "warning", "label": "weak"}},
+      "view": {"overall": "warning",
+               "summary": ["Wi-Fi weak (-76 dBm)", "CPU 33 %", "Memory 51 % used", "44 °C"],
+               "rows": [{"label": "Addresses", "value": "192.168.1.105/24", "level": ""}]}
+    }
+  }]
+}
+```
+
+- `status`: `ok`, `pending`, `unsupported` or `unavailable`; `host` is `null`
+  unless `ok`. `stale` is true when the web application has not received a
+  report for about 30 seconds. Section `age_ms` includes the time since receipt.
+- `sections` holds `system`, `cpu`, `memory`, `temperature`, `power`, `disk`,
+  `network` and `clock`, each a probe (`status` `ok`, `error`, `pending` or
+  `unsupported`, `age_ms`, `stale`, `error`, `value`). One invalid or failing
+  section does not affect the others.
+- `assessment` gives `{level, label}` (`ok`, `warning`, `problem`, `unknown`) for
+  `network`, `wifi`, `memory`, `temperature`, `power` and `clock`. Thresholds:
+  Wi-Fi good from -60 dBm, fair to -70, weak below; memory low below 10 %
+  available; temperature high from 70 °C and critical from 80 °C; any active
+  power or throttling flag is a problem, one that occurred since boot a warning.
+- `view` is ready for display: `overall`, a one-line `summary` and detail
+  `rows`, all plain text.
+
 `connected_clients` reflects active SSE connections, grouped per browser session (`streams` is the number of open streams, e.g. tabs). `recent_events` is an in-memory rolling history capped at 50 entries.
 When available, each connected client includes its cookie-based `session_id` value.
 
@@ -436,10 +713,52 @@ Returns the editable zone-configuration payload used by the configuration page.
 - Missing/invalid config returns `config_required: true`, a descriptive `message`,
   and editable defaults (one six-zone controller and six disabled source slots).
   These defaults are not persisted or used to connect to hardware until saved.
-- `config_writable` indicates whether a destination path is configured, not an
-  OS permission check; save errors describe filesystem/permission failures.
+- `config_writable` indicates whether a destination path is configured and the
+  file may be saved, not an OS permission check; save errors describe
+  filesystem/permission failures.
+- `read_only` is `null`, or the reason the settings are shown but cannot be
+  saved: they were saved by a newer version of the application (a higher
+  `schema_version` than this version reads). `config_writable` is then `false`.
+  The `schema_version` field of the file is not part of `config`.
+- `configuration.load_state` is `missing`, `valid`, `invalid` (not JSON or
+  failing validation) or `unreadable`.
+- `configuration.revision` is an opaque token for the exact config file bytes
+  (or their absence). Send it back as `X-Config-Revision` on `POST /api/config`.
+  It is keyed per server process, so a restart invalidates it.
+- Responses use `Cache-Control: no-store`.
 - `backend_overrides` lists non-empty `RUSSOUND_BACKEND_HOST` and
   `RUSSOUND_BACKEND_PORT` values. Environment overrides take precedence over saved settings.
+- `effective_backend` is additive, allowlisted runtime metadata from the actual
+  endpoint resolver, also returned by successful saves and `/api/config/state`:
+  `mode`, `host` and `port` each contain `value`, `source`
+  (`environment`, `saved`, `default`) and `overridden` (true only for an
+  environment source). `mode.value` is `tcp` or `serial`. No serial-device,
+  credential, CA or arbitrary environment paths are included in this metadata.
+  `configured` is false while application configuration is missing/invalid;
+  otherwise it describes a resolvable endpoint, **not connectivity**.
+  Saved configurations without an endpoint retain the loopback TCP default.
+- The configuration page displays the effective backend mode, host and port
+  in their single corresponding fields. Environment and default sources have
+  inline badges; config-file badges are hidden. A paragraph below the fields
+  provides their accessible explanation. Environment-controlled values are
+  read-only; the unoverridden TCP field remains editable when the saved
+  endpoint is TCP.
+  Saving other fields does not copy an environment value into the saved config.
+  If an environment override forces TCP over a saved serial endpoint, the
+  serial endpoint is preserved and the effective TCP controls remain read-only.
+  An incomplete saved TCP endpoint is inactive; the editor displays runtime
+  defaults and retains that endpoint on unrelated saves. Changing the poll
+  interval requires completing the saved endpoint first.
+- CLI options do not override the backend endpoint fields. `--config` selects
+  which config file is loaded; it does not supply a backend host or port.
+  Other file-only editor settings keep their existing presentation. The
+  legacy `backend_overrides` response field remains for API compatibility;
+  the editor uses `effective_backend` as the source of truth.
+- Host and port overrides are independent. Either selects TCP over a saved
+  serial device; a port-only serial override uses default host `127.0.0.1`.
+  Blank/whitespace overrides are unset. Malformed or out-of-range nonblank
+  ports now fail startup explicitly instead of being logged and ignored.
+  TCP ports must contain 1-5 decimal ASCII digits and be in `1..65535`.
 - Read `/api/config/state.backend_status` for recorded backend connectivity independently of configuration validity.
 
 Response shape:
@@ -524,13 +843,32 @@ Shortcut targets now use physical Russound addresses:
 
 Creates or updates the backend, controller topology, zones, and sources, and persists the configuration.
 
+**Administrator only** once an administrator password exists on the installation:
+it needs the session cookie and the `X-CSRF-Token` header (`401 unauthenticated`
+or `403 csrf` otherwise, before anything else is checked). Without a password
+(first setup) it stays open, so an installation can still be set up. Reading
+(`GET /api/config`) is always open; the page shows guests a read-only view.
+
 The optional `shortcuts` array replaces the saved shortcuts (`[]` deletes all).
 Each shortcut needs a unique non-empty string `id`, a non-empty `name`, an enabled
 numeric `source`, and at least one unique enabled target in `zone_addresses`
 (`{"controller": 1, "zone": 1}`). Invalid references return `400` before saving.
 Omitting `shortcuts` preserves the existing shortcuts, pruning removed zone targets.
 
-- Returns the updated config-editor payload.
+- Returns the updated config-editor payload, including the new
+  `configuration.revision`.
+- Requires the `X-Config-Revision` header with `configuration.revision` from
+  `GET /api/config`; every save is conditional:
+  - Header missing: `428` with `code: "config_precondition_required"`.
+  - Config file changed since it was loaded (another tab, device or a file
+    edit): `409` with `code: "config_conflict"`.
+  - Settings saved by a newer application version (see `read_only` above):
+    `409` with `code: "config_read_only"`.
+  - All three errors include `save_outcome: "not-saved"` and the usual `error` text, and
+    write nothing. Reload with `GET /api/config` and reapply the changes; there is
+    no force option or wildcard revision.
+- Config and state files are replaced atomically: the new file is synced before
+  the rename and the directory after it, and existing file permissions are kept.
 - Rejects invalid controller/zone slots with `400 Bad Request`.
 - Only slots within each controller's configured `zone_count` can be enabled, so the frontend cannot create more zones than the controller supports.
 - Initial setup requires `backend` and a non-empty `controllers` list. They are
@@ -539,6 +877,12 @@ Omitting `shortcuts` preserves the existing shortcuts, pruning removed zone targ
   zone counts are integers from `1` to `6`; TCP ports are from `1` to `65535`.
 - `backend.poll_interval_seconds` is a finite number of at least `1` second
   (default `2`). Fractional seconds are supported; saves apply it to the watcher immediately.
+- A changed `backend.device` must be a serial device path: `/dev/tty*`,
+  `/dev/serial/by-id/*`, `/dev/serial/by-path/*` or macOS `/dev/cu.*`. A device
+  already saved in the config file may be sent back unchanged.
+- Other backend fields, such as `protocol_audit_log_file`, are administrator-owned
+  file paths. The API accepts them only when absent or equal to the saved value,
+  and otherwise returns `400`; change them in the config file.
 - Saves perform no hardware I/O. Endpoint or protocol-audit-log changes detach
   the old connection and reconnect through the watcher. Other edits keep the
   connection and recorded health, updating controller scope and poll interval in

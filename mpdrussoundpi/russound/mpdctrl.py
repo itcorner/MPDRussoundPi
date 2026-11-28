@@ -1,7 +1,7 @@
 import argparse
 import logging
 
-from lib.mpdbackend import BackendError, MPDBackend
+from mpdrussoundpi.russound.lib.mpdbackend import BackendError, MPDBackend
 
 
 def main(argv: list[str] | None = None) -> None:

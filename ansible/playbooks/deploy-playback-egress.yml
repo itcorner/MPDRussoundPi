@@ -2,11 +2,12 @@
 - name: Enforce public-only outbound MPD stream destinations
   hosts: musicpi
   become: true
-  vars:
-    playback_egress_user: musicpi
-    playback_egress_install: /usr/local/lib/mpdrussoundpi-egress
-    playback_egress_source: "{{ playbook_dir }}/../../mpdrussoundpi/russound"
-    playback_egress_activate: false
+  pre_tasks:
+    - name: Validate playback egress inputs
+      ansible.builtin.import_role:
+        name: ../roles/deployment_inputs
+        defaults_from: egress
+      tags: always
   tasks:
     - name: Require explicit activation approval and resolver addresses
       ansible.builtin.assert:
@@ -39,22 +40,76 @@
           - playback_egress_uid | int > 0
         fail_msg: "Install nftables and select a non-root playback user first."
 
-    - name: Create root-owned filter source directory
+    - name: Verify configured unit ownership in disposable preflight storage
+      become_user: "{{ playback_egress_user }}"
+      environment:
+        XDG_RUNTIME_DIR: "/run/user/{{ playback_egress_uid }}"
+        DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/{{ playback_egress_uid }}/bus"
+      block:
+        - name: Allocate private ownership preflight directory
+          ansible.builtin.tempfile:
+            state: directory
+            prefix: mpdrussoundpi-ownership-
+          register: playback_egress_preflight
+
+        - name: Create the package path for the ownership validator
+          ansible.builtin.file:
+            path: "{{ playback_egress_preflight.path }}/mpdrussoundpi/russound"
+            state: directory
+            mode: "0700"
+
+        - name: Stage shared ownership validator without changing playback sources
+          ansible.builtin.copy:
+            src: "{{ playback_egress_source }}/lib/"
+            dest: "{{ playback_egress_preflight.path }}/mpdrussoundpi/russound/lib/"
+            mode: "0700"
+
+        - name: Stage the shared modules the ownership validator imports
+          ansible.builtin.copy:
+            src: "{{ playback_egress_source }}/../common/"
+            dest: "{{ playback_egress_preflight.path }}/mpdrussoundpi/common/"
+            mode: "0700"
+
+        - name: Validate configured outputs and effective owned unit paths
+          ansible.builtin.command:
+            argv: [/usr/bin/python3, -m, mpdrussoundpi.russound.lib.mpdownership, --config, "{{ playback_egress_config }}"]
+            chdir: "{{ playback_egress_preflight.path }}"
+          register: playback_egress_selection
+          changed_when: false
+
+        - name: Select only preflighted configured units
+          ansible.builtin.set_fact:
+            playback_egress_units: "{{ playback_egress_selection.stdout | from_json }}"
+      always:
+        - name: Remove only the allocated ownership preflight directory
+          ansible.builtin.file:
+            path: "{{ playback_egress_preflight.path }}"
+            state: absent
+          when: playback_egress_preflight.path is defined
+
+    - name: Create root-owned filter package directories
       ansible.builtin.file:
-        path: "{{ playback_egress_install }}/lib"
+        path: "{{ playback_egress_install }}/mpdrussoundpi/{{ item }}"
         state: directory
         owner: root
         group: root
         mode: "0755"
+      loop: [russound, common]
 
+    # Mirrors the source package so the filter imports its canonical module names.
+    # The filter needs only stdlib plus the shared address policy in common/.
     - name: Copy the root-owned filter and shared address policy
       ansible.builtin.copy:
-        src: "{{ playback_egress_source }}/{{ item }}"
-        dest: "{{ playback_egress_install }}/{{ item }}"
+        src: "{{ playback_egress_source }}/{{ item.src }}"
+        dest: "{{ playback_egress_install }}/mpdrussoundpi/{{ item.dest }}"
         owner: root
         group: root
         mode: "0644"
-      loop: [playbackegress.py, lib/publicnetwork.py, lib/sourceurl.py]
+      loop:
+        - {src: playbackegress.py, dest: russound/playbackegress.py}
+        - {src: ../common/__init__.py, dest: common/__init__.py}
+        - {src: ../common/publicnetwork.py, dest: common/publicnetwork.py}
+        - {src: ../common/sourceurl.py, dest: common/sourceurl.py}
 
     - name: Create the persistent MPD cgroup slice
       ansible.builtin.copy:
@@ -62,21 +117,10 @@
         owner: "{{ playback_egress_user }}"
         mode: "0644"
         content: |
+          # Managed by MPDRussoundPi; component=egress; schema=1
           [Unit]
           Description=Public-only MPD stream processes
           [Slice]
-
-    - name: Discover the existing MPD instance units
-      ansible.builtin.find:
-        paths: "{{ playback_egress_home }}/.config/systemd/user"
-        patterns: "mpd_*.service"
-        contains: 'ExecStart=/usr/bin/mpd .*'
-      register: playback_egress_units
-
-    - name: Require configured MPD instances
-      ansible.builtin.assert:
-        that:
-          - playback_egress_units.matched | int > 0
 
     - name: Create MPD drop-in directories
       ansible.builtin.file:
@@ -84,7 +128,7 @@
         state: directory
         owner: "{{ playback_egress_user }}"
         mode: "0755"
-      loop: "{{ playback_egress_units.files }}"
+      loop: "{{ playback_egress_units }}"
 
     - name: Scope MPD to the protected slice and gate process startup
       ansible.builtin.copy:
@@ -92,10 +136,11 @@
         owner: "{{ playback_egress_user }}"
         mode: "0644"
         content: |
+          # Managed by MPDRussoundPi; component=egress; schema=1
           [Service]
           Slice=mpdstreams.slice
-          ExecStartPre=/usr/bin/python3 {{ playback_egress_install }}/playbackegress.py --wait
-      loop: "{{ playback_egress_units.files }}"
+          ExecStartPre=/usr/bin/env PYTHONPATH={{ playback_egress_install }} /usr/bin/python3 -P -m mpdrussoundpi.russound.playbackegress --wait
+      loop: "{{ playback_egress_units }}"
 
     - name: Install root-managed enforcement service
       ansible.builtin.template:
@@ -137,5 +182,11 @@
           - "--machine={{ playback_egress_user }}@.host"
           - restart
           - "{{ item.path | basename }}"
-      loop: "{{ playback_egress_units.files }}"
+      loop: "{{ playback_egress_units }}"
       changed_when: true
+
+    - name: Remove filter files of earlier install layouts
+      ansible.builtin.file:
+        path: "{{ playback_egress_install }}/{{ item }}"
+        state: absent
+      loop: [playbackegress.py, lib, mpdrussoundpi/russound/lib]

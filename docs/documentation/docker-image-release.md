@@ -39,6 +39,42 @@ the serial connector with `stdio` and check generated configuration, non-root
 runtime, architecture and the TCP listener on an isolated internal network.
 They do not certify serial-device passthrough or communication with controllers.
 
+### Publishing only when an image changed
+
+A develop push builds and publishes only when it is worth an update. The
+`changes` job ([`tool/ci/image-changes.mjs`](../../tool/ci/image-changes.mjs))
+reads the revision label of both `dev` images anonymously from Docker Hub and
+compares it with the pushed commit in Git. It builds and publishes when:
+
+- a web input changed (`Dockerfile`, `.dockerignore`, `web/`,
+  `mpdrussoundpi/__init__.py`, `mpdrussoundpi/common/`) or a ser2net input
+  changed (`Dockerfile.ser2net`, its `.dockerignore`,
+  `docker/entrypoint-ser2net.sh`), or the image workflow itself changed;
+- a commit since the published revision has a line `Publish-Images: force` in
+  its message (for example in a PR title merged with `gh pr merge --merge`, or
+  a commit body). Use it for a test candidate or a manual refresh;
+- the published images are 7 days old or more (by their
+  `org.opencontainers.image.created` label), so new base images and their
+  security fixes still arrive with the next push;
+- the published state cannot be read with certainty: registry errors, the
+  two images on different revisions, a missing build time, or a published
+  revision that is not in the pushed history.
+
+Otherwise, for pushes that touch only docs, plans, tests, Markdown or deployment tooling
+(`tool/`, `ansible/`), validation still runs, but nothing is built, nothing is
+published and `dev` stays where it is. The run summary states the decision and
+its reason. Markdown is excluded from the web build context, so documentation
+in `web/` never reaches the image. Deployment tooling reaches a host only
+through the SSH tooling upgrade, never through an image.
+
+The images' revision is therefore the commit they were built from, not
+necessarily the tip of `develop`. Both images are still built and published
+together when either changes. Publishing an unchanged ser2net image under the
+new revision is a separate, larger change: the candidate model requires one
+revision for both. Manual `build-only` runs always build. Without pushes there is no refresh:
+scheduled runs would start from `main` (the default branch), and publication
+and recovery accept only develop push runs.
+
 All build jobs use `push: false` and receive no Docker Hub secrets. The separate
 trusted development publisher consumes the tested archives after validation;
 only that publishing step receives the Docker Hub secret. Stable/candidate
@@ -66,13 +102,14 @@ The [policy helper](../../tool/ci/image-policy.mjs) and its tests define:
 | Mode | Event/ref | Channel/version | Required source ancestry |
 |---|---|---|---|
 | Build-only | Manual dispatch on a branch | Selected channel and simulated version | `develop` for development/candidate; `main` for stable |
-| Future publication | Push to `develop` | Development; no version input | `develop` |
-| Future publication | Push of `vX.Y.Z-rc.N` | Candidate; version derived from tag | `develop` |
-| Future publication | Push of `vX.Y.Z` | Stable; version derived from tag | `main` |
+| Publication | Push to `develop` | Development; no version input | `develop` |
+| Publication | Push of `vX.Y.Z-rc.N` | Candidate; version derived from tag | `develop` |
+| Publication | Push of `vX.Y.Z` | Stable; version derived from tag | `main` |
 
-Development push publication is now wired behind its explicit enable variable.
-Candidate/stable rules remain tested library logic only, without enabled
-triggers. PRs, manual publication and pushes to `main` cannot publish.
+Development push publication is wired behind `DEVELOPMENT_PUBLICATION_ENABLED`,
+release publication behind `RELEASE_PUBLICATION_ENABLED` and the `release`
+environment (see [Releases](#releases)). PRs, manual publication and pushes to
+`main` cannot publish.
 
 Source checks fail on missing remote refs, unknown commits or failed Git
 commands. A development commit may be reachable from `develop` without being
@@ -113,6 +150,90 @@ manifest and record its digest. Complete both architecture uploads before
 changing aliases. On failure after a version was written, fail rather than
 overwrite it: inspect the recorded digest and use an explicitly approved
 recovery/promotion procedure. Do not silently retry as a new release.
+
+## Releases
+
+Release candidates (`vX.Y.Z-rc.N`) and stable releases (`vX.Y.Z`) are published
+from version tags by the same workflow (job `publish-release`), from the same
+tested OCI archives, with the same write-once checks, fresh inventory and
+serialized publication as development builds. Background and decisions:
+[Release channels](../plans/general_new_release-channels.md).
+
+### Gates
+
+A version tag publishes only when all of these hold:
+
+1. **Only administrators can create `v*` tags**, and tags cannot be moved or
+   deleted (repository rulesets "Release tag creation by administrators only"
+   and "Release tags cannot be replaced or deleted").
+2. **`RELEASE_PUBLICATION_ENABLED` is `true`** (repository variable). Without it
+   a tag push still builds and smoke-tests both images, but publishes nothing.
+3. **A required reviewer approves** the job in the GitHub environment
+   `release`. The job's first step stops if that environment has no required
+   reviewer, because GitHub creates a missing environment unprotected on first
+   use.
+4. The tag is a strict version (`vX.Y.Z` or `vX.Y.Z-rc.N`), the commit is
+   reachable from `develop` (candidate) or `main` (stable), and no image has
+   that version yet. The channel and version come only from the tag.
+
+Settings to create once (repository **Settings**):
+
+- **Environments → New environment** `release`: required reviewers = the
+  maintainer; deployment branches and tags = "Selected branches and tags" with
+  the tag rule `v*`. Do not allow administrators to bypass.
+- **Secrets and variables → Actions → Variables**: `RELEASE_PUBLICATION_ENABLED`
+  = `true` when the first release candidate is approved (keep it `false` or
+  absent until then).
+- **Docker Hub** (both repositories): the existing token (Read & Write) can push
+  version tags. Optionally add the immutability rule
+  `^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$` so release-candidate tags are write-once
+  in the registry too (the publisher already refuses to overwrite them).
+
+### Tags and aliases
+
+- Candidate `0.9.0-rc.1`: only that tag. Never `latest`, `X.Y` or `dev`.
+- Stable `0.9.0`: `0.9.0`, then `0.9` and `latest` only when no higher version
+  exists. An older patch released later never moves them back.
+
+### Procedure
+
+1. **Candidate.** Choose the `develop` commit to release (CI green, its
+   development build installed and checked on the reference Pi). Tag it:
+   `git tag -a v0.9.0-rc.1 <commit> -m "0.9.0-rc.1"` and push the tag. Approve
+   the `release` environment in the Actions run. The run pulls both published
+   digests and smoke-tests AMD64 and ARM64.
+2. **Acceptance** on the reference Pi with the candidate (installed by the
+   operator; release candidates are not a channel). Resolve the candidate by
+   its exact tag, without any alias, and deploy that selection as usual:
+   `python3 -m tool.deployment_images resolve --gateway managed --platform
+   linux/arm64 --channel stable --version 0.9.0-rc.1 --output <new file>`.
+   The record is a release (`kind: release-image-candidate`, version
+   `0.9.0-rc.1`); without a stored channel choice the installation then
+   follows Stable, where `0.9.0` sorts after every `0.9.0-rc.N` and is offered
+   once published. Fix problems on `develop` and tag `-rc.2`; a published
+   version is never changed.
+3. **Release PR.** Create `release/0.9.0` from the accepted candidate commit and
+   open a PR into `main`. Merge it with a **merge commit** (never squash), so
+   `main` contains the candidate's history and the Pi's "contains the installed
+   build" rule holds. The PR description holds the release notes.
+4. **Stable tag** on the merge commit on `main`:
+   `git tag -a v0.9.0 <merge-commit> -m "0.9.0"`, push, approve. The images are
+   rebuilt from that commit; when `main` only ever receives `develop` through
+   release PRs, its tree equals the candidate's.
+5. **Release notes**: `gh release create v0.9.0 --verify-tag --notes-file …`
+   with the PR's notes. Then merge `main` back into `develop` if the release PR
+   brought anything new.
+
+Publishing never deploys: installations on the stable channel are offered the
+release by their own update check, as a reviewed update.
+
+### When a release publication fails
+
+The workflow never overwrites a published tag. Re-running the failed job
+refuses as soon as one exact version tag exists. A version that published only
+partly (for example web but not ser2net) is not repaired: tag the next
+candidate or patch version instead. The journal artifact `publication-journal`
+records the expected digests and the last completed phase.
 
 ## Docker Hub setup (pending)
 
@@ -244,11 +365,16 @@ refreshes alias eligibility and checks the development tip immediately before
 promotion. A process lock rejects simultaneous local publications to the same
 endpoint/namespace. Journal updates use flushed temporary files and atomic
 replacement; preserve the journal and original tested archives after failure.
+After a successful mutable-alias write, the publisher can retry read-back
+within a 25-second budget without repeating the write. It reports mismatched
+digests or missing tags and still fails if the expected digest is not verified.
+Exact-tag and digest writes do not use this retry policy.
 
 Recovery requires `RECOVERY_APPROVED=true` and the existing matching journal.
 Existing exact tags must match the recorded digest; absent exact tags can be
 completed from the original artifacts. Completed tags are verified, not
-overwritten. Normal retries against an existing journal fail. A crashed local
+overwritten. Recovery also leaves aliases that already match untouched.
+Normal retries against an existing journal fail. A crashed local
 process may leave a lock or journal temporary file: inspect the journal and
 verify no publisher is running before manually removing only that stale file.
 Do not silently discard evidence or start a competing publication.
@@ -279,10 +405,13 @@ runtime-smoke-tested. Check the Actions summary for immutable digest references.
 
 Runtime verification pulls each platform's child digest separately, avoiding
 Docker's classic image-store conflict when two platforms share an index
-reference. If uploads completed but this post-publication check failed, use the
+reference. If the run failed during alias read-back or post-publication checks, use the
 [verification-only workflow](../../.github/workflows/verify-development-publication.yml)
-on `main` with the original failed run ID and completed digest journal. It uses
-no Docker Hub secret and performs no publication or recovery writes.
+on `main` with the original failed run ID and retained digest journal. It can
+verify an incomplete journal only if both exact tags and both `dev` aliases
+resolve to the recorded digests before pull and smoke testing. It uses no
+Docker Hub secret, leaves the original failed run and journal unchanged, and
+performs no publication or recovery writes.
 Verification and recovery pass the validated original source through
 `PUBLICATION_SOURCE_SHA`; GitHub's reserved `GITHUB_SHA` remains the trusted
 workflow commit. Ordinary development publishing always uses `GITHUB_SHA`.

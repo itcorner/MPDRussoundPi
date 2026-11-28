@@ -59,10 +59,11 @@ configuration maps that input to its playback output.
 |---|---|---|---|
 | Web application | `russound-web` container, or the `russound-web.service` systemd unit | [web/](../../web/) | HTTP UI and API, live events, Russound control, playback gateway |
 | Serial gateway | `russound-ser2net` container or host ser2net | [mpdrussoundpi/ser2net/](../../mpdrussoundpi/ser2net/), [Dockerfile.ser2net](../../Dockerfile.ser2net) | Exposes the RS-232 adapter as TCP port 6666 |
-| Playback agent | `playback-agent.service` behind `playback-agent-proxy.service` (Caddy) | [playbackagent.py](../../mpdrussoundpi/russound/playbackagent.py), `lib/playback*.py` | Versioned read and operations API for the local MPD outputs |
+| Playback agent | `playback-agent.service` behind `playback-agent-proxy.service` (Caddy) | [playbackagent.py](../../mpdrussoundpi/russound/playbackagent.py), `lib/playback*.py` | Versioned read and operations API for the local MPD outputs, plus read-only host facts (`GET /v1/host`: network and Wi-Fi, CPU, memory, temperature, power, disk, clock) collected by a background thread |
 | Playback supervisor | `mpd_playback_supervisor.service` (systemd user unit) | [mpdsupervisor.py](../../mpdrussoundpi/russound/mpdsupervisor.py), [lib/playbackwatchdog.py](../../mpdrussoundpi/russound/lib/playbackwatchdog.py) | Starts each `mpd_<output>.service`, restores the saved playback intention and restarts instances the stall watchdog finds hung or frozen |
 | Audio and MPD setup | One-shot scripts run by Ansible | [audiosetup.py](../../mpdrussoundpi/russound/audiosetup.py), [mpdsetup.py](../../mpdrussoundpi/russound/mpdsetup.py) | Create PipeWire sinks per USB device and one MPD instance per output |
-| Egress enforcement | `playback-egress.service` | [playbackegress.py](../../mpdrussoundpi/russound/playbackegress.py), [publicnetwork.py](../../mpdrussoundpi/russound/lib/publicnetwork.py) | MPD-only packet filter that allows public stream destinations only |
+| Egress enforcement | `playback-egress.service` | [playbackegress.py](../../mpdrussoundpi/russound/playbackegress.py), [publicnetwork.py](../../mpdrussoundpi/common/publicnetwork.py) | MPD-only packet filter that allows public stream destinations only |
+| Packaging | `pyproject.toml` | [pyproject.toml](../../pyproject.toml), [common/](../../mpdrussoundpi/common/) | Installs `web` and `mpdrussoundpi` with console commands (`playback-agent`, `mpd-supervisor`, `mpd-setup`, …). The web application may import only `mpdrussoundpi.common`; Pi venvs install the candidate checkout editable |
 | Diagnostics | CLI on the Pi | [playbackaudit.py](../../mpdrussoundpi/russound/playbackaudit.py), [streamlevels.py](../../mpdrussoundpi/russound/streamlevels.py), [mpdctrl.py](../../mpdrussoundpi/russound/mpdctrl.py) | Endurance recording, stream loudness measurement, manual MPD control |
 | Dummy backend | `russound-dummy` container | [tool/dummy_backend/](../../tool/dummy_backend/) | RNET simulator with keypad TUI for hardware-free testing |
 | Capture tool | CLI | [tool/russound_capture.py](../../tool/russound_capture.py) | Decodes RNET traffic from serial, TCP or hex dumps |
@@ -99,12 +100,15 @@ flowchart TB
 | Module | Role |
 |---|---|
 | [russound_server.py](../../web/russound_server.py) | Owns the process: Flask routes served by Waitress, the SSE client registry, the background threads, the state revision counter and the cross-site request checks. All hardware-touching handlers run under one `state_lock`. |
-| [russound_controller.py](../../web/russound_controller.py) | Application logic: loads and saves `russound_config.json` and `russound_state.json`, applies zone and shortcut changes through the backend, and builds the view payload that every page consumes. Also tracks hardware health. |
+| [russound_controller.py](../../web/russound_controller.py) | Application logic: applies zone and shortcut changes through the backend, saves configuration edits, and builds the view payload that every page consumes. Also tracks hardware health. |
+| [config_store.py](../../web/config_store.py) | Sole in-process owner of `russound_config.json` and `russound_state.json`: cached parsed files revalidated by `stat()`, load states, change generations and the config revision. |
 | [russound_state.py](../../web/russound_state.py), [zone.py](../../web/zone.py) | In-memory model of zones, inputs and shortcuts, with conversion to and from the persisted payload. |
 | [config_types.py](../../web/config_types.py) | Typed configuration, validation and environment overrides (backend endpoint, poll interval, audit log). |
 | [russound_backend.py](../../web/russound_backend.py) | Translates zone operations into connector calls and reads complete zone state, including the extended sound parameters. |
 | [russound_connector.py](../../web/russound_connector.py) | RNET protocol: frame encoding and checksums, the TCP or serial transport, request/response matching, and a listener thread that decodes unsolicited keypad frames. Optional protocol audit log. |
-| [playback_status.py](../../web/playback_status.py) | One client per configured agent: polls `/v1/health`, `/v1/capabilities`, `/v1/outputs` and `/v1/favorites` every 2 s, caches the snapshot and proxies operations and TuneIn search. |
+| [status_overview.py](../../web/status_overview.py), [audio_status.py](../../web/audio_status.py) | Pure builders for `GET /api/status/overview` (web, gateway, agent and audio sections with levels and provenance wording) and the allowlist validator for the agent's audio description. No I/O. |
+| [update_status.py](../../web/update_status.py) | Background thread (`update-check`) comparing the web image's published tag with the `dev` or `latest` tag on Docker Hub every 6 h and on request, through the shared read-only [imageregistry.py](../../mpdrussoundpi/common/imageregistry.py). Cached in memory; never installs anything. |
+| [playback_status.py](../../web/playback_status.py) | One client per configured agent: polls `/v1/health`, `/v1/capabilities`, `/v1/outputs` and `/v1/favorites` every 2 s, caches the snapshot and proxies operations and TuneIn search. When the agent advertises `host_info` it also fetches `/v1/host` about every 10 s into a separate cache that never changes the playback revision or its events. With `audio_info` it fetches `/v1/audio` (about every 60 s, or when the configuration revision changes) and reads the proxy certificate's expiry hourly from a verified TLS handshake. |
 | [input_playback.py](../../web/input_playback.py) | Resolves Russound input names from the station currently selected on the linked playback output. |
 
 The frontend is plain JavaScript without a build step. Each page loads its
@@ -280,9 +284,9 @@ flowchart TB
   never evaluates Russound state.
 - `audiosetup.py` and `mpdsetup.py` generate the PipeWire sinks and MPD
   instances from `config.json`. They run from Ansible, not continuously.
-- Station resolution ([tunein.py](../../mpdrussoundpi/russound/lib/tunein.py))
+- Station resolution ([tunein.py](../../mpdrussoundpi/common/tunein.py))
   and the MPD packet filter share
-  [publicnetwork.py](../../mpdrussoundpi/russound/lib/publicnetwork.py), so the
+  [publicnetwork.py](../../mpdrussoundpi/common/publicnetwork.py), so the
   agent's fetches and MPD's own connections follow the same rule: public
   destinations only.
 
@@ -330,10 +334,14 @@ are never the source of a desired state.
 
 ## 7. Development and test setup
 
-- `docker-compose.yml` runs `russound-ser2net` and `russound-web`, and
-  `docker-compose.dummy.yml` replaces the serial gateway with the dummy backend.
-  The container bind-mounts `docker/config`, `docker/data`, `docker/logs` and
-  `docker/secrets`.
+- `compose.dev.yml` defines web only; add `compose.gateway.yml` for a managed
+  serial gateway or `compose.dummy.yml` for hardware-free development.
+  `compose.prod.yml` defines the production logging layout, not an available
+  release workflow. The new bind mounts use one explicit deployment data root.
+  See the [container guide](container-deployment.md) for available operations
+  and limitations. The older build-oriented Compose stacks and in-place web
+  installers have been removed; existing host data is not migrated by that
+  repository cleanup.
 - Python tests in [tests/](../../tests/) cover the connector, backend,
   controller, server routes, the playback client and the Pi libraries. The
   JavaScript tests (`node --test tests/*.js`) cover the page rendering logic.

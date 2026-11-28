@@ -1,24 +1,16 @@
 import json
+import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from web.russound_controller import (
-    apply_shortcut,
-    build_config_editor_payload,
-    build_view_payload,
-    get_controller,
-    handle_zone_setting_change,
-    load_state,
-    persist_state,
+    ConfigConflictError,
     RussoundBackend,
     RussoundController,
     RussoundState,
-    set_shared_source,
-    update_config_zones,
-    update_system_power,
-    update_zone_setting,
     Zone,
 )
 
@@ -97,6 +89,142 @@ class RussoundControllerTests(unittest.TestCase):
             self.assertEqual(config_path.read_text(), "{broken")
             self.assertEqual(list(Path(directory).glob("*.bak")), [])
 
+    def test_config_api_cannot_change_admin_owned_backend_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            saved_backend = {"host": "gateway", "port": 6666, "protocol_audit_log_file": "/data/logs/rnet.log"}
+            config_path.write_text(json.dumps({
+                "backend": saved_backend, "controllers": [{"id": 1, "zone_count": 6}], "zones": [], "inputs": [],
+            }))
+            controller = RussoundController(config_path, Path(directory) / "state.json")
+            base = {"zone_slots": [], "source_slots": []}
+            saved = config_path.read_text()
+            for backend in (
+                {"host": "gateway", "port": 6666, "protocol_audit_log_file": "/data/config/russound_config.json"},
+                {"host": "gateway", "port": 6666, "unexpected": "value"},
+                {"device": "/etc/passwd", "baud": 19200},
+                {"device": "/dev/sda", "baud": 19200},
+                {"device": "/dev/serial/by-id/../../sda", "baud": 19200},
+            ):
+                with self.subTest(backend=backend), self.assertRaises(ValueError):
+                    controller.update_config_zones(payload={**base, "backend": backend})
+                self.assertEqual(config_path.read_text(), saved)
+
+            # The editor may echo the saved backend back unchanged.
+            controller.update_config_zones(payload={**base, "backend": {**saved_backend, "poll_interval_seconds": 3}})
+            self.assertEqual(controller.load_config()["backend"]["protocol_audit_log_file"], "/data/logs/rnet.log")
+            for device in ("/dev/ttyUSB0", "/dev/ttyAMA0", "/dev/serial/by-id/usb-Prolific_USB-Serial-if00-port0",
+                           "/dev/serial/by-path/platform-xhci-hcd.0-usb-0:1:1.0-port0", "/dev/cu.PL2303G-USBtoUART1110"):
+                with self.subTest(device=device):
+                    controller.update_config_zones(payload={**base, "backend": {"device": device, "baud": 19200}})
+                    backend = controller.load_config()["backend"]
+                    self.assertEqual(backend["device"], device)
+                    self.assertEqual(backend["protocol_audit_log_file"], "/data/logs/rnet.log")
+
+    def test_config_revision_tracks_exact_bytes_and_absence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            controller = RussoundController(config_path, Path(directory) / "state.json")
+            absent = controller.config_revision()
+            config_path.write_text('{"controllers": [{"id": 1, "zone_count": 6}]}')
+            present = controller.config_revision()
+            self.assertNotEqual(absent, present)
+            self.assertEqual(present, controller.config_revision())
+            # Whitespace-only edits are still different bytes.
+            config_path.write_text('{"controllers": [{"id": 1, "zone_count": 6}]}\n')
+            self.assertNotEqual(present, controller.config_revision())
+            # The token is keyed per process, so it is not a plain content hash.
+            other = RussoundController(config_path, Path(directory) / "state.json")
+            self.assertNotEqual(controller.config_revision(), other.config_revision())
+
+    def test_config_load_state_distinguishes_missing_invalid_unreadable_and_valid(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            controller = RussoundController(config_path, Path(directory) / "state.json")
+            self.assertEqual(controller.config_load_state(), "missing")
+            for text in ("{broken", "[]", "{}", '{"backend":"bad"}'):
+                config_path.write_text(text)
+                with self.subTest(text=text):
+                    self.assertEqual(controller.config_load_state(), "invalid")
+            config_path.write_bytes(b"\xff\xfe")
+            self.assertEqual(controller.config_load_state(), "unreadable")
+            config_path.write_text('{"controllers": [{"id": 1, "zone_count": 6}]}')
+            self.assertEqual(controller.config_load_state(), "valid")
+            self.assertEqual(controller.build_config_editor_payload()["configuration"], {
+                "load_state": "valid", "revision": controller.config_revision(),
+            })
+
+    def test_stale_config_revision_is_rejected_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            state_path = Path(directory) / "state.json"
+            config_path.write_text(json.dumps({"controllers": [{"id": 1, "zone_count": 6}], "zones": [], "inputs": []}))
+            controller = RussoundController(config_path, state_path)
+            payload = {"zone_slots": [{"controller": 1, "zone": 1, "name": "Kitchen", "enabled": True, "visible": True}]}
+            loaded = controller.build_config_editor_payload()["configuration"]["revision"]
+
+            saved = controller.update_config_zones(payload=payload, expected_revision=loaded)
+            new_revision = saved["configuration"]["revision"]
+            self.assertNotEqual(new_revision, loaded)
+
+            # A second editor still holding the first revision must not overwrite the save.
+            current = config_path.read_text()
+            for stale in (loaded, "", "not-a-revision"):
+                with self.subTest(stale=stale), self.assertRaises(ConfigConflictError):
+                    controller.update_config_zones(
+                        payload={"zone_slots": [{"controller": 1, "zone": 1, "name": "Den", "enabled": True, "visible": True}]},
+                        expected_revision=stale)
+                self.assertEqual(config_path.read_text(), current)
+            self.assertFalse(state_path.exists() and "Den" in state_path.read_text())
+            controller.update_config_zones(payload=payload, expected_revision=new_revision)
+
+    def test_missing_config_revision_conflicts_once_the_file_appears(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            controller = RussoundController(config_path, Path(directory) / "state.json")
+            absent = controller.build_config_editor_payload()["configuration"]
+            self.assertEqual(absent["load_state"], "missing")
+            config_path.write_text(json.dumps({"controllers": [{"id": 1, "zone_count": 6}], "zones": [], "inputs": []}))
+            with self.assertRaises(ConfigConflictError):
+                controller.update_config_zones(payload={
+                    "backend": {"host": "gateway", "port": 6666}, "controllers": [{"id": 1, "zone_count": 6}],
+                    "zone_slots": [],
+                }, expected_revision=absent["revision"])
+
+    def test_json_persistence_keeps_permissions_syncs_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "state.json"
+            persist = RussoundController(None, target).persist_state
+            persist({"zones": []})
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+            target.chmod(0o640)
+            with patch("web.russound_controller.os.fsync", wraps=os.fsync) as fsync:
+                persist({"zones": [], "system_power": True})
+            # File content before the rename, then the directory after it.
+            self.assertGreaterEqual(fsync.call_count, 2)
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
+            self.assertTrue(json.loads(target.read_text())["system_power"])
+
+            before = target.read_text()
+            with patch("web.russound_controller.json.dump", side_effect=OSError(28, "No space left on device")):
+                with self.assertRaises(OSError):
+                    persist({"zones": []})
+            self.assertEqual(target.read_text(), before)
+            self.assertEqual(sorted(path.name for path in Path(directory).iterdir()), ["state.json"])
+
+    def test_config_api_keeps_an_admin_set_device_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            config_path.write_text(json.dumps({
+                "backend": {"device": "/dev/pts/7", "baud": 19200},
+                "controllers": [{"id": 1, "zone_count": 6}], "zones": [], "inputs": [],
+            }))
+            controller = RussoundController(config_path, Path(directory) / "state.json")
+            controller.update_config_zones(payload={
+                "zone_slots": [], "source_slots": [], "backend": {"device": "/dev/pts/7", "baud": 9600},
+            })
+            self.assertEqual(controller.load_config()["backend"], {"device": "/dev/pts/7", "baud": 9600})
+
     def test_setup_state_write_failure_preserves_config(self):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.json"
@@ -133,11 +261,7 @@ class RussoundControllerTests(unittest.TestCase):
                 self.assertTrue(payload["config_required"])
                 self.assertIn("unreadable config", payload["message"])
 
-    def test_controller_is_a_singleton_and_loads_state_as_russoundstate(self):
-        controller = get_controller()
-
-        self.assertIsInstance(controller, RussoundController)
-        self.assertIs(controller, get_controller())
+    def test_controller_loads_state_as_russoundstate(self):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             config_path = Path(tmp_dir) / "config.json"
@@ -152,7 +276,8 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            state = controller.load_state(config_path, state_path, refresh_backend=False)
+            controller = RussoundController(config_path, state_path)
+            state = controller.load_state(refresh_backend=False)
 
             self.assertIsInstance(state, RussoundState)
             self.assertEqual(state.zones[0].name, "Living Room")
@@ -179,7 +304,9 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            state = load_state(config_path, state_path)
+            controller = RussoundController(config_path, state_path)
+
+            state = controller.load_state()
 
             self.assertFalse(state["system_power"])
             self.assertEqual(state["zones"][0].name, "Living Room")
@@ -228,7 +355,9 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            state = load_state(config_path, state_path, refresh_backend=False)
+            controller = RussoundController(config_path, state_path)
+
+            state = controller.load_state(refresh_backend=False)
 
             self.assertTrue(state["system_power"])
             self.assertTrue(state["zones"][0].power)
@@ -253,7 +382,7 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            payload = handle_zone_setting_change(config_path, state_path, controller_id=1, zone_number=1, setting="volume", value=42)
+            payload = RussoundController(config_path, state_path).handle_zone_setting_change(controller_id=1, zone_number=1, setting="volume", value=42)
 
             self.assertEqual(payload["state"]["zones"][0]["volume"], 42)
             persisted = json.loads(state_path.read_text(encoding="utf-8"))
@@ -306,7 +435,7 @@ class RussoundControllerTests(unittest.TestCase):
             )
 
             with patch.object(RussoundBackend, "_connect", return_value=None):
-                payload = build_view_payload(config_path, state_path, refresh_backend=False)
+                payload = RussoundController(config_path, state_path).build_view_payload(refresh_backend=False)
 
             self.assertFalse(payload["backend_status"]["connected"])
             self.assertIn("currently unavailable", payload["backend_status"]["message"])
@@ -419,7 +548,7 @@ class RussoundControllerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             state_path = Path(tmp_dir) / "state.json"
 
-            payload = build_view_payload(None, state_path)
+            payload = RussoundController(None, state_path).build_view_payload()
 
             self.assertTrue(payload["config_required"])
             self.assertIsNone(payload["config"])
@@ -444,7 +573,7 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            payload = build_view_payload(config_path, state_path, refresh_backend=False)
+            payload = RussoundController(config_path, state_path).build_view_payload(refresh_backend=False)
 
             self.assertEqual([(zone["controller"], zone["zone"]) for zone in payload["config"]["zones"]], [(1, 1)])
             self.assertEqual([(zone["controller"], zone["zone"]) for zone in payload["state"]["zones"]], [(1, 1)])
@@ -466,7 +595,7 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            payload = build_view_payload(config_path, state_path, refresh_backend=False)
+            payload = RussoundController(config_path, state_path).build_view_payload(refresh_backend=False)
             state_zone = payload["state"]["zones"][0]
 
             self.assertEqual(payload["config"]["zones"][0]["name"], "Living Room")
@@ -496,10 +625,8 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            response = update_config_zones(
-                config_path,
-                state_path,
-                {
+            response = RussoundController(config_path, state_path).update_config_zones(
+                payload=                {
                     "zone_slots": [
                         {"controller": 1, "zone": 1, "keypad_id": 2, "enabled": True, "visible": True, "name": "Lounge"},
                         {"controller": 1, "zone": 2, "keypad_id": 1, "enabled": True, "visible": False, "name": "Patio"},
@@ -536,7 +663,7 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            payload = build_config_editor_payload(config_path)
+            payload = RussoundController(config_path).build_config_editor_payload()
 
             self.assertEqual(len(payload["zone_slots"]), 3)
             self.assertTrue(payload["zone_slots"][0]["enabled"])
@@ -571,8 +698,9 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            editor_payload = build_config_editor_payload(config_path)
-            state = load_state(config_path, refresh_backend=False)
+            editor_payload = RussoundController(config_path).build_config_editor_payload()
+            controller = RussoundController(config_path)
+            state = controller.load_state(refresh_backend=False)
 
             self.assertEqual(editor_payload["source_slots"][1], {"id": 2, "name": "TV", "enabled": False})
             self.assertEqual(state.inputs, [{"id": 1, "name": "Radio"}])
@@ -591,10 +719,8 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            update_config_zones(
-                config_path,
-                None,
-                {
+            RussoundController(config_path, None).update_config_zones(
+                payload=                {
                     "zone_slots": [{"controller": 1, "zone": 1, "enabled": True, "visible": True, "name": "Living Room"}],
                     "source_slots": [
                         {"id": 1, "name": "Radio", "enabled": True},
@@ -622,10 +748,8 @@ class RussoundControllerTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(ValueError, "source id must be from 1 to 6"):
-                update_config_zones(
-                    config_path,
-                    state_path,
-                    {
+                RussoundController(config_path, state_path).update_config_zones(
+                    payload=                    {
                         "zone_slots": [
                             {"controller": 1, "zone": 1, "enabled": True, "visible": True, "name": "Living Room"},
                         ],
@@ -684,16 +808,18 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            state = load_state(config_path, state_path)
-            update_zone_setting(state, 1, 1, "power", True)
-            set_shared_source(state, 1)
-            update_zone_setting(state, 1, 1, "volume", 45)
+            controller = RussoundController(config_path, state_path)
+
+            state = controller.load_state()
+            controller.update_zone_setting(1, 1, "power", True, state)
+            controller.set_shared_source(1, state)
+            controller.update_zone_setting(1, 1, "volume", 45, state)
             with patch.object(RussoundBackend, "set_zone_bass", return_value=True), patch.object(RussoundBackend, "set_zone_treble", return_value=True), patch.object(RussoundBackend, "set_zone_loudness", return_value=True), patch.object(RussoundBackend, "set_zone_balance", return_value=True):
-                update_zone_setting(state, 1, 1, "bass", -5)
-                update_zone_setting(state, 1, 1, "treble", 4)
-                update_zone_setting(state, 1, 1, "loudness", True)
-                update_zone_setting(state, 1, 1, "balance", -3)
-            persist_state(state_path, state)
+                controller.update_zone_setting(1, 1, "bass", -5, state)
+                controller.update_zone_setting(1, 1, "treble", 4, state)
+                controller.update_zone_setting(1, 1, "loudness", True, state)
+                controller.update_zone_setting(1, 1, "balance", -3, state)
+            controller.persist_state(state)
 
             persisted = json.loads(state_path.read_text(encoding="utf-8"))
             self.assertTrue(persisted["system_power"])
@@ -722,12 +848,14 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            state = load_state(config_path, state_path)
+            controller = RussoundController(config_path, state_path)
+
+            state = controller.load_state()
             with patch.object(RussoundBackend, "set_zone_bass", return_value=True), patch.object(RussoundBackend, "set_zone_treble", return_value=True), patch.object(RussoundBackend, "set_zone_loudness", return_value=True), patch.object(RussoundBackend, "set_zone_balance", return_value=True):
-                update_zone_setting(state, 1, 2, "bass", 6)
-                update_zone_setting(state, 1, 2, "treble", 5)
-                update_zone_setting(state, 1, 2, "loudness", True)
-                update_zone_setting(state, 1, 2, "balance", -4)
+                controller.update_zone_setting(1, 2, "bass", 6, state)
+                controller.update_zone_setting(1, 2, "treble", 5, state)
+                controller.update_zone_setting(1, 2, "loudness", True, state)
+                controller.update_zone_setting(1, 2, "balance", -4, state)
 
             self.assertEqual(state["zones"][0].bass, 0)
             self.assertEqual(state["zones"][0].treble, 0)
@@ -752,9 +880,11 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            state = load_state(config_path, state_path)
+            controller = RussoundController(config_path, state_path)
+
+            state = controller.load_state()
             with patch.object(RussoundBackend, "set_zone_bass", return_value=False):
-                payload = update_zone_setting(state, 1, 1, "bass", 7)
+                payload = controller.update_zone_setting(1, 1, "bass", 7, state)
 
             self.assertEqual(payload.zones[0].bass, 7)
 
@@ -776,8 +906,10 @@ class RussoundControllerTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            state = load_state(config_path, state_path)
-            update_zone_setting(state, 1, 1, "source", 2)
+            controller = RussoundController(config_path, state_path)
+
+            state = controller.load_state()
+            controller.update_zone_setting(1, 1, "source", 2, state)
             self.assertEqual(state["zones"][0].source, 2)
             self.assertEqual(state["zones"][1].source, 1)
             self.assertEqual(state["zones"][2].source, 1)
@@ -811,8 +943,10 @@ class RussoundControllerTests(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-                state = load_state(config_path, state_path)
-                update_zone_setting(state, 1, 1, "source", 2)
+                controller = RussoundController(config_path, state_path)
+
+                state = controller.load_state()
+                controller.update_zone_setting(1, 1, "source", 2, state)
 
                 self.assertEqual(dummy_client.calls[0], (1, 1, 1))
 
@@ -846,8 +980,10 @@ class RussoundControllerTests(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-                state = load_state(config_path, state_path)
-                update_zone_setting(state, 2, 3, "power", True)
+                controller = RussoundController(config_path, state_path)
+
+                state = controller.load_state()
+                controller.update_zone_setting(2, 3, "power", True, state)
 
                 self.assertEqual(dummy_client.calls[0], (2, 3, 1))
 
@@ -856,8 +992,9 @@ class RussoundControllerTests(unittest.TestCase):
             config_path = Path(tmp_dir) / "config.json"
             state_path = Path(tmp_dir) / "state.json"
             config_path.write_text(json.dumps({"zones": [{"name": "Living Room", "controller": 1, "zone": 1}], "inputs": [{"id": 1, "name": "Radio"}]}), encoding="utf-8")
-            state = load_state(config_path, state_path)
-            update_zone_setting(state, 1, 1, "power", True)
+            controller = RussoundController(config_path, state_path)
+            state = controller.load_state()
+            controller.update_zone_setting(1, 1, "power", True, state)
             self.assertTrue(state["system_power"])
 
     def test_system_power_can_only_be_turned_off_globally(self):
@@ -865,13 +1002,14 @@ class RussoundControllerTests(unittest.TestCase):
             config_path = Path(tmp_dir) / "config.json"
             state_path = Path(tmp_dir) / "state.json"
             config_path.write_text(json.dumps({"zones": [{"name": "Living Room", "controller": 1, "zone": 1}], "inputs": [{"id": 1, "name": "Radio"}]}), encoding="utf-8")
-            state = load_state(config_path, state_path)
-            update_zone_setting(state, 1, 1, "power", True)
+            controller = RussoundController(config_path, state_path)
+            state = controller.load_state()
+            controller.update_zone_setting(1, 1, "power", True, state)
             with patch.object(RussoundBackend, "turn_all_zones_on", return_value=True):
-                update_system_power(state, True)
+                controller.update_system_power(True, state)
             self.assertTrue(state["system_power"])
             with patch.object(RussoundBackend, "turn_all_zones_off", return_value=True):
-                update_system_power(state, False)
+                controller.update_system_power(False, state)
             self.assertFalse(state["system_power"])
             self.assertFalse(state["zones"][0].power)
 
@@ -880,9 +1018,10 @@ class RussoundControllerTests(unittest.TestCase):
             config_path = Path(tmp_dir) / "config.json"
             state_path = Path(tmp_dir) / "state.json"
             config_path.write_text(json.dumps({"zones": [{"id": "living", "name": "Living Room", "controller": 1, "zone": 1}, {"id": "patio", "name": "Patio", "controller": 1, "zone": 2}], "inputs": [{"id": 1, "name": "Radio"}, {"id": 2, "name": "TV"}]}), encoding="utf-8")
-            state = load_state(config_path, state_path)
+            controller = RussoundController(config_path, state_path)
+            state = controller.load_state()
             shortcut = {"zone_addresses": [{"controller": 1, "zone": 1}, {"controller": 1, "zone": 2}], "source": 2}
-            apply_shortcut(state, shortcut)
+            controller.apply_shortcut(shortcut, state)
             self.assertTrue(state["system_power"])
             self.assertTrue(state["zones"][0].power)
             self.assertTrue(state["zones"][1].power)

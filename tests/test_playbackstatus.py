@@ -17,12 +17,11 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "mpdrussoundpi/russound"
 fake_mpd = types.ModuleType("mpd")
 fake_mpd.MPDError = type("MPDError", (Exception,), {})
 fake_mpd.MPDClient = Mock()
-with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
-    with patch.dict(sys.modules, {"mpd": fake_mpd}):
-        status = importlib.import_module("lib.playbackstatus")
-        backend = importlib.import_module("lib.mpdbackend")
-        ready = importlib.import_module("lib.audioready")
-        gain = importlib.import_module("lib.streamgain")
+with patch.dict(sys.modules, {"mpd": fake_mpd}):
+    status = importlib.import_module("mpdrussoundpi.russound.lib.playbackstatus")
+    backend = importlib.import_module("mpdrussoundpi.russound.lib.mpdbackend")
+    ready = importlib.import_module("mpdrussoundpi.russound.lib.audioready")
+    gain = importlib.import_module("mpdrussoundpi.russound.lib.streamgain")
 
 
 class PlaybackStatusTests(unittest.TestCase):
@@ -126,7 +125,10 @@ class PlaybackStatusTests(unittest.TestCase):
         }
         card = {"index": 1234, "name": "alsa_card.example.3",
                 "active_profile": "output:analog-surround-51", "properties": properties}
-        graph = [{"id": 10, "type": "PipeWire:Interface:Device", "info": {"props": properties}}]
+        graph = [{"id": 10, "type": "PipeWire:Interface:Device", "info": {
+            "props": properties,
+            "params": {"Profile": [{"index": 15, "name": "output:analog-surround-51"}]},
+        }}]
         self.readiness.side_effect = ready.audio_ready_config
         def pactl(*args):
             if args == ("--format=json", "list", "cards"):
@@ -377,6 +379,12 @@ class PlaybackStatusTests(unittest.TestCase):
             for identity in ("front", "centerlfe", "rear"):
                 self.collector._jobs[(identity, "playback")].result(timeout=2)
                 self.assertEqual(self.output(identity).playback.status, "ok")
+            audio_jobs = {identity: self.collector._jobs[(identity, "audio")]
+                          for identity in ("front", "centerlfe", "rear")}
+            self.collector.refresh(audio=True, playback=False)
+            for identity, job in audio_jobs.items():
+                self.assertIs(self.collector._jobs[(identity, "audio")], job)
+            self.assertLessEqual(len(self.collector._jobs), 6)
         finally:
             release.set()
 
@@ -427,18 +435,18 @@ class PlaybackStatusTests(unittest.TestCase):
     def test_freshness_uses_monotonic_time_and_exact_thresholds(self):
         with patch.object(status.time, "monotonic", return_value=100.0):
             self.refresh()
-        probe = self.output().playback
-        now = probe.current.monotonic
-        self.assertFalse(probe.to_dict(now + 9.999, 10)["stale"])
-        self.assertTrue(probe.to_dict(now + 10, 10)["stale"])
-        self.assertEqual(probe.to_dict(now - 5, 10)["age_ms"], 0)
-        client = self.client()
-        client.status.return_value = self.state(state="stop")
-        with patch.object(fake_mpd, "MPDClient", return_value=client):
-            self.refresh()
-            self.refresh(audio=True)
-        output = self.output()
-        self.assertEqual(output.to_dict(output.playback.current.monotonic + 10)["audio"]["route"]["status"], "pending")
+            probe = self.output().playback
+            now = probe.current.monotonic
+            self.assertFalse(probe.to_dict(now + 9.999, 10)["stale"])
+            self.assertTrue(probe.to_dict(now + 10, 10)["stale"])
+            self.assertEqual(probe.to_dict(now - 5, 10)["age_ms"], 0)
+            client = self.client()
+            client.status.return_value = self.state(state="stop")
+            with patch.object(fake_mpd, "MPDClient", return_value=client):
+                self.refresh()
+                self.refresh(audio=True)
+            output = self.output()
+            self.assertEqual(output.to_dict(110.0)["audio"]["route"]["status"], "pending")
 
     def test_invalid_inventory_does_not_guess_ids_or_contact_mpd(self):
         for field, value in (("id", None), ("id", "Upper"), ("label", ""),

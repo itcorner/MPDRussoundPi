@@ -23,8 +23,8 @@ locally and deployed; S07 is done and production-verified by the user on
 2026-10-17. S08 managed station selection, S09 TuneIn integration and the
 config/state split with favorites are active in the approved trusted-LAN Pi
 test deployment. Public-only DNS/redirect egress enforcement is deployed;
-full lifecycle acceptance remains outstanding. See the
-[deployment acceptance](../plans/general_open_mpd-web-integration.md#6-deployment-acceptance).
+manual lifecycle acceptance is complete with recorded limitations. See the
+[deployment acceptance](../plans/general_done_mpd-web-integration.md#6-deployment-acceptance).
 
 ## Opt-in USB hardware recovery
 
@@ -74,8 +74,8 @@ Output IDs match `[a-z][a-z0-9_-]{0,63}` and name the MPD units
 the admin. The CLI selects outputs by ID:
 
 ```sh
-python mpdctrl.py --config-revision ~/.config/mpdrussoundpi/config.json
-python mpdctrl.py --set-gain -6.1 --output stereo_centerlfe ~/.config/mpdrussoundpi/config.json
+mpdctrl --config-revision ~/.config/mpdrussoundpi/config.json
+mpdctrl --set-gain -6.1 --output stereo_centerlfe ~/.config/mpdrussoundpi/config.json
 ```
 
 ## Read-only detailed observations (S02)
@@ -94,8 +94,8 @@ Use a separate migrated fixture configuration for local testing.
 
 ```python
 import time
-from lib.mpdbackend import MPDBackend
-from lib.playbackstatus import PlaybackCollector
+from mpdrussoundpi.russound.lib.mpdbackend import MPDBackend
+from mpdrussoundpi.russound.lib.playbackstatus import PlaybackCollector
 
 backend = MPDBackend("migrated-test-config.json")
 collector = PlaybackCollector(backend)
@@ -172,10 +172,11 @@ Create a private service-token file outside the checkout (mode 0600, private
 parent directory), containing a cryptographically random token of at least
 32 ASCII characters without whitespace. Never pass credentials on the command
 line or commit them. The token is read once on startup; rotation requires restart.
-For local testing, use a separate migrated config with persisted output IDs/labels:
+For local testing, install the package (`pip install -e ".[agent]"` from the
+repository root) and use a separate migrated config with persisted output IDs/labels:
 
 ```sh
-python mpdrussoundpi/russound/playbackagent.py migrated-test-config.json \
+playback-agent migrated-test-config.json \
   --agent-id musicpi --token-file /private/path/playback-agent-token
 ```
 
@@ -226,11 +227,12 @@ They do not certify real-Pi scheduling latency or provision production transport
 ## Usage
 
 Run as the audio-owning user with the same Python environment as the controller
-(`python-mpd2` required). From `mpdrussoundpi/russound/`, or with that directory
-on your application's Python import path:
+(`python-mpd2` required). Run from the repository root, or with the repository
+root on your application's Python import path; the library imports only as
+`mpdrussoundpi.russound.lib`:
 
 ```python
-from lib.mpdbackend import BackendError, MPDBackend
+from mpdrussoundpi.russound.lib.mpdbackend import BackendError, MPDBackend
 
 from pathlib import Path
 

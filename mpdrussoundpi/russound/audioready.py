@@ -1,7 +1,7 @@
 import argparse
 import logging
 
-from lib.audioready import wait_for_audio
+from mpdrussoundpi.russound.lib.audioready import wait_for_audio
 
 
 def main() -> None:

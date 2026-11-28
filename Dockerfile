@@ -11,12 +11,28 @@ COPY web/requirements.txt /app/web/requirements.txt
 RUN pip install --no-cache-dir -r /app/web/requirements.txt
 
 COPY web/ /app/web/
-COPY mpdrussoundpi/russound/lib/sourceurl.py mpdrussoundpi/russound/lib/publicnetwork.py mpdrussoundpi/russound/lib/tunein.py /app/mpdrussoundpi/russound/lib/
+# The web application imports only the shared mpdrussoundpi.common package
+# (enforced by tests/test_import_layout.py).
+COPY mpdrussoundpi/__init__.py /app/mpdrussoundpi/
+COPY mpdrussoundpi/common/ /app/mpdrussoundpi/common/
 
 # /config and /data are mount points; both must stay writable for atomic JSON writes.
 RUN useradd --system --uid 10001 russound \
     && mkdir -p /config /data /logs \
     && chown -R russound:russound /app /config /data /logs
+
+# The git revision this image was built from, for the Status page ("reported by the
+# build"). Late in the file so a new value only changes image metadata, never a layer.
+ARG BUILD_REVISION=""
+ENV RUSSOUND_BUILD_REVISION=${BUILD_REVISION}
+ARG BUILD_TIME=""
+ENV RUSSOUND_BUILD_TIME=${BUILD_TIME}
+ARG BUILD_SOURCE=""
+ENV RUSSOUND_BUILD_SOURCE=${BUILD_SOURCE}
+ARG BUILD_IMAGE=""
+ENV RUSSOUND_BUILD_IMAGE=${BUILD_IMAGE}
+ARG BUILD_VERSION=""
+ENV RUSSOUND_BUILD_VERSION=${BUILD_VERSION}
 
 USER russound
 

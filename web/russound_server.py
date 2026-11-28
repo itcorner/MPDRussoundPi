@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 import importlib
 import json
@@ -10,31 +11,43 @@ import os
 from pathlib import Path
 from queue import Empty, Queue
 import secrets
+import signal
 import socket
 import sys
 import threading
 import time
-from typing import Any, cast
+from types import FrameType
+from typing import Any, Generator, cast
 
-from flask import Flask, Response, jsonify, request, send_from_directory, stream_with_context
+from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web.config_types import coerce_russound_config, env_port, env_str, resolve_backend_endpoint, resolve_backend_poll_interval_seconds, resolve_backend_protocol_audit_log_file
+from web.config_types import backend_endpoint_metadata, coerce_russound_config, env_port, env_str, resolve_backend_endpoint, resolve_backend_poll_interval_seconds, resolve_backend_protocol_audit_log_file
 from web.russound_backend import RussoundBackend
-from web.russound_controller import get_controller
+from web.russound_controller import ConfigConflictError, RussoundController
 from web.russound_state import RussoundState
+from web import status_overview
+from web.update_status import UpdateChecker
+from web import admin_auth
+from web.admin_auth import AdminAuth
+from web.updater_client import UpdaterClient, UpdaterRefused, UpdaterUnavailable
+from web.russound_controller import backend_status_kind
 from web.playback_status import PlaybackAgentConfig, PlaybackCommandError, PlaybackStatusClient
 from web.input_playback import resolve_input_names
-from mpdrussoundpi.russound.lib.tunein import TuneInCatalog, TuneInError
+from mpdrussoundpi.common import dataschema
+from mpdrussoundpi.common.tunein import TuneInCatalog, TuneInError
+from mpdrussoundpi.common.runtimelogging import SafeFormatter, configure_console
 
 WEB_ROOT = Path(__file__).resolve().parent
 WEB_STATIC = WEB_ROOT / "static"
 
 SESSION_COOKIE_NAME = "russound_session_id"
+# Public facts of the HTTPS proxy certificate (tool/web_tls.py), mounted read-only; absent without HTTPS.
+DEFAULT_WEB_TLS_STATUS_FILE = "/run/web-tls/status.json"
 SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # Streams are closed periodically so a dead client cannot pin a worker thread indefinitely.
@@ -44,14 +57,19 @@ EVENT_STREAM_RETRY_MS = 2000
 EVENT_QUEUE_MAXSIZE = 8
 # Worker threads always kept free for page loads and API calls.
 RESERVED_REQUEST_THREADS = 4
+# Carries the opaque revision from GET /api/config back on save.
+CONFIG_REVISION_HEADER = "X-Config-Revision"
 DEFAULT_WAITRESS_THREADS = 24
 DEFAULT_TCP_USER_TIMEOUT_SECONDS = 30
+MAX_TCP_USER_TIMEOUT_SECONDS = (2**31 - 1) // 1000
 BACKEND_CHANGE_POLL_INTERVAL_SECONDS = 2.0
 # Gives the controller time to apply a keypad action and coalesces bursts of key presses.
 ZONE_REFRESH_DEBOUNCE_SECONDS = 0.5
 # Upper bound for how long a dropped gateway connection stays unnoticed by the watcher.
 UPDATE_LISTENER_CHECK_SECONDS = 5.0
 MAX_RECONNECT_DELAY_SECONDS = 60.0
+SHUTDOWN_POLL_SECONDS = 0.5
+BACKGROUND_SHUTDOWN_SECONDS = 10.0
 
 
 class RussoundRequestHandler:
@@ -158,12 +176,22 @@ class RussoundHTTPServer:
         trusted_proxy_count: int = 0,
         max_event_streams: int | None = None,
         playback_clients: list[PlaybackStatusClient] | None = None,
+        update_checker: UpdateChecker | None = None,
+        admin: AdminAuth | None = None,
+        updater: UpdaterClient | None = None,
+        require_https_login: bool = False,
+        web_tls_status_file: str | Path | None = None,
     ) -> None:
         self.config_path = config_path
         self.state_path = state_path
         # Empty means any Host is accepted; set it to block DNS-rebinding attacks.
         self._allowed_hosts = {_hostname(host) for host in allowed_hosts or []}
         self._allowed_origins = {origin.rstrip("/").lower() for origin in allowed_origins or []}
+        # With HTTPS in front (docs/documentation/web-ui-https.md) the password is never accepted over plain HTTP.
+        # request.is_secure comes from the trusted proxy's X-Forwarded-Proto, so this needs a listener that
+        # only the proxy can reach (RUSSOUND_TRUSTED_PROXY_COUNT on a loopback publish address).
+        self._require_https_login = require_https_login
+        self._web_tls_status_file = Path(web_tls_status_file) if web_tls_status_file else None
         # Bumped whenever the published state changes or is broadcast; the epoch lets clients detect restarts.
         self.state_revision = 0
         self.state_epoch = secrets.token_hex(8)
@@ -173,13 +201,27 @@ class RussoundHTTPServer:
         # None means unlimited until run() derives a limit from the worker thread count.
         self._max_event_streams = max_event_streams
         self._event_stream_max_seconds = EVENT_STREAM_MAX_SECONDS
-        self.controller = get_controller(config_path, state_path)
+        self.controller = RussoundController(config_path, state_path)
         self._state_payload = self.controller.build_view_payload(refresh_backend=False)
         self._event_clients_lock = threading.Lock()
         self._event_client_id = 0
         self._event_history: deque[dict[str, Any]] = deque(maxlen=50)
         self._event_history_lock = threading.Lock()
         self.playback_revision = 0
+        self._started_monotonic = time.monotonic()
+        log_file = env_str("RUSSOUND_LOG_FILE")
+        self.updater = updater or UpdaterClient()
+        self._updates = update_checker or UpdateChecker(channel_source=self._chosen_channel)
+        state_dir = Path(state_path).expanduser().resolve().parent if state_path else None
+        self.admin = admin or AdminAuth(
+            env_str("RUSSOUND_ADMIN_PASSWORD_FILE") or admin_auth.DEFAULT_PASSWORD_FILE,
+            state_dir / "admin-lockout.json" if state_dir else None,
+            audit_file=Path(log_file).parent / "admin-audit.log" if log_file else None,
+            # A password changed on the page lives next to the state (writable /data in the
+            # container); the deployment's secrets file stays read-only and is the fallback.
+            override_file=env_str("RUSSOUND_ADMIN_PASSWORD_OVERRIDE_FILE")
+            or (state_dir / admin_auth.OVERRIDE_FILE_NAME if state_dir else None),
+        )
         playback_configs = PlaybackAgentConfig.from_environment() if playback_clients is None else None
         self._playback_clients = playback_clients or [
             PlaybackStatusClient(config, self.broadcast_playback_change)
@@ -190,6 +232,9 @@ class RussoundHTTPServer:
             client.set_on_change_callback(self.broadcast_playback_change)
         self._backend_watcher_lock = threading.Lock()
         self._backend_watcher_started = False
+        self._backend_watcher_thread: threading.Thread | None = None
+        self._shutdown_requested = threading.Event()
+        self._closed = False
         self._event_backend: RussoundBackend | None = None
         self._event_backend_lock = threading.Lock()
         self._backend_reconfiguring = threading.Event()
@@ -199,10 +244,12 @@ class RussoundHTTPServer:
         self._full_poll_requested = threading.Event()
         self._next_reconnect_at = 0.0
         self._reconnect_delay_seconds = UPDATE_LISTENER_CHECK_SECONDS
+        self._last_listener_error: str | None = None
         self._zone_refresh_lock = threading.Lock()
         self._zone_refresh_addresses: set[tuple[int, int]] = set()
         self._helpers = RussoundRequestHandler()
         self.app = self._build_flask_app()
+        self._trusted_proxy_count = trusted_proxy_count
         if trusted_proxy_count > 0:
             self.app.wsgi_app = ProxyFix(  # type: ignore[method-assign]
                 self.app.wsgi_app,
@@ -217,6 +264,8 @@ class RussoundHTTPServer:
 
         @app.before_request
         def _guard_requests():
+            if self._shutdown_requested.is_set():
+                return jsonify({"error": "Server is shutting down"}), 503
             if self._allowed_hosts and _hostname(request.host) not in self._allowed_hosts:
                 logging.warning("Rejected request with untrusted Host header %r from %s", request.host, request.remote_addr)
                 return jsonify({"error": "Host not allowed"}), 400
@@ -365,7 +414,7 @@ class RussoundHTTPServer:
             with self.state_lock:
                 payload = self.controller.build_config_editor_payload()
             payload = self._with_playback_editor(payload)
-            return jsonify(payload)
+            return self._no_store(jsonify(payload))
 
         @app.get("/api/status")
         def api_status():
@@ -379,18 +428,202 @@ class RussoundHTTPServer:
         def api_status_history():
             return jsonify(self.build_history_status_payload())
 
+        @app.get("/api/status/host")
+        def api_status_host():
+            return jsonify(self.build_host_status_payload())
+
+        @app.get("/api/status/overview")
+        def api_status_overview():
+            return self._no_store(jsonify(self.build_overview_payload()))
+
+        # Administrator login. These routes never record frontend events, and the
+        # password is never logged; see web/admin_auth.py.
+        @app.get("/api/admin/session")
+        def api_admin_session():
+            return self._no_store(jsonify({**self.admin.describe(request.cookies.get(admin_auth.COOKIE_NAME)),
+                                           **self._transport()}))
+
+        @app.post("/api/admin/login")
+        def api_admin_login():
+            if self._https_required():
+                return self._https_refusal()
+            password = self._read_json_body().get("password")
+            result, session_id, retry = self.admin.login(password, self._request_ip())
+            if result == "ok" and session_id is not None:
+                response = self._no_store(jsonify(self.admin.describe(session_id)))
+                response.set_cookie(admin_auth.COOKIE_NAME, session_id, max_age=admin_auth.ABSOLUTE_SECONDS,
+                                    path="/api/", httponly=True, samesite="Strict", secure=request.is_secure)
+                return response
+            return self._admin_failure(result, retry)
+
+        @app.post("/api/admin/logout")
+        def api_admin_logout():
+            denied = self.admin_required()
+            if denied is not None:
+                return denied
+            self.admin.logout(request.cookies.get(admin_auth.COOKIE_NAME), self._request_ip())
+            response = self._no_store(jsonify({"api_version": 1, "authenticated": False}))
+            response.delete_cookie(admin_auth.COOKIE_NAME, path="/api/", samesite="Strict", secure=request.is_secure)
+            return response
+
+        @app.post("/api/admin/extend")
+        def api_admin_extend():
+            # "Extend" in the administrator strip: an administrator request is activity, so the
+            # session's idle time starts again. Needs the session and its CSRF token, no password.
+            denied = self.admin_required()
+            if denied is not None:
+                return denied
+            return self._no_store(jsonify({**self.admin.describe(request.cookies.get(admin_auth.COOKIE_NAME)),
+                                           **self._transport()}))
+
+        @app.post("/api/admin/password")
+        def api_admin_password():
+            # Changing the password: the session and its token, plus the current password in the body.
+            if self._https_required():
+                return self._https_refusal()
+            denied = self.admin_required()
+            if denied is not None:
+                return denied
+            body = self._read_json_body()
+            result, retry = self.admin.change_password(request.cookies.get(admin_auth.COOKIE_NAME),
+                                                       body.get("current_password"), body.get("new_password"),
+                                                       self._request_ip(), allow_short=body.get("allow_short") is True)
+            if result == "ok":
+                return self._no_store(jsonify({**self.admin.describe(request.cookies.get(admin_auth.COOKIE_NAME)),
+                                               **self._transport()}))
+            if result in ("weak", "not_changeable"):
+                message = (f"Use between {admin_auth.MIN_PASSWORD_LENGTH} and {admin_auth.MAX_PASSWORD_LENGTH} characters, "
+                           f"or {admin_auth.MIN_SHORT_PASSWORD_LENGTH} or more after accepting the risk of a short password."
+                           if result == "weak" else "The password cannot be changed from the page on this installation.")
+                response = self._no_store(jsonify({"api_version": 1, "error": {"code": result, "message": message}}))
+                response.status_code = 400 if result == "weak" else 409
+                return response
+            if result == "invalid":
+                response = self._no_store(jsonify({"api_version": 1, "error": {
+                    "code": "invalid", "message": "The current password is not correct."}}))
+                response.status_code = 403
+                return response
+            return self._admin_failure(result, retry)
+
+        @app.post("/api/admin/reauthenticate")
+        def api_admin_reauthenticate():
+            if self._https_required():
+                return self._https_refusal()
+            denied = self.admin_required()
+            if denied is not None:
+                return denied
+            session_id = request.cookies.get(admin_auth.COOKIE_NAME)
+            result, retry = self.admin.reauthenticate(session_id, self._read_json_body().get("password"), self._request_ip())
+            if result == "ok":
+                return self._no_store(jsonify(self.admin.describe(session_id)))
+            return self._admin_failure(result, retry)
+
+        # Installing updates through the updater service (single-host Docker only).
+        @app.get("/api/status/update-operation")
+        def api_status_update_operation():
+            return self._updater_response(lambda: self.updater.status(include_review=False))
+
+        @app.get("/api/admin/update")
+        def api_admin_update():
+            if self.admin.session(request.cookies.get(admin_auth.COOKIE_NAME), touch=False) is None:
+                return self._admin_failure("unauthenticated", 0)
+            return self._updater_response(lambda: self.updater.status(include_review=True))
+
+        # Installing an update needs the session, not the password again (decided 2026-11-22);
+        # only a restore asks again (docs/plans/web_done_admin-mode-and-protected-settings.md).
+        @app.post("/api/admin/update/review")
+        def api_admin_update_review():
+            return self._updater_action("review", recent=False)
+
+        @app.post("/api/admin/update/approve")
+        def api_admin_update_approve():
+            body = self._read_json_body()
+            return self._updater_action("approve", recent=False,
+                                        operation=body.get("operation"), digest=body.get("digest"))
+
+        @app.post("/api/admin/update/cancel")
+        def api_admin_update_cancel():
+            return self._updater_action("cancel", recent=False, operation=self._read_json_body().get("operation"))
+
+        @app.post("/api/admin/update/restore")
+        def api_admin_update_restore():
+            return self._updater_action("restore", recent=True, operation=self._read_json_body().get("operation"))
+
+        # Stable releases or development builds (docs/plans/general_new_release-channels.md). The
+        # choice changes no software; the check runs again for the new channel.
+        @app.post("/api/admin/update/channel")
+        def api_admin_update_channel():
+            response = self._updater_action("channel", recent=False, channel=self._read_json_body().get("channel"))
+            if response.status_code < 300:
+                self._updates.request_check(force=True)
+            return response
+
+        # Pi system updates through the updater service (docs/plans/general_open_pi-system-updates.md):
+        # counts for everyone, packages and actions for the administrator.
+        @app.get("/api/status/system-updates")
+        def api_status_system_updates():
+            return self._updater_response(lambda: self.updater.system_status(include_details=False))
+
+        @app.get("/api/admin/system-updates")
+        def api_admin_system_updates():
+            if self.admin.session(request.cookies.get(admin_auth.COOKIE_NAME), touch=False) is None:
+                return self._admin_failure("unauthenticated", 0)
+            return self._updater_response(lambda: self.updater.system_status(include_details=True))
+
+        @app.post("/api/admin/system-updates/<action>")
+        def api_admin_system_updates_action(action):
+            if action not in ("check", "review", "approve", "cancel"):
+                abort(404)
+            body = self._read_json_body()
+            return self._updater_action("system_" + action, recent=False, kind=body.get("kind"),
+                                        operation=body.get("operation"), digest=body.get("digest"))
+
+        @app.get("/api/status/updates")
+        def api_status_updates():
+            return self._no_store(jsonify(self._updates.snapshot()))
+
+        @app.post("/api/status/updates/check")
+        def api_status_updates_check():
+            accepted, retry_after = self._updates.request_check()
+            body = {"accepted": accepted, "retry_after_seconds": retry_after, "updates": self._updates.snapshot()}
+            response = self._no_store(jsonify(body))
+            if accepted:
+                response.status_code = 202
+            elif retry_after:
+                response.status_code = 429
+                response.headers["Retry-After"] = str(retry_after)
+            else:
+                response.status_code = 409
+            return response
+
         @app.get("/api/events")
         def api_events():
             return self._serve_events()
 
         @app.post("/api/config")
         def api_update_config():
+            # Saving the configuration is an administrator action. Without an administrator
+            # password on this installation (first setup) it stays open, or nobody could set it up.
+            if self.admin.configured():
+                denied = self.admin_required()
+                if denied is not None:
+                    return denied
+            # Every save is conditional, so no client can overwrite edits it never saw.
+            expected_revision = request.headers.get(CONFIG_REVISION_HEADER)
+            if expected_revision is None:
+                message = (f"Configuration saves require the {CONFIG_REVISION_HEADER} header from GET /api/config. "
+                           "Reload the page and save again.")
+                return self._no_store(jsonify({
+                    "error": message, "code": "config_precondition_required", "message": message,
+                    "save_outcome": "not-saved",
+                })), 428
             payload = self._read_json_body()
             old_backend = None
             try:
                 with self.state_lock:
                     previous_config = coerce_russound_config(self.controller.load_config())
-                    response_payload = self.controller.update_config_zones(payload=payload)
+                    response_payload = self.controller.update_config_zones(
+                        payload=payload, expected_revision=expected_revision)
                     updated_config = coerce_russound_config(response_payload["config"])
                     reconnect_required = (
                         previous_config is None
@@ -411,6 +644,14 @@ class RussoundHTTPServer:
                         self._reconnect_delay_seconds = UPDATE_LISTENER_CHECK_SECONDS
                     self._backend_poll_interval_seconds = self._resolve_backend_poll_interval_seconds()
                     self._publish_state_payload_locked()
+            except ConfigConflictError as exc:
+                return self._no_store(jsonify({
+                    "error": str(exc), "code": "config_conflict", "message": str(exc), "save_outcome": "not-saved",
+                })), 409
+            except dataschema.NewerSchemaError as exc:
+                return self._no_store(jsonify({
+                    "error": str(exc), "code": "config_read_only", "message": str(exc), "save_outcome": "not-saved",
+                })), 409
             except ValueError as exc:
                 return jsonify({"error": str(exc)}), 400
             except OSError as exc:
@@ -424,7 +665,7 @@ class RussoundHTTPServer:
             self._zone_refresh_requested.set()
             self.record_frontend_event(self._request_ip(), request.path, payload)
             self.broadcast_state_change()
-            return jsonify(self._with_playback_editor(response_payload))
+            return self._no_store(jsonify(self._with_playback_editor(response_payload)))
 
         @app.post("/api/system/power")
         def api_system_power():
@@ -529,39 +770,94 @@ class RussoundHTTPServer:
         thread_count = max(RESERVED_REQUEST_THREADS + 1, waitress_threads)
         stream_limit = thread_count - RESERVED_REQUEST_THREADS
         self._max_event_streams = stream_limit if self._max_event_streams is None else min(self._max_event_streams, stream_limit)
-        self._start_backend_change_watcher()
-        if debug:
+        if self._shutdown_requested.is_set():
+            raise RuntimeError("A stopped Russound server cannot be restarted")
+        with self._termination_signals():
+            server = None
             try:
-                self.app.run(host=host, port=port, debug=True, use_reloader=False, threaded=True)
+                try:
+                    waitress_module = importlib.import_module("waitress")
+                except ModuleNotFoundError as exc:
+                    raise RuntimeError("waitress is required to run the web server. Install it with 'pip install waitress'.") from exc
+                create_server = getattr(waitress_module, "create_server")
+                server = create_server(self.app, host=host, port=port, threads=thread_count,
+                                       **self._waitress_proxy_options())
+                # Waitress applies these options to every accepted connection.
+                server.adj.socket_options = _connection_socket_options(tcp_user_timeout_seconds)
+                self._start_backend_change_watcher()
+                if debug:
+                    logging.debug("Starting Waitress with %d worker threads", thread_count)
+                server.run()
             finally:
-                for playback_client in self._playback_clients:
-                    playback_client.close()
+                self._shutdown_requested.set()
+                try:
+                    if server is not None:
+                        server.close()
+                        server.task_dispatcher.shutdown()
+                        if server.task_dispatcher.threads:
+                            raise RuntimeError("HTTP workers did not stop; shutdown is incomplete")
+                finally:
+                    self.server_close()
+
+    @contextmanager
+    def _termination_signals(self) -> Generator[None, None, None]:
+        if threading.current_thread() is not threading.main_thread():
+            yield
             return
 
-        try:
-            waitress_module = importlib.import_module("waitress")
-        except ModuleNotFoundError as exc:
-            raise RuntimeError("waitress is required when debug mode is disabled. Install it with 'pip install waitress'.") from exc
+        def terminate(_signum: int, _frame: FrameType | None) -> None:
+            if not self._shutdown_requested.is_set():
+                self._shutdown_requested.set()
+                # Waitress catches KeyboardInterrupt and drains its dispatcher.
+                raise KeyboardInterrupt
 
-        create_server = getattr(waitress_module, "create_server")
-        server = create_server(self.app, host=host, port=port, threads=thread_count)
-        # Waitress has no serve() argument for this; it applies adj.socket_options to every accepted connection.
-        server.adj.socket_options = _connection_socket_options(tcp_user_timeout_seconds)
+        previous = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
         try:
-            server.run()
+            for number in previous:
+                signal.signal(number, terminate)
+            yield
         finally:
+            for number, handler in previous.items():
+                signal.signal(number, handler)
+
+    def server_close(self) -> None:
+        """Stop background writers and release their connections after HTTP drain."""
+        if self._closed:
+            return
+        self._shutdown_requested.set()
+        self._zone_refresh_requested.set()
+        watcher = self._backend_watcher_thread
+        for playback_client in self._playback_clients:
+            playback_client.request_stop()
+        self._updates.stop()
+        with ExitStack() as cleanup:
             for playback_client in self._playback_clients:
-                playback_client.close()
+                cleanup.callback(playback_client.close)
+            if watcher is not None:
+                watcher.join(timeout=BACKGROUND_SHUTDOWN_SECONDS)
+            with self._event_backend_lock:
+                backend = self._event_backend
+                self._event_backend = None
+            if backend is not None:
+                cleanup.callback(backend.close)
+                self.controller.set_shared_backend(None)
+            if watcher is not None and watcher.is_alive():
+                raise RuntimeError("Backend watcher did not stop; shutdown is incomplete")
+        self._closed = True
 
     def _start_backend_change_watcher(self) -> None:
         with self._backend_watcher_lock:
             if self._backend_watcher_started:
                 return
+            if self._shutdown_requested.is_set():
+                raise RuntimeError("Cannot start background workers during shutdown")
             for playback_client in self._playback_clients:
                 playback_client.start()
+            self._updates.start()
             self._start_unsolicited_update_listener()
-            watcher = threading.Thread(target=self._backend_change_watcher_loop, daemon=True, name="backend-change-watcher")
-            watcher.start()
+            self._backend_watcher_thread = threading.Thread(
+                target=self._backend_change_watcher_loop, daemon=True, name="backend-change-watcher")
+            self._backend_watcher_thread.start()
             self._backend_watcher_started = True
 
     def _start_unsolicited_update_listener(self) -> None:
@@ -578,7 +874,7 @@ class RussoundHTTPServer:
 
     def _ensure_update_listener(self) -> None:
         with self.state_lock:
-            if self._backend_reconfiguring.is_set():
+            if self._shutdown_requested.is_set() or self._backend_reconfiguring.is_set():
                 return
             self._ensure_update_listener_locked()
 
@@ -602,13 +898,17 @@ class RussoundHTTPServer:
             logging.debug("Russound gateway reconnect attempt failed: %s", exc)
             reconnected = False
         if reconnected:
-            logging.info("Russound gateway connection re-established")
+            logging.getLogger("russound.health").info("Russound gateway connection re-established")
             self._reconnect_delay_seconds = UPDATE_LISTENER_CHECK_SECONDS
+            self._full_poll_requested.set()
+            self._zone_refresh_requested.set()
             return
         self._next_reconnect_at = now + self._reconnect_delay_seconds
         self._reconnect_delay_seconds = min(self._reconnect_delay_seconds * 2, MAX_RECONNECT_DELAY_SECONDS)
 
     def _handle_unsolicited_zone_update(self, update: dict[str, Any], generation: int | None = None) -> None:
+        if self._shutdown_requested.is_set():
+            return
         if generation is not None and generation != self._backend_generation:
             return
         controller_id = update.get("controller")
@@ -674,16 +974,33 @@ class RussoundHTTPServer:
             self._zone_refresh_addresses.clear()
         return addresses
 
+    def _check_update_listener(self) -> None:
+        """Keep the watcher alive whatever the connection check raises; it is the only reconnect path."""
+        try:
+            self._ensure_update_listener()
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            if error != self._last_listener_error:
+                logging.exception("Russound gateway connection check failed; retrying")
+            else:
+                logging.debug("Russound gateway connection check failed again: %s", error)
+            self._last_listener_error = error
+        else:
+            self._last_listener_error = None
+
     def _backend_change_watcher_loop(self) -> None:
         next_full_poll_at = time.monotonic()
-        while True:
-            self._ensure_update_listener()
+        while not self._shutdown_requested.is_set():
+            self._check_update_listener()
             wait_seconds = min(max(0.0, next_full_poll_at - time.monotonic()), UPDATE_LISTENER_CHECK_SECONDS)
             woken = self._zone_refresh_requested.wait(wait_seconds)
+            if self._shutdown_requested.is_set():
+                return
             if not woken and time.monotonic() < next_full_poll_at:
                 continue
             if woken and not self._full_poll_requested.is_set():
-                time.sleep(ZONE_REFRESH_DEBOUNCE_SECONDS)
+                if self._shutdown_requested.wait(ZONE_REFRESH_DEBOUNCE_SECONDS):
+                    return
                 try:
                     if self._refresh_zones_if_changed(self._take_zone_refresh_addresses()):
                         logging.debug("Keypad-triggered zone refresh detected a change; broadcasting SSE update")
@@ -691,11 +1008,18 @@ class RussoundHTTPServer:
                 except Exception as exc:
                     logging.debug("Keypad-triggered zone refresh failed: %s", exc)
                 continue
+            full_poll_requested = self._full_poll_requested.is_set()
             self._full_poll_requested.clear()
             iteration_started_at = time.monotonic()
             try:
-                # Without a recorded poll result the hardware health would be a guess, so poll even without UI clients.
-                should_poll = self._has_active_event_clients() or self.controller.backend_health_snapshot() is None
+                # Retry failed health without UI clients; a gateway reconnect must also verify hardware.
+                health = self.controller.backend_health_snapshot()
+                should_poll = (
+                    full_poll_requested
+                    or self._has_active_event_clients()
+                    or health is None
+                    or not health.get("connected")
+                )
                 if should_poll and self._sync_backend_state_if_changed():
                     logging.debug("Detected out-of-band hardware state change; broadcasting SSE update")
                     self.broadcast_state_change()
@@ -708,35 +1032,203 @@ class RussoundHTTPServer:
             return False
         with self.state_lock:
             current_state = self.controller.load_state(refresh_backend=False)
+            state_payload = current_state.to_payload()
+            config = self.controller.load_config()
+            if config is None:
+                return False
+            file_generations = self.controller.file_generations()
             with self._event_backend_lock:
                 shared_backend = self._event_backend
-            refreshed_state = self.controller.refresh_zones(zone_addresses, backend=shared_backend)
-            if current_state.to_payload() == refreshed_state.to_payload():
-                self._publish_state_payload_locked()
-                return False
-            self.controller.persist_state(refreshed_state)
-            self._publish_state_payload_locked()
-            return True
+                backend_generation = self._backend_generation
+        refreshed_state, _ = self.controller.read_state_from_backend(
+            current_state, config, shared_backend, zone_addresses
+        )
+        return self._commit_backend_refresh(
+            state_payload, file_generations, shared_backend, backend_generation, refreshed_state
+        )
 
     def _sync_backend_state_if_changed(self) -> bool:
         with self.state_lock:
             current_state = self.controller.load_state(refresh_backend=False)
+            state_payload = current_state.to_payload()
+            config = self.controller.load_config()
+            if config is None:
+                return False
+            file_generations = self.controller.file_generations()
             health_before = self.controller.backend_health_snapshot()
             with self._event_backend_lock:
                 shared_backend = self._event_backend
-            if shared_backend is None:
-                refreshed_state = self.controller.load_state(refresh_backend=True)
-            else:
-                logging.debug("Polling Russound state through the shared backend connector")
-                refreshed_state = self.controller.load_state(refresh_backend=True, backend=shared_backend)
-            # Silent hardware keeps its last known zone values, so health has to be compared as well.
-            health_changed = self.controller.backend_health_snapshot() != health_before
-            if current_state.to_payload() == refreshed_state.to_payload():
+                backend_generation = self._backend_generation
+        logging.debug("Polling Russound state outside the state lock")
+        refreshed_state, refreshed_health = self.controller.read_state_from_backend(
+            current_state, config, shared_backend
+        )
+        return self._commit_backend_refresh(
+            state_payload,
+            file_generations,
+            shared_backend,
+            backend_generation,
+            refreshed_state,
+            health_before,
+            refreshed_health,
+        )
+
+    def _commit_backend_refresh(
+        self,
+        state_payload: dict[str, Any],
+        file_generations: tuple[int, int],
+        backend: RussoundBackend | None,
+        backend_generation: int,
+        refreshed_state: RussoundState,
+        health_before: dict[str, Any] | None = None,
+        refreshed_health: dict[str, Any] | None = None,
+    ) -> bool:
+        with self.state_lock:
+            with self._event_backend_lock:
+                if self._backend_generation != backend_generation or self._event_backend is not backend:
+                    return False
+            # Any config or state write since the read makes this hardware result stale.
+            if self.controller.file_generations() != file_generations:
+                return False
+            health_changed = False
+            if refreshed_health is not None:
+                self.controller.set_backend_health_snapshot(refreshed_health)
+                health_changed = self.controller.backend_health_snapshot() != health_before
+            if state_payload == refreshed_state.to_payload():
                 self._publish_state_payload_locked()
                 return health_changed
             self.controller.persist_state(refreshed_state)
             self._publish_state_payload_locked()
             return True
+
+    @staticmethod
+    def _no_store(response: Response) -> Response:
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def admin_required(self, *, recent: bool = False) -> Response | None:
+        """None when the request carries a valid administrator session and CSRF token.
+
+        Privileged routes call this first; ``recent`` additionally requires the
+        password to have been entered within the last few minutes.
+        """
+        denied = self.admin.authorize(request.cookies.get(admin_auth.COOKIE_NAME),
+                                      request.headers.get(admin_auth.CSRF_HEADER), recent=recent)
+        if denied is None:
+            return None
+        status, message = {
+            "unauthenticated": (401, "Administrator login required."),
+            "csrf": (403, "The request is missing a valid security token; reload the page."),
+            "reauthenticate": (403, "Enter the administrator password again to confirm this action."),
+        }[denied]
+        response = self._no_store(jsonify({"api_version": 1, "error": {"code": denied, "message": message}}))
+        response.status_code = status
+        return response
+
+    def _updater_response(self, produce: Any) -> Response:
+        try:
+            body = produce()
+        except UpdaterUnavailable as error:
+            response = self._no_store(jsonify({"api_version": 1, "configured": self.updater.configured(),
+                                                "error": {"code": "updater_unavailable", "message": str(error)}}))
+            response.status_code = 503
+            return response
+        return self._no_store(jsonify(body))
+
+    def _chosen_channel(self) -> str | None:
+        """The channel chosen on the updater (stable or development), or None without an updater."""
+        try:
+            if not self.updater.configured():
+                return None
+            return self.updater.status(include_review=False).get("channel")
+        except (UpdaterUnavailable, UpdaterRefused, OSError, ValueError):
+            return None
+
+    def _updater_action(self, action: str, *, recent: bool, **fields: Any) -> Response:
+        denied = self.admin_required(recent=recent)
+        if denied is not None:
+            return denied
+        session = self.admin.session(request.cookies.get(admin_auth.COOKIE_NAME), touch=False)
+        actor = {"session": session.reference if session else "-", "client": self._request_ip()[:64]}
+        payload = {"op": action, "actor": actor, **{key: value for key, value in fields.items()
+                                                        if isinstance(value, str) and len(value) <= 128}}
+        if action == "cancel":
+            payload.pop("actor")
+        try:
+            result = self.updater.request(payload)
+        except UpdaterRefused as error:
+            response = self._no_store(jsonify({"api_version": 1, "error": {"code": "refused", "message": str(error)}}))
+            response.status_code = 409
+            return response
+        except UpdaterUnavailable as error:
+            response = self._no_store(jsonify({"api_version": 1, "error": {"code": "updater_unavailable",
+                                                                         "message": str(error)}}))
+            response.status_code = 503
+            return response
+        kind = fields.get("kind") if fields.get("kind") in ("install", "restart", "shutdown") else None
+        logging.getLogger("russound.audit").warning(
+            "admin update_%s%s client=%s session=%s", action, f" kind={kind}" if kind else "",
+            actor["client"], actor["session"])
+        response = self._no_store(jsonify({"api_version": 1, "accepted": True,
+                                           "operation": result.get("operation")}))
+        response.status_code = 202
+        return response
+
+    def _waitress_proxy_options(self) -> dict[str, Any]:
+        """Waitress deletes X-Forwarded-* from peers it does not trust before the app sees them.
+
+        With a trusted proxy, ProxyFix evaluates those headers (counting proxies), so Waitress must
+        keep them. Only safe when the listener is reachable from the proxy alone; the deployment
+        tooling allows the proxy settings only together with a loopback listener.
+        """
+        return {"clear_untrusted_proxy_headers": False} if self._trusted_proxy_count > 0 else {}
+
+    def _https_url(self) -> str:
+        return f"https://{_hostname(request.host)}/"
+
+    def _https_required(self) -> bool:
+        return self._require_https_login and not request.is_secure
+
+    def _transport(self) -> dict[str, Any]:
+        """How this page reached the server; the page shows the plain-HTTP warning or the HTTPS link from it."""
+        return {"secure": request.is_secure, "https_required": self._require_https_login,
+                "https_url": self._https_url() if self._require_https_login else None}
+
+    def _https_refusal(self) -> Response:
+        # Refused before the body is read: the password is neither checked nor counted as a failure.
+        message = f"Log in over HTTPS: {self._https_url()}"
+        response = self._no_store(jsonify({"api_version": 1, "error": {
+            "code": "https_required", "message": message, "https_url": self._https_url()}}))
+        response.status_code = 403
+        return response
+
+    def _web_tls_status(self) -> dict[str, Any] | None:
+        """The proxy certificate's facts, published by tool/web_tls.py; None when HTTPS is not set up."""
+        if self._web_tls_status_file is None:
+            return None
+        try:
+            data = json.loads(self._web_tls_status_file.read_text())
+            expires = datetime.strptime(str(data["server_not_after"]), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError):
+            return {"status": "unavailable"}
+        days = int((expires - datetime.now(timezone.utc)).total_seconds() // 86400)
+        return {"status": "ok", "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"), "days_left": days}
+
+    def _admin_failure(self, result: str, retry: int) -> Response:
+        status, code, message = {
+            "invalid": (401, "invalid", "Login failed."),
+            "unauthenticated": (401, "unauthenticated", "Administrator login required."),
+            "locked": (429, "locked", "Too many failed attempts; administrator login is locked for a while."),
+            "throttled": (429, "throttled", "Too many attempts from this device; try again shortly."),
+            "not_configured": (503, "not_configured", "Administrator login is not set up on this installation."),
+        }[result]
+        response = self._no_store(jsonify({"api_version": 1, "error": {"code": code, "message": message}}))
+        response.status_code = status
+        if retry:
+            response.headers["Retry-After"] = str(retry)
+        return response
 
     def _read_json_body(self) -> dict[str, Any]:
         payload = request.get_json(silent=True)
@@ -812,16 +1304,20 @@ class RussoundHTTPServer:
         def event_stream():
             try:
                 yield f"retry: {EVENT_STREAM_RETRY_MS}\n: connected\n\n"
-                while True:
+                next_ping_at = time.monotonic() + EVENT_STREAM_PING_SECONDS
+                while not self._shutdown_requested.is_set():
                     remaining_seconds = stream_deadline - time.monotonic()
                     if remaining_seconds <= 0:
                         # The browser reconnects after the retry delay and resyncs on open.
                         return
                     try:
-                        event_text = event_queue.get(timeout=min(EVENT_STREAM_PING_SECONDS, remaining_seconds))
+                        event_text = event_queue.get(timeout=min(SHUTDOWN_POLL_SECONDS, remaining_seconds))
                     except Empty:
-                        yield ": ping\n\n"
+                        if time.monotonic() >= next_ping_at:
+                            yield ": ping\n\n"
+                            next_ping_at = time.monotonic() + EVENT_STREAM_PING_SECONDS
                         continue
+                    next_ping_at = time.monotonic() + EVENT_STREAM_PING_SECONDS
                     event_type = json.loads(event_text).get("event", "state-change")
                     if event_type == "playback-change":
                         with self._event_clients_lock:
@@ -853,7 +1349,8 @@ class RussoundHTTPServer:
         """Register one SSE stream; returns None when the stream limit is reached."""
         event_queue: Queue[str] = Queue(maxsize=EVENT_QUEUE_MAXSIZE)
         with self._event_clients_lock:
-            if self._max_event_streams is not None and len(self._event_clients) >= self._max_event_streams:
+            if self._shutdown_requested.is_set() or (
+                    self._max_event_streams is not None and len(self._event_clients) >= self._max_event_streams):
                 return None
             self._event_client_id += 1
             client_id = self._event_client_id
@@ -1020,6 +1517,7 @@ class RussoundHTTPServer:
             "config_required": bool(payload.get("config_required")),
             "backend_status": payload.get("backend_status"),
             "backend": config.get("backend") or {},
+            "effective_backend": backend_endpoint_metadata(coerce_russound_config(config)),
             "zones": [
                 {
                     field: zone.get(field)
@@ -1096,6 +1594,54 @@ class RussoundHTTPServer:
                 }
         return {"connected_clients": list(sessions.values())}
 
+    def build_host_status_payload(self) -> dict[str, Any]:
+        """Validated host facts per configured playback agent; cached, never probing the network."""
+        return {
+            "api_version": 1,
+            "configured": bool(self._playback_clients),
+            "hosts": [client.host_snapshot() for client in self._playback_clients],
+        }
+
+    def build_overview_payload(self) -> dict[str, Any]:
+        """Component and audio sections from cached data only; nothing here probes hosts or hardware."""
+        moment = status_overview.now()
+        payload = self._read_state_payload()
+        config = payload.get("config") if isinstance(payload.get("config"), dict) else None
+        observed = self.controller.backend_health_observed_at()
+        observed_age = None
+        if observed is not None:
+            seconds = max(0, int(time.time() - observed))
+            observed_age = "just now" if seconds < 4 else f"{seconds} s ago" if seconds < 120 else f"{seconds // 60} min ago"
+        with self._event_clients_lock:
+            clients = len({client["session_id"] or f"stream-{client['id']}" for client in self._event_clients.values()})
+        sections = [
+            status_overview.web_section(
+                uptime_seconds=int(time.monotonic() - self._started_monotonic),
+                runtime="container" if Path("/.dockerenv").exists() else "native",
+                revision=os.environ.get("RUSSOUND_BUILD_REVISION"), clients=clients,
+                build_time=os.environ.get("RUSSOUND_BUILD_TIME"), build_source=os.environ.get("RUSSOUND_BUILD_SOURCE"),
+                image=os.environ.get("RUSSOUND_BUILD_IMAGE"), version=os.environ.get("RUSSOUND_BUILD_VERSION"),
+                tls_certificate=self._web_tls_status()),
+            status_overview.gateway_section(
+                config=config,
+                effective_backend=backend_endpoint_metadata(coerce_russound_config(config)) if config else {},
+                kind=backend_status_kind(payload.get("backend_status")), observed_age=observed_age),
+        ]
+        if not self._playback_clients:
+            sections.append(status_overview.missing_agent_section())
+        for client in self._playback_clients:
+            agent = client.snapshot()["agents"][0]
+            extra = client.overview_snapshot()
+            sections.append(status_overview.agent_section(agent, extra, moment))
+            sections.append(status_overview.audio_section(agent, extra["audio"]))
+        host_levels = [
+            view["overall"] for view in (
+                (item.get("host") or {}).get("view") for item in (client.host_snapshot() for client in self._playback_clients))
+            if isinstance(view, dict) and isinstance(view.get("overall"), str)
+        ]
+        return {**status_overview.compose(sections, host_levels),
+                "generated_at": moment.isoformat(timespec="seconds")}
+
     def build_history_status_payload(self) -> dict[str, Any]:
         with self._event_history_lock:
             events = list(self._event_history)
@@ -1107,7 +1653,7 @@ class RussoundHTTPServer:
 
 def _configure_logging(debug: bool) -> None:
     """Configure logging so debug output is emitted to stdout when requested."""
-    level = logging.DEBUG if debug else logging.INFO
+    level = logging.DEBUG if debug else logging.WARNING
     log_file = env_str("RUSSOUND_LOG_FILE")
     file_handler: logging.Handler | None = None
     if log_file:
@@ -1115,13 +1661,8 @@ def _configure_logging(debug: bool) -> None:
 
         Path(log_file).parent.mkdir(parents=True, exist_ok=True)
         file_handler = RotatingFileHandler(log_file, maxBytes=10 * 1024 * 1024, backupCount=5, encoding="utf-8")
-        file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    logging.basicConfig(
-        level=level,
-        stream=sys.stdout,
-        format="%(asctime)s %(levelname)s %(message)s",
-        force=True,
-    )
+        file_handler.setFormatter(SafeFormatter("%(asctime)s %(levelname)s %(message)s"))
+    configure_console(debug, stream=sys.stdout)
     if file_handler is not None:
         logging.getLogger().addHandler(file_handler)
     for logger_name in ("web", "web.russound_backend", "web.russound_connector", "web.russound_controller", "web.russound_state", "web.zone", "web.russound_server"):
@@ -1160,6 +1701,8 @@ def _env_flag(name: str, default: bool = False) -> bool:
     value = env_str(name)
     if value is None:
         return default
+    if value.lower() not in {"1", "true", "yes", "on", "0", "false", "no", "off"}:
+        raise ValueError(f"{name} must be a boolean (true/false, yes/no, on/off, 1/0)")
     return value.lower() in {"1", "true", "yes", "on"}
 
 
@@ -1167,28 +1710,50 @@ def _env_int(name: str, default: int) -> int:
     value = env_str(name)
     if value is None:
         return default
-    try:
-        return int(value)
-    except ValueError:
-        logging.getLogger(__name__).warning("Ignoring %s=%r because it is not an integer", name, value)
-        return default
+    if not value.isascii() or not value.isdecimal() or len(value) > 9:
+        raise ValueError(f"{name} must be a nonnegative integer")
+    return int(value)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the Russound web controller")
-    parser.add_argument("--host", default=env_str("RUSSOUND_WEB_HOST") or "0.0.0.0")
-    parser.add_argument("--port", type=int, default=env_port("RUSSOUND_WEB_PORT") or 8000)
+    parser.add_argument("--host")
+    parser.add_argument("--port", type=int)
     parser.add_argument("--config", default=env_str("RUSSOUND_CONFIG"))
     parser.add_argument("--state", default=env_str("RUSSOUND_STATE") or str(WEB_ROOT / "russound_state.json"))
     parser.add_argument("--daemon", action="store_true", help="Run the server in the background")
-    parser.add_argument("--debug", action="store_true", default=_env_flag("RUSSOUND_DEBUG"), help="Enable debug logging to the terminal")
+    parser.add_argument("--debug", action=argparse.BooleanOptionalAction, default=None, help="Enable debug logging (the server still uses Waitress)")
     parser.add_argument(
         "--waitress-threads",
         type=int,
-        default=_env_int("RUSSOUND_WAITRESS_THREADS", DEFAULT_WAITRESS_THREADS),
+        default=None,
         help=f"Worker thread count for Waitress (min {RESERVED_REQUEST_THREADS + 1}, default {DEFAULT_WAITRESS_THREADS})",
     )
     args = parser.parse_args()
+
+    try:
+        args.host = args.host if args.host is not None else env_str("RUSSOUND_WEB_HOST") or "0.0.0.0"
+        args.port = args.port if args.port is not None else env_port("RUSSOUND_WEB_PORT") or 8000
+        args.debug = args.debug if args.debug is not None else _env_flag("RUSSOUND_DEBUG")
+        args.waitress_threads = args.waitress_threads if args.waitress_threads is not None else _env_int("RUSSOUND_WAITRESS_THREADS", DEFAULT_WAITRESS_THREADS)
+        proxy_count = _env_int("RUSSOUND_TRUSTED_PROXY_COUNT", 0)
+        require_https_login = _env_flag("RUSSOUND_REQUIRE_HTTPS_LOGIN")
+        if require_https_login and proxy_count < 1:
+            # Without a trusted proxy no request is ever secure, so nobody could log in.
+            raise ValueError("RUSSOUND_REQUIRE_HTTPS_LOGIN needs the HTTPS proxy: set RUSSOUND_TRUSTED_PROXY_COUNT")
+        max_streams = _env_int("RUSSOUND_MAX_EVENT_STREAMS", 0) or None
+        tcp_timeout = _env_int("RUSSOUND_TCP_USER_TIMEOUT_SECONDS", DEFAULT_TCP_USER_TIMEOUT_SECONDS)
+        if tcp_timeout > MAX_TCP_USER_TIMEOUT_SECONDS:
+            raise ValueError(f"RUSSOUND_TCP_USER_TIMEOUT_SECONDS must not exceed {MAX_TCP_USER_TIMEOUT_SECONDS}")
+        if not args.host.strip() or not 1 <= args.port <= 65535:
+            raise ValueError("Web host must be nonblank and port must be between 1 and 65535")
+        if args.waitress_threads <= RESERVED_REQUEST_THREADS:
+            raise ValueError(f"Waitress threads must exceed {RESERVED_REQUEST_THREADS}")
+        if max_streams is not None and max_streams > args.waitress_threads - RESERVED_REQUEST_THREADS:
+            raise ValueError("Maximum event streams exceeds available Waitress workers")
+        resolve_backend_endpoint(None)
+    except ValueError as error:
+        parser.error(str(error))
 
     if args.daemon:
         _daemonize_process()
@@ -1199,8 +1764,10 @@ def main() -> None:
         args.state,
         allowed_hosts=_split_env_list("RUSSOUND_ALLOWED_HOSTS"),
         allowed_origins=_split_env_list("RUSSOUND_ALLOWED_ORIGINS"),
-        trusted_proxy_count=_env_int("RUSSOUND_TRUSTED_PROXY_COUNT", 0),
-        max_event_streams=_env_int("RUSSOUND_MAX_EVENT_STREAMS", 0) or None,
+        trusted_proxy_count=proxy_count,
+        max_event_streams=max_streams,
+        require_https_login=require_https_login,
+        web_tls_status_file=env_str("RUSSOUND_WEB_TLS_STATUS_FILE") or DEFAULT_WEB_TLS_STATUS_FILE,
     )
     if not args.daemon:
         print(f"Listening on http://{args.host}:{args.port}")
@@ -1211,7 +1778,7 @@ def main() -> None:
             port=args.port,
             debug=args.debug,
             waitress_threads=args.waitress_threads,
-            tcp_user_timeout_seconds=_env_int("RUSSOUND_TCP_USER_TIMEOUT_SECONDS", DEFAULT_TCP_USER_TIMEOUT_SECONDS),
+            tcp_user_timeout_seconds=tcp_timeout,
         )
     except KeyboardInterrupt:
         print("\nShutting down Russound server...")

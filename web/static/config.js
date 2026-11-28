@@ -1,4 +1,7 @@
 const saveConfigButton = document.getElementById("saveConfigButton");
+const discardConfigButton = document.getElementById("discardConfigButton");
+const configSaveBar = document.getElementById("configSaveBar");
+const configSaveText = document.getElementById("configSaveText");
 const configEditorMessage = document.getElementById("configEditorMessage");
 const configEmptyState = document.getElementById("configEmptyState");
 const configEmptyMessage = document.getElementById("configEmptyMessage");
@@ -16,7 +19,6 @@ const backendBaud = document.getElementById("backendBaud");
 const backendPollInterval = document.getElementById("backendPollInterval");
 const backendConnectionStatus = document.getElementById("backendConnectionStatus");
 const backendSummaryStatus = document.getElementById("backendSummaryStatus");
-const backendOverrides = document.getElementById("backendOverrides");
 const configShortcuts = document.getElementById("configShortcuts");
 const shortcutCountBadge = document.getElementById("shortcutCountBadge");
 const addShortcutButton = document.getElementById("addShortcutButton");
@@ -124,10 +126,34 @@ function escapeAttribute(value) {
 }
 
 function collectBackend() {
+  const savedBackend = configPayload?.config?.backend || {};
+  const effective = configPayload?.effective_backend;
+  const pollInterval = Number(backendPollInterval.value);
+  const incompleteSavedEndpoint = configPayload?.config_required === false &&
+    !savedBackend.device && !(savedBackend.host && savedBackend.port);
+  if (effective?.mode?.source === "environment") {
+    const backend = { ...savedBackend, poll_interval_seconds: pollInterval };
+    if (!savedBackend.device) {
+      if (effective.host?.source !== "environment" &&
+          (!incompleteSavedEndpoint || backendHost.value.trim() !== effective.host?.value)) {
+        backend.host = backendHost.value.trim();
+      }
+      if (effective.port?.source !== "environment" &&
+          (!incompleteSavedEndpoint || Number(backendPort.value) !== effective.port?.value)) {
+        backend.port = Number(backendPort.value);
+      }
+    }
+    return backend;
+  }
+  if (incompleteSavedEndpoint && effective?.mode?.source === "default" &&
+      backendMode.value === "tcp" && backendHost.value.trim() === effective.host?.value &&
+      Number(backendPort.value) === effective.port?.value) {
+    return { ...savedBackend, poll_interval_seconds: pollInterval };
+  }
   const endpoint = backendMode.value === "serial"
     ? { device: backendDevice.value.trim(), baud: Number(backendBaud.value) }
     : { host: backendHost.value.trim(), port: Number(backendPort.value) };
-  return { ...endpoint, poll_interval_seconds: Number(backendPollInterval.value) };
+  return { ...endpoint, poll_interval_seconds: pollInterval };
 }
 
 function collectControllers() {
@@ -146,6 +172,75 @@ function updateConnectionFields() {
   document.getElementById("backendPortField").hidden = serial;
   document.getElementById("backendDeviceField").hidden = !serial;
   document.getElementById("backendBaudField").hidden = !serial;
+}
+
+function backendSourcePresentation(source) {
+  const labels = {
+    environment: "Environment",
+    saved: "Config file",
+    default: "Default",
+    cli: "Command line",
+    command_line: "Command line",
+  };
+  return { label: labels[source] || "Config file" };
+}
+
+function setBackendSource(field, source) {
+  const presentation = backendSourcePresentation(source);
+  const badge = document.getElementById(`backend${field}Source`);
+  badge.textContent = presentation.label;
+  badge.dataset.source = source;
+  badge.hidden = presentation.label === "Config file";
+}
+
+function renderBackendFields(payload) {
+  const savedBackend = payload.config?.backend || {};
+  const effective = payload.effective_backend;
+  const modeSource = effective?.mode?.source || (savedBackend.device ? "saved" : "default");
+  const hostSource = effective?.host?.source || (savedBackend.host ? "saved" : "default");
+  const portSource = effective?.port?.source || (savedBackend.port ? "saved" : "default");
+  const environmentMode = modeSource === "environment";
+  const savedSerialOverridden = environmentMode && Boolean(savedBackend.device);
+  const incompleteSavedEndpoint = payload.config_required === false &&
+    !savedBackend.device && !(savedBackend.host && savedBackend.port);
+  const missingSavedEndpoint = environmentMode && !savedBackend.device &&
+    !(savedBackend.host && savedBackend.port);
+  backendMode.value = environmentMode
+    ? effective?.mode?.value || "tcp"
+    : savedBackend.device ? "serial" : "tcp";
+  backendHost.value = hostSource === "environment" || (hostSource === "default" && incompleteSavedEndpoint)
+    ? effective?.host?.value ?? ""
+    : savedBackend.host ?? effective?.host?.value ?? "";
+  backendPort.value = portSource === "environment" || (portSource === "default" && incompleteSavedEndpoint)
+    ? effective?.port?.value ?? 6666
+    : savedBackend.port ?? effective?.port?.value ?? 6666;
+  backendDevice.value = savedBackend.device || "";
+  backendBaud.value = savedBackend.baud ?? 19200;
+  backendPollInterval.value = savedBackend.poll_interval_seconds ?? 2;
+  backendMode.disabled = environmentMode;
+  backendHost.readOnly = hostSource === "environment" || savedSerialOverridden;
+  backendPort.readOnly = portSource === "environment" || savedSerialOverridden;
+  setBackendSource("Mode", modeSource);
+  setBackendSource("Host", hostSource);
+  setBackendSource("Port", portSource);
+  const details = [];
+  if (savedSerialOverridden) {
+    details.push("The saved endpoint is serial; remove the environment override before editing TCP values.");
+  }
+  if (missingSavedEndpoint && payload.config_required !== false) {
+    details.push("No saved endpoint exists yet; remove the environment override to complete initial setup.");
+  } else if (missingSavedEndpoint) {
+    const missingOverriddenValue = (hostSource === "environment" && !savedBackend.host) ||
+      (portSource === "environment" && !savedBackend.port);
+    details.push(missingOverriddenValue
+      ? "The saved endpoint is incomplete; remove the environment override before completing it."
+      : "The saved endpoint is incomplete; edit the unoverridden field to complete it.");
+  } else if (incompleteSavedEndpoint) {
+    details.push("The saved endpoint is incomplete; edit the connection fields before changing the poll interval.");
+  }
+  document.getElementById("backendSourceDetail").textContent =
+    details.length ? ` ${details.join(" ")}` : "";
+  updateConnectionFields();
 }
 
 function formatSoundValue(action, value) {
@@ -288,14 +383,7 @@ async function refreshBackendStatus() {
       configPayload.resolved_inputs = payload.resolved_inputs || [];
       for (const row of configSources.querySelectorAll(".config-source-row")) updatePlaybackPreview(row);
     }
-    const backend = payload.backend || {};
-    const overrides = configPayload?.backend_overrides || {};
-    const hasOverrides = Boolean(overrides.RUSSOUND_BACKEND_HOST || overrides.RUSSOUND_BACKEND_PORT);
-    const host = overrides.RUSSOUND_BACKEND_HOST || backend.host;
-    const port = Number(overrides.RUSSOUND_BACKEND_PORT || backend.port || 6666);
-    const configured = !hasOverrides && backend.device
-      ? Boolean(String(backend.device).trim())
-      : typeof host === "string" && Boolean(host.trim()) && Number.isInteger(port) && port >= 1 && port <= 65535;
+    const configured = payload.effective_backend?.configured === true;
     if (payload.config_required || !configured) {
       setBackendConnectionStatus("incomplete", "Configuration incomplete", "Complete and save the backend configuration.");
     } else if (payload.backend_status?.connected) {
@@ -315,10 +403,7 @@ function setBackendConnectionStatus(state, label, message) {
   backendSummaryStatus.textContent = label;
   backendSummaryStatus.title = message;
   backendConnectionStatus.textContent = message;
-}
-
-function apiFetch(path, options = {}) {
-  return fetch(path, { ...options, credentials: "same-origin" });
+  backendConnectionStatus.hidden = state === "connected";
 }
 
 function setMessage(text, isError = false) {
@@ -385,18 +470,99 @@ function hashSourceSlots(sourceSlots) {
   return JSON.stringify(normalizeSourceSlots(sourceSlots));
 }
 
+// The save bar at the bottom of the page replaces a permanent save button: it shows
+// while there are unsaved changes, while saving and with the result of a save. A
+// success replaces the buttons and the bar leaves shortly after; a failure stays,
+// with the buttons, until the next attempt or a discard.
+const SAVE_SUCCESS_MS = 2500;
+const SAVE_LEAVE_MS = 450;  // matches the slide-out transition in styles.css
+let saveResult = null;
+let saveResultTimer = null;
+
+function setSaveResult(text, ok = false) {
+  window.clearTimeout(saveResultTimer);
+  saveResultTimer = null;
+  configSaveBar.classList.remove("is-leaving");
+  saveResult = text ? { text, ok } : null;
+  if (saveResult && ok) {
+    saveResultTimer = window.setTimeout(() => {
+      // Slide down and fade, then hide for good.
+      configSaveBar.classList.add("is-leaving");
+      saveResultTimer = window.setTimeout(() => {
+        configSaveBar.classList.remove("is-leaving");
+        saveResult = null;
+        updateSaveButtonState();
+      }, SAVE_LEAVE_MS);
+    }, SAVE_SUCCESS_MS);
+  }
+  updateSaveButtonState();
+}
+
 function updateSaveButtonState() {
-  if (saveInFlight || !configPayload || configPayload.config_writable === false) {
-    saveConfigButton.disabled = true;
+  const writable = Boolean(configPayload) && configPayload.config_writable !== false;
+  const succeeded = Boolean(saveResult && saveResult.ok && !hasUnsavedChanges && !saveInFlight);
+  const failed = Boolean(saveResult && !saveResult.ok && !saveInFlight);
+  const visible = writable && (hasUnsavedChanges || saveInFlight || succeeded || failed);
+  configSaveBar.hidden = !visible;
+  configSaveBar.classList.toggle("is-success", succeeded);
+  configSaveBar.classList.toggle("is-error", failed);
+  document.body.classList.toggle("has-save-bar", visible);
+  // On success the buttons turn invisible but keep their space, so the bar keeps its size.
+  discardConfigButton.hidden = Boolean(configPayload?.config_required);
+  saveConfigButton.disabled = saveInFlight || !hasUnsavedChanges || !writable;
+  discardConfigButton.disabled = saveInFlight;
+  configSaveText.setAttribute("role", failed ? "alert" : "status");
+  configSaveText.textContent = saveInFlight ? "Saving…"
+    : succeeded || failed ? saveResult.text
+      : configPayload?.config_required ? "The setup is not saved yet" : "Unsaved changes";
+  saveConfigButton.textContent = configPayload?.config_required ? "Save setup" : "Save";
+}
+
+// Saving the configuration is an administrator action: a guest signs in first.
+function requestSave() {
+  const state = typeof window.adminModeState === "function" ? window.adminModeState() : null;
+  if (state && state.configured && !state.elevated && typeof window.adminLogin === "function") {
+    window.adminLogin({ reason: "Save the configuration", onSuccess: saveConfig });
     return;
   }
-  saveConfigButton.disabled = !hasUnsavedChanges;
+  saveConfig();
+}
+
+// Read-only for guests where an administrator login exists: every editor control is
+// disabled (the zones' live sound controls stay, they are everyday controls) and a note
+// offers the login. Controls disabled for other reasons are left alone.
+const configLockNote = document.getElementById("configLockNote");
+const configSignIn = document.getElementById("configSignIn");
+
+function editorControls() {
+  return Array.from(document.querySelectorAll("main input, main select, main textarea, main button"))
+    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note"));
+}
+
+function applyEditLock() {
+  const state = typeof window.adminModeState === "function" ? window.adminModeState() : null;
+  const locked = Boolean(state && state.known && state.configured && !state.elevated);
+  configLockNote.hidden = !locked;
+  document.body.classList.toggle("config-locked", locked);
+  for (const control of editorControls()) {
+    if (locked && !control.disabled) {
+      control.disabled = true;
+      control.dataset.adminLocked = "true";
+    } else if (!locked && control.dataset.adminLocked) {
+      control.disabled = false;
+      delete control.dataset.adminLocked;
+    }
+  }
 }
 
 function recomputeUnsavedChanges() {
   const currentHash = hashZoneSlots(collectZoneSlots());
   const currentSourceHash = hashSourceSlots(collectSourceSlots());
   hasUnsavedChanges = Boolean(configPayload?.config_required) || currentHash !== baselineZoneSlotsHash || currentSourceHash !== baselineSourceSlotsHash || connectionHash() !== baselineConnectionHash || JSON.stringify(collectShortcuts()) !== baselineShortcutsHash;
+  if (hasUnsavedChanges && saveResult && saveResult.ok) {
+    setSaveResult(null);  // a new edit after a save: back to the buttons
+    return;
+  }
   updateSaveButtonState();
 }
 
@@ -406,13 +572,7 @@ function renderEditor(payload) {
   configSources.innerHTML = "";
   draftZones.clear();
   document.getElementById("configTitle").textContent = payload.config_required ? "Russound setup" : "Russound configuration";
-  backendMode.value = payload.config?.backend?.device ? "serial" : "tcp";
-  backendHost.value = payload.config?.backend?.host || "";
-  backendPort.value = payload.config?.backend?.port ?? 6666;
-  backendDevice.value = payload.config?.backend?.device || "";
-  backendBaud.value = payload.config?.backend?.baud ?? 19200;
-  backendPollInterval.value = payload.config?.backend?.poll_interval_seconds ?? 2;
-  updateConnectionFields();
+  renderBackendFields(payload);
   controllerConfig.innerHTML = "";
   for (let controllerId = 1; controllerId <= 6; controllerId += 1) {
     const configured = payload.config?.controllers?.find((controller) => controller.id === controllerId);
@@ -425,13 +585,13 @@ function renderEditor(payload) {
   }
   document.getElementById("controllerCountBadge").textContent = `${collectControllers().length} enabled`;
   baselineConnectionHash = connectionHash();
-  const overrides = Object.entries(payload.backend_overrides || {});
-  backendOverrides.hidden = overrides.length === 0;
-  backendOverrides.textContent = overrides.length ? `Environment overrides: ${overrides.map(([name, value]) => `${name}=${value}`).join(", ")}` : "";
   baselineZoneSlotsHash = hashZoneSlots(payload.zone_slots || []);
   baselineSourceSlotsHash = hashSourceSlots(payload.source_slots || []);
   hasUnsavedChanges = false;
 
+  if (payload.read_only) {
+    setMessage(payload.read_only, true);  // saved by a newer version: shown, not saved
+  }
   if (payload.config_required) {
     configEmptyState.hidden = false;
     configEmptyMessage.textContent = payload.config_writable === false
@@ -547,7 +707,12 @@ function rebuildZoneSlots() {
   }
   const savedDrafts = new Map(draftZones);
   const savedBaselines = [baselineZoneSlotsHash, baselineSourceSlotsHash, baselineConnectionHash, baselineShortcutsHash];
-  renderEditor({ ...configPayload, config: { ...configPayload.config, backend: collectBackend(), controllers, shortcuts: collectShortcuts() }, zone_slots: zoneSlots, source_slots: collectSourceSlots() });
+  const backendDraft = [backendMode, backendHost, backendPort, backendDevice, backendBaud, backendPollInterval]
+    .map((field) => field.value);
+  renderEditor({ ...configPayload, config: { ...configPayload.config, controllers, shortcuts: collectShortcuts() }, zone_slots: zoneSlots, source_slots: collectSourceSlots() });
+  [backendMode, backendHost, backendPort, backendDevice, backendBaud, backendPollInterval]
+    .forEach((field, index) => { field.value = backendDraft[index]; });
+  updateConnectionFields();
   for (const [address, slot] of savedDrafts) draftZones.set(address, slot);
   [baselineZoneSlotsHash, baselineSourceSlotsHash, baselineConnectionHash, baselineShortcutsHash] = savedBaselines;
   recomputeUnsavedChanges();
@@ -622,9 +787,14 @@ async function fetchConfigEditor() {
   }
   const payload = await response.json();
   renderEditor(payload);
+  applyEditLock();
   } catch {
     setMessage("Failed to load configuration. Check the connection and retry.", true);
   }
+}
+
+function adminToken() {
+  return typeof window.adminCsrfToken === "function" ? window.adminCsrfToken() : null;
 }
 
 async function saveConfig() {
@@ -632,31 +802,60 @@ async function saveConfig() {
     return;
   }
   const backend = collectBackend();
+  const savedBackend = configPayload?.config?.backend || {};
+  const effective = configPayload?.effective_backend;
+  const savedMode = savedBackend.device ? "serial" : "tcp";
+  const persistenceMode = effective?.mode?.source === "environment" ? savedMode : backendMode.value;
+  const preserveIncompleteEndpoint = configPayload?.config_required === false &&
+    !savedBackend.device && !(savedBackend.host && savedBackend.port) &&
+    !backend.device && !(backend.host && backend.port) &&
+    ["host", "port", "device", "baud"].every((key) => backend[key] === savedBackend[key]);
+  if (preserveIncompleteEndpoint &&
+      backend.poll_interval_seconds !== (savedBackend.poll_interval_seconds ?? 2)) {
+    setSaveResult("Complete the saved backend endpoint before changing the poll interval.", false);
+    return;
+  }
+  if (!preserveIncompleteEndpoint && effective?.mode?.source === "environment" &&
+      !savedBackend.device && !(savedBackend.host && savedBackend.port) &&
+      (!backend.host || !backend.port)) {
+    setSaveResult(
+      "No saved backend endpoint is available to complete setup. Remove or change the environment override, restart the web service, then save the endpoint in the config file.",
+      false,
+    );
+    return;
+  }
   if (!Number.isFinite(backend.poll_interval_seconds) || backend.poll_interval_seconds < 1) {
-    setMessage("Enter a poll interval of at least 1 second.", true);
+    setSaveResult("Enter a poll interval of at least 1 second.", false);
     return;
   }
-  if (backendMode.value === "tcp" && (!backend.host || !Number.isInteger(backend.port) || backend.port < 1 || backend.port > 65535)) {
-    setMessage("Enter a gateway host and a TCP port from 1 to 65535.", true);
+  if (!preserveIncompleteEndpoint && persistenceMode === "tcp" && (!backend.host || !Number.isInteger(backend.port) || backend.port < 1 || backend.port > 65535)) {
+    setSaveResult("Enter a gateway host and a TCP port from 1 to 65535.", false);
     return;
   }
-  if (backendMode.value === "serial" && (!backend.device || !Number.isInteger(backend.baud) || backend.baud < 1 || backend.baud > 4000000)) {
-    setMessage("Enter a serial device and a baud rate from 1 to 4000000.", true);
+  if (persistenceMode === "serial" && (!backend.device || !Number.isInteger(backend.baud) || backend.baud < 1 || backend.baud > 4000000)) {
+    setSaveResult("Enter a serial device and a baud rate from 1 to 4000000.", false);
     return;
   }
   if (!collectControllers().length) {
-    setMessage("Enable at least one controller.", true);
+    setSaveResult("Enable at least one controller.", false);
     return;
   }
   saveInFlight = true;
   updateSaveButtonState();
-  setMessage("");
+  setSaveResult(null);
   try {
+    // The revision makes the server reject the save if the config changed since
+    // this page loaded it (409), instead of overwriting newer edits.
+    const revision = configPayload?.configuration?.revision;
     const response = await apiFetch("/api/config", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(revision ? { "X-Config-Revision": revision } : {}),
+        ...(adminToken() ? { "X-CSRF-Token": adminToken() } : {}),
+      },
       body: JSON.stringify({
-        backend,
+        ...(preserveIncompleteEndpoint ? {} : { backend }),
         controllers: collectControllers(),
         zone_slots: collectZoneSlots(),
         source_slots: collectSourceSlots(),
@@ -665,13 +864,24 @@ async function saveConfig() {
     });
     const payload = await response.json();
     if (!response.ok) {
-      setMessage(payload.error || "Failed to save configuration.", true);
+      const code = payload.error && typeof payload.error === "object" ? payload.error.code : payload.code;
+      if (response.status === 401 && typeof window.adminLogin === "function") {
+        // The session ended meanwhile: sign in again, then save the same edits.
+        setSaveResult(null);
+        window.adminLogin({ reason: "Save the configuration", onSuccess: saveConfig });
+        return;
+      }
+      const message = typeof payload.error === "string" ? payload.error
+        : payload.error && typeof payload.error.message === "string" ? payload.error.message : null;
+      setSaveResult(message || (code === "csrf" ? "Reload the page and save again."
+        : "Failed to save configuration."), false);
       return;
     }
     renderEditor(payload);
-    setMessage("Configuration saved.");
+    applyEditLock();
+    setSaveResult("Configuration saved.", true);
   } catch {
-    setMessage("Failed to save configuration. Check the connection and retry.", true);
+    setSaveResult("Failed to save configuration. Check the connection and retry.", false);
   } finally {
     saveInFlight = false;
     updateSaveButtonState();
@@ -745,8 +955,16 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
-saveConfigButton.addEventListener("click", () => {
-  saveConfig();
+saveConfigButton.addEventListener("click", requestSave);
+configSignIn.addEventListener("click", () => {
+  if (typeof window.adminLogin === "function") {
+    window.adminLogin({ reason: "Change the configuration" });
+  }
+});
+document.addEventListener("admin-mode-changed", applyEditLock);
+discardConfigButton.addEventListener("click", () => {
+  setSaveResult(null);
+  fetchConfigEditor();  // the saved configuration replaces every edit
 });
 
 controllerZones.addEventListener("input", (event) => {

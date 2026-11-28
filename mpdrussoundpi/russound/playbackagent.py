@@ -1,14 +1,17 @@
 import argparse
 import logging
-from pathlib import Path
+import re
 import signal
 from types import FrameType
 
 from waitress.server import create_server
 
-from lib.playbackagent import AgentObserver, create_app
-from lib.mpdbackend import MPDBackend
-from lib.playbackoperations import OperationManager
+from mpdrussoundpi.russound.lib.hostinfo import HostCollector
+from mpdrussoundpi.russound.lib.playbackagent import AgentObserver, create_app
+from mpdrussoundpi.russound.lib.mpdbackend import MPDBackend
+from mpdrussoundpi.russound.lib.playbackoperations import OperationManager
+from mpdrussoundpi.common.servicecredentials import read_service_token
+from mpdrussoundpi.common.runtimelogging import configure_console
 
 
 def main() -> None:
@@ -20,10 +23,15 @@ def main() -> None:
     parser.add_argument("--disable-tunein-selection", action="store_true",
                         help="Disable station selection from the TuneIn catalog (enabled with manual operations)")
     parser.add_argument("--enable-tunein-selection", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--disable-host-info", action="store_true",
+                        help="Do not collect or serve host facts (GET /v1/host and the host_info capability)")
+    parser.add_argument("--disable-audio-info", action="store_true",
+                        help="Do not serve the audio hardware description (GET /v1/audio and the audio_info capability)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8081)
     parser.add_argument("--allow-remote", action="store_true",
                         help="Permit non-loopback binding only behind provisioned secure transport")
+    parser.add_argument("--debug", action="store_true", help="Enable diagnostic logging")
     args = parser.parse_args()
     if args.host not in ("127.0.0.1", "::1", "localhost") and not args.allow_remote:
         parser.error("Remote binding requires --allow-remote and provisioned secure transport")
@@ -31,16 +39,22 @@ def main() -> None:
         parser.error("Port must be between 1 and 65535")
     if args.enable_tunein_selection and args.disable_tunein_selection:
         parser.error("--enable-tunein-selection conflicts with --disable-tunein-selection")
-    logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
+    try:
+        token = read_service_token(args.token_file)
+        if re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", args.agent_id) is None:
+            raise ValueError("Invalid agent identity")
+    except ValueError:
+        parser.error("Invalid agent identity or service token file")
+    configure_console(args.debug)
     logging.getLogger("mpd").setLevel(logging.WARNING)
     backend = MPDBackend(args.json) if args.operations_db else None
     operations = OperationManager(
         backend, args.operations_db, tunein_selection_enabled=not args.disable_tunein_selection,
     ) if backend is not None else None
     observer = AgentObserver(args.json, backend=backend, controls_enabled=operations is not None)
+    host = HostCollector() if not args.disable_host_info else None
     try:
-        token = Path(args.token_file).read_text(encoding="ascii").strip()
-        app = create_app(observer, args.agent_id, token, operations)
+        app = create_app(observer, args.agent_id, token, operations, host, not args.disable_audio_info)
     except (OSError, ValueError):
         if operations is not None:
             operations.close()
@@ -57,6 +71,8 @@ def main() -> None:
     previous = signal.signal(signal.SIGTERM, terminate)
     try:
         observer.start()
+        if host is not None:
+            host.start()
         if operations is not None:
             operations.start()
         server.run()
@@ -67,6 +83,8 @@ def main() -> None:
         server.task_dispatcher.shutdown()
         if operations is not None:
             operations.close()
+        if host is not None:
+            host.close()
         observer.close()
         signal.signal(signal.SIGTERM, previous)
 

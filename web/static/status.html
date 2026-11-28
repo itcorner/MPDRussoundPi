@@ -25,41 +25,91 @@
       </section>
 
       <section class="status-grid">
-        <article class="panel status-panel">
-          <div class="status-panel-header">
+        <details id="updatesPanel" class="panel status-panel collapsible-panel" open>
+          <summary class="collapsible-summary">
+            <h2 class="section-title">Software updates</h2>
+            <span id="updatesState" class="status-pill host-level host-level-unknown">Checking…</span>
+          </summary>
+          <div class="collapsible-body">
+            <section id="adminUpdate" class="admin-update" aria-live="polite"></section>
+            <p id="adminMessage" class="admin-message" role="alert" hidden></p>
+          </div>
+        </details>
+
+        <details id="systemPanel" class="panel status-panel collapsible-panel" hidden>
+          <summary class="collapsible-summary">
+            <h2 class="section-title">Pi system</h2>
+            <span id="systemState" class="status-pill host-level host-level-unknown">Checking…</span>
+          </summary>
+          <div class="collapsible-body">
+            <section id="systemBox" class="admin-update" aria-live="polite"></section>
+            <p id="systemMessage" class="admin-message" role="alert" hidden></p>
+          </div>
+        </details>
+
+        <details id="restorePanel" class="panel status-panel collapsible-panel" hidden>
+          <summary class="collapsible-summary">
+            <h2 class="section-title">Restore backup</h2>
+            <span id="restoreState" class="status-pill host-level host-level-unknown">Available</span>
+          </summary>
+          <div class="collapsible-body">
+            <p class="status-meta restore-intro">Every update first takes a backup of the data and of the version that is
+              running. When an update fails, restoring a backup brings back that version together with its data.</p>
+            <section id="restoreBox" class="admin-update" aria-live="polite"></section>
+          </div>
+        </details>
+
+        <details id="overviewPanel" class="panel status-panel collapsible-panel">
+          <summary class="collapsible-summary">
+            <h2 class="section-title">System overview</h2>
+            <span id="overviewLevel" class="status-pill host-level host-level-unknown">Unknown</span>
+          </summary>
+          <div class="collapsible-body">
+            <div id="hostList" class="status-list"></div>
+            <div id="overviewEmpty" class="empty-copy">Loading overview…</div>
+            <div id="overviewList" class="status-list"></div>
+          </div>
+        </details>
+
+        <details id="clientsPanel" class="panel status-panel collapsible-panel">
+          <summary class="collapsible-summary">
             <h2 class="section-title">Connected clients</h2>
             <span id="clientCount" class="status-count">0</span>
+          </summary>
+          <div class="collapsible-body">
+            <div id="clientsEmpty" class="empty-copy" hidden>No active clients.</div>
+            <div id="clientsList" class="status-list"></div>
           </div>
-          <div id="clientsEmpty" class="empty-copy" hidden>No active clients.</div>
-          <div id="clientsList" class="status-list"></div>
-        </article>
+        </details>
 
-        <article class="panel status-panel">
-          <div class="status-panel-header">
+        <details id="eventsPanel" class="panel status-panel collapsible-panel">
+          <summary class="collapsible-summary">
             <h2 class="section-title">Recent frontend events</h2>
-            <span class="status-count">Last 50</span>
+            <span id="eventsCount" class="status-count">0</span>
+          </summary>
+          <div class="collapsible-body">
+            <div id="eventsEmpty" class="empty-copy" hidden>No events recorded yet.</div>
+            <div id="eventsTableWrap" class="status-table-wrap">
+              <table class="status-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>IP</th>
+                    <th>Action</th>
+                    <th>Payload</th>
+                  </tr>
+                </thead>
+                <tbody id="eventsTableBody"></tbody>
+              </table>
+            </div>
           </div>
-          <div id="eventsEmpty" class="empty-copy" hidden>No events recorded yet.</div>
-          <div class="status-table-wrap">
-            <table class="status-table">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>IP</th>
-                  <th>Action</th>
-                  <th>Payload</th>
-                </tr>
-              </thead>
-              <tbody id="eventsTableBody"></tbody>
-            </table>
-          </div>
-        </article>
+        </details>
       </section>
 
       <details class="panel status-panel collapsible-panel license-panel">
         <summary class="collapsible-summary">
           <span class="section-title">License notices</span>
-          <span class="status-count">7 components</span>
+          <span class="status-count">13 components</span>
         </summary>
         <div class="collapsible-body">
           <p class="license-intro">Direct open-source dependencies used by the application and its supplied deployment options. Links identify each project or the package license metadata.</p>
@@ -94,6 +144,36 @@
                   <td><a href="https://github.com/Mic92/python-mpd2/blob/main/pyproject.toml" target="_blank" rel="noopener noreferrer">LGPL-3.0</a></td>
                 </tr>
                 <tr>
+                  <td>Python</td>
+                  <td>Runtime of the web application and the playback agent</td>
+                  <td><a href="https://docs.python.org/3/license.html" target="_blank" rel="noopener noreferrer">PSF-2.0</a></td>
+                </tr>
+                <tr>
+                  <td>MPD</td>
+                  <td>Music player daemon on the audio Pi</td>
+                  <td><a href="https://github.com/MusicPlayerDaemon/MPD/blob/master/COPYING" target="_blank" rel="noopener noreferrer">GPL-2.0-or-later</a></td>
+                </tr>
+                <tr>
+                  <td>mpc</td>
+                  <td>MPD command-line client installed on the audio Pi</td>
+                  <td><a href="https://github.com/MusicPlayerDaemon/mpc/blob/master/COPYING" target="_blank" rel="noopener noreferrer">GPL-2.0-or-later</a></td>
+                </tr>
+                <tr>
+                  <td>PipeWire</td>
+                  <td>Audio server on the audio Pi</td>
+                  <td><a href="https://gitlab.freedesktop.org/pipewire/pipewire/-/blob/master/COPYING" target="_blank" rel="noopener noreferrer">MIT</a></td>
+                </tr>
+                <tr>
+                  <td>Caddy</td>
+                  <td>HTTPS proxy for the web UI and TLS proxy for the playback agent</td>
+                  <td><a href="https://github.com/caddyserver/caddy/blob/master/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0</a></td>
+                </tr>
+                <tr>
+                  <td>nftables</td>
+                  <td>Egress filter for the playback agent</td>
+                  <td><a href="https://git.netfilter.org/nftables/tree/COPYING" target="_blank" rel="noopener noreferrer">GPL-2.0-only</a></td>
+                </tr>
+                <tr>
                   <td>ser2net</td>
                   <td>Bare-metal and hardware Docker gateway</td>
                   <td><a href="https://metadata.ftp-master.debian.org/changelogs/main/s/ser2net/ser2net_4.3.11-1_copyright" target="_blank" rel="noopener noreferrer">GPL-2.0 with OpenSSL exception</a></td>
@@ -116,6 +196,8 @@
       </details>
     </main>
 
+    <script src="/static/api.js"></script>
+    <script src="/static/admin.js"></script>
     <script src="/static/status.js"></script>
   </body>
 </html>

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: Original failed development publication run with a completed digest journal
+        description: Original failed development publication run with a retained digest journal
         type: string
         required: true
 
@@ -48,8 +48,9 @@ jobs:
         env:
           PUBLICATION_SOURCE_SHA: ${{ steps.source.outputs.sha }}
         run: git checkout "$PUBLICATION_SOURCE_SHA" -- tool/ci/smoke-web-image.sh tool/ci/smoke-ser2net-image.sh
-      - name: Verify completed digests without publication or recovery writes
+      - name: Verify exact and dev tags, then smoke-test published digests without writes
         env:
+          VERIFY_PUBLICATION_TAGS: "true"
           PUBLICATION_SOURCE_SHA: ${{ steps.source.outputs.sha }}
           DOCKERHUB_NAMESPACE: ${{ vars.DOCKERHUB_NAMESPACE }}
           PUBLICATION_JOURNAL: ${{ runner.temp }}/evidence/publication-journal.json

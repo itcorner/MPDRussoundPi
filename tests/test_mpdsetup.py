@@ -7,24 +7,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from playbackfixtures import installed_commands
 from unittest.mock import Mock, patch
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "mpdrussoundpi" / "russound"
-with patch.object(sys, "path", [str(SCRIPTS_DIR), *sys.path]):
-    # Unit generation does not use an MPD protocol connection.
-    with patch("logging.basicConfig"), patch.dict(sys.modules, {"mpd": Mock()}):
-        mpdsetup = importlib.import_module("mpdsetup")
+# Unit generation does not use an MPD protocol connection.
+with patch("logging.basicConfig"), patch.dict(sys.modules, {"mpd": Mock()}):
+    mpdsetup = importlib.import_module("mpdrussoundpi.russound.mpdsetup")
 
 
 class MPDSetupTests(unittest.TestCase):
     def run_cli(self, option, home, runtime, run, config="config.json"):
-        with patch.object(sys, "path", [str(SCRIPTS_DIR), *sys.path]):
-            with patch.object(sys, "argv", ["mpdsetup.py", option, config]):
-                with patch.dict(os.environ, {"HOME": home, "XDG_RUNTIME_DIR": runtime}):
-                    with patch("logging.basicConfig"), patch.dict(sys.modules, {"mpd": Mock()}):
-                        with patch("subprocess.run", side_effect=run), patch("time.sleep"):
-                            runpy.run_path(str(SCRIPTS_DIR / "mpdsetup.py"), run_name="__main__")
+        with installed_commands(home, "mpd-supervisor", "audio-ready"), \
+                patch.object(sys, "argv", ["mpdsetup.py", option, config]):
+            with patch.dict(os.environ, {"HOME": home, "XDG_RUNTIME_DIR": runtime}):
+                with patch("logging.basicConfig"), patch.dict(sys.modules, {"mpd": Mock()}):
+                    with patch("subprocess.run", side_effect=run), patch("time.sleep"), patch(
+                        "mpdrussoundpi.russound.lib.mpdownership.preflight", return_value=["mpd_stereo_front.service"]
+                    ):
+                        runpy.run_path(str(SCRIPTS_DIR / "mpdsetup.py"), run_name="__main__")
 
     def test_mpd_lock_contention_release_and_audio_independence(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -91,8 +93,10 @@ class MPDSetupTests(unittest.TestCase):
             return Mock(returncode=0)
 
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as runtime:
+            config = Path(home) / "config.json"
+            config.write_text((SCRIPTS_DIR / "config.json").read_text())
             with self.assertRaises(SystemExit) as error:
-                self.run_cli("--cleanup", home, runtime, command)
+                self.run_cli("--cleanup", home, runtime, command, str(config))
             self.assertEqual(error.exception.code, 0)
             with patch.dict(os.environ, {"XDG_RUNTIME_DIR": runtime}):
                 with mpdsetup.setup_lock("mpd_setup.lock"):
@@ -125,11 +129,13 @@ class MPDSetupTests(unittest.TestCase):
 
     def test_instance_and_supervisor_units_include_headless_recovery(self):
         instance = mpdsetup.MPDInstance("Stereo Front", 6601)
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory() as directory, \
+                installed_commands(directory, "mpd-supervisor", "audio-ready") as bin_dir:
             with patch.object(mpdsetup, "SYSTEMD_USER_CONFIG_DIR", directory):
                 mpdsetup.create_mpd_systemd_service(instance, "/home/user/audio config.json")
                 mpdsetup.create_supervisor_service("/home/user/audio config.json")
-                available = mpdsetup.get_available_systemd_mpd_services()
+                with patch.object(mpdsetup, "SELECTED_SERVICES", ["mpd_stereo_front.service"]):
+                    available = mpdsetup.get_available_systemd_mpd_services()
             unit = (Path(directory) / "mpd_stereo_front.service").read_text()
             supervisor = (Path(directory) / mpdsetup.SYSTEMD_MPD_SUPERVISOR).read_text()
         for dependency in ("pipewire.service", "pipewire-pulse.service", "wireplumber.service"):
@@ -141,7 +147,9 @@ class MPDSetupTests(unittest.TestCase):
         self.assertIn("RestartSec=5", unit)
         self.assertIn("TimeoutStopSec=120", unit)
         self.assertIn("StartLimitBurst=10", unit)
-        self.assertIn("mpdsupervisor.py", supervisor)
+        # Units run the package's console commands from the installing environment.
+        self.assertIn(f"ExecStart={mpdsetup.systemd_quote(str(bin_dir / 'mpd-supervisor'))} ", supervisor)
+        self.assertIn(f"ExecStartPre={mpdsetup.systemd_quote(str(bin_dir / 'audio-ready'))} ", unit)
         self.assertEqual(available, ["mpd_stereo_front.service"])
 
     def test_output_generator_uses_software_mixer_for_startup_gate(self):

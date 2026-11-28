@@ -1,33 +1,35 @@
 # Headless MPD deployment and recovery
 
-The [setup playbook](../../ansible/playbooks/setup-musicpi.yml) provisions
-PipeWire, its Pulse server, WirePlumber, FFmpeg and python-mpd2. Run it as the
-audio-owning user with passwordless sudo:
+The [setup playbook](../../ansible/playbooks/setup-musicpi.yml) stages a
+revision-pinned audio source tree and isolated candidate virtual environment.
+It does not activate or modify the current checkout, audio configuration,
+native gateway, MPD/PipeWire services or playback state.
 
-For a fresh network-enabled playback installation, follow the ordered
-[deployment guide](./playback-agent-deployment.md): stage units without playback,
-install public-only egress enforcement, then start/reconcile. The audio-only
-play can regenerate and restart running services; it is not a web or agent
-update command.
+Legacy in-place audio activation is intentionally blocked in this playbook.
+An approved native transaction must supply verified recovery and explicit
+activation before the staged candidate can replace an active audio runtime.
+The [deployment guide](./playback-agent-deployment.md) describes the related
+component boundaries.
 
 ```sh
 ansible-playbook -i ansible/inventory.yaml ansible/playbooks/setup-musicpi.yml \
-  --tags init,new -e mpd_russoundpi_start_playback=false
+  --tags stage -e mpd_russoundpi_revision=<full-40-or-64-character-commit>
 ```
 
-The staging option leaves MPD and supervision stopped, but still prepares and
-restarts audio services. `--tags update` explicitly requests an OS package
-upgrade; it is not part of the normal `init,new` procedure.
+The play checks out the exact requested commit into a new private candidate
+directory, installs only its bounded audio dependencies into a separate
+virtual environment, and validates the existing operational config if present.
+The candidate parent and each revision directory are owner-private mode `0700`;
+the play atomically reserves a new revision directory and refuses to reuse it.
+Inspect any previous candidate separately.
+It reports the candidate revision and explicitly reports `activation:
+not-performed`. `--tags init,new` is the retired in-place path and must not be
+used for native activation. No audio service is stopped, restarted, enabled,
+or disabled by the `stage` tag.
 
-It enables lingering, starts the persistent user manager, grants audio-group
-access without a graphical seat, and supplies the user runtime directory and
-D-Bus address. The distribution-wide MPD service is disabled. If audio-group
-membership is newly added to an already running manager, reboot so its
-supplementary groups are refreshed.
-
-The first deployment copies the repository seed into
-`~/.config/mpdrussoundpi/config.json`. Redeployment preserves that file and
-the runtime state `~/.local/state/mpdrussoundpi/playback.json`.
+Operational configuration is not copied or rewritten by candidate staging.
+The existing runtime state `~/.local/state/mpdrussoundpi/playback.json` is
+also untouched.
 
 ## Configuration: `config.json` (admin-owned)
 
@@ -110,18 +112,48 @@ defaults.
 `streamlevels.py` measures each output's current (or default) station and
 `--output-config` writes the recommendations as `default_gain_db`.
 
-Use the operational configuration for **all** control and calibration commands:
+### Isolated audio dependencies
 
-Run the following commands on the Pi as the audio user, from the script
-directory with its playback environment activated:
+The audio/control/supervisor dependency manifest is
+[`requirements-audio.txt`](../../mpdrussoundpi/russound/requirements-audio.txt)
+(`python-mpd2>=3.1,<4`), separate from Flask/Waitress and Ansible.
+The setup play installs this bounded manifest without an unconditional upgrade.
+It still targets its configured environment; **do not run it against a working
+installation merely to prepare an environment**.
+
+For a candidate, choose a new unused path and leave the active candidate and its
+service units untouched. From a reviewed checkout on the intended host:
 
 ```sh
-cd ~/MPDRussoundPi/mpdrussoundpi/russound
-. ~/russound-venv/bin/activate
-python mpdctrl.py --stop --output stereo_centerlfe ~/.config/mpdrussoundpi/config.json
-python mpdctrl.py --pause --output stereo_front ~/.config/mpdrussoundpi/config.json
-python mpdctrl.py --start ~/.config/mpdrussoundpi/config.json
-python mpdctrl.py --check-route ~/.config/mpdrussoundpi/config.json
+test ! -e "$HOME/russound-audio-candidate" &&
+python3 -m venv "$HOME/russound-audio-candidate" &&
+"$HOME/russound-audio-candidate/bin/python" -m pip install \
+  -r mpdrussoundpi/russound/requirements-audio.txt &&
+"$HOME/russound-audio-candidate/bin/python" -m pip check &&
+"$HOME/russound-audio-candidate/bin/python" -I -c 'import mpd; print("Audio dependency import OK")'
+```
+
+Stop if any command fails; do not proceed using a pre-existing candidate.
+Also check the target Python/system packages, repository imports, generated
+audio assets and existing configuration before requesting a maintenance-window
+switch. Do not run audio setup, change units or restart playback during this
+preparation. Keep the old environment and backed-up units/config/state for an
+explicitly approved switch/recovery. Local clean-environment import tests are
+not Pi hardware acceptance.
+
+Use the operational configuration for **all** control and calibration commands:
+
+Run the following commands on the Pi as the audio user. `AUDIO_BIN` is the `bin` directory of the active audio candidate
+(`~/.local/share/mpdrussoundpi/audio-candidates/<revision>/venv/bin`), read
+from the supervisor unit so it always matches the running revision. The
+commands are console scripts of the installed `mpdrussoundpi` package.
+
+```sh
+AUDIO_BIN=$(dirname "$(systemctl --user show -p ExecStart --value mpd_playback_supervisor.service | sed -n 's/.*path=\([^ ;]*\).*/\1/p')")
+"$AUDIO_BIN/mpdctrl" --stop --output stereo_centerlfe ~/.config/mpdrussoundpi/config.json
+"$AUDIO_BIN/mpdctrl" --pause --output stereo_front ~/.config/mpdrussoundpi/config.json
+"$AUDIO_BIN/mpdctrl" --start ~/.config/mpdrussoundpi/config.json
+"$AUDIO_BIN/mpdctrl" --check-route ~/.config/mpdrussoundpi/config.json
 ```
 
 `--start` without `--output` starts every output that has a station.
@@ -153,23 +185,21 @@ Restart and escalation history is written to
 `TimeoutStopSec=120` so a hung instance stops deterministically. Thresholds
 are tunable through the optional `watchdog` section in `config.json`; design
 background is in the
-[stall watchdog plan](../plans/mpd_open_playback-stall-watchdog.md).
+[stall watchdog plan](../plans/mpd_done_playback-stall-watchdog.md).
 
-With `mpd_russoundpi_start_playback=true` (the audio play's default),
-deployment stops an existing supervisor, regenerates/restarts audio and MPD,
-then runs one reconciliation/verification pass before enabling supervision.
-Failures stop deployment with diagnostics. Review a failed deployment before
-re-enabling the supervisor; it is intentionally not started after unsuccessful
-configuration changes. Git updates can be skipped for an explicitly staged
-local deployment with `-e mpd_russoundpi_update_repo=false`; normally keep this
-enabled. No `force` checkout/reset is used. For new outputs, stage with playback
-disabled and rerun the egress play before allowing them to start.
+The former `init,new` in-place deployment sequence has been disabled because
+it stopped services and rewrote active unit/configuration paths without the
+shared reservation, off-host backup and recovery contract. Candidate staging
+does not run `mpdsetup.py`, `audiosetup.py` or the supervisor. For any
+previously provisioned host, do not use `mpd_russoundpi_start_playback` as an
+activation control; a separately reviewed native activation runner is still
+required.
 
 ```sh
 loginctl show-user "$USER" -p Linger
 systemctl --user status mpd_playback_supervisor.service
 journalctl --user -u mpd_playback_supervisor.service -n 60 --no-pager
-python mpdsupervisor.py --once ~/.config/mpdrussoundpi/config.json
+"$AUDIO_BIN/mpd-supervisor" --once ~/.config/mpdrussoundpi/config.json
 ```
 
 `--once` is useful while the supervisor is stopped; concurrent mutations use
@@ -183,9 +213,42 @@ MPD instances first during an approved maintenance window; otherwise they will
 keep trying to restore outputs whose virtual sinks you are removing:
 
 ```sh
-python mpdsetup.py --stop ~/.config/mpdrussoundpi/config.json
-python audiosetup.py --cleanup --audio-processor pipewire
+"$AUDIO_BIN/mpd-setup" --stop ~/.config/mpdrussoundpi/config.json
+"$AUDIO_BIN/audio-setup" --cleanup --audio-processor pipewire
 ```
+
+The MPD stop command selects exact output IDs from the supplied config and
+requires MPDRussoundPi ownership markers and matching effective systemd
+fragment/drop-in paths. Legacy or overridden units are refused for explicit
+migration; unrelated/stale matching units are reported and left unchanged.
+
+### Migrating units written before ownership markers
+
+Units, MPD configs and egress drop-ins written by releases before the ownership
+markers start without a `# Managed by MPDRussoundPi; …` line, and older setups
+may have left `~/.config/mpd` or the files group-writable. `mpd-setup` and the
+egress playbook then refuse with "Unsafe MPD directory" or "Unowned, unsafe or
+legacy file". Migrate only after proving the files are generator output:
+
+1. Back up `~/.config/systemd/user` and `~/.config/mpd`.
+2. Generate the expected files into a temporary directory with the target
+   environment's code (`mpdsetup.create_mpd_config`, `create_mpd_systemd_service`,
+   `create_mpd_metaservice` and `create_supervisor_service` with
+   `SYSTEMD_USER_CONFIG_DIR` and `MPD_CONFIG_DIR` pointed at it) and diff them
+   against the live files. Proceed only if the differences are the marker line,
+   the command paths and the temporary config path.
+3. Prepend `# Managed by MPDRussoundPi; component=mpd; schema=1` to the five
+   units and the MPD configs, and
+   `# Managed by MPDRussoundPi; component=egress; schema=1` to each
+   `50-egress.conf`; remove group/other write from the files, the drop-in
+   directories and `~/.config/mpd`; run `systemctl --user daemon-reload`.
+4. Confirm with the read-only preflight
+   `python -m mpdrussoundpi.russound.lib.mpdownership --config <config>`, then
+   run `mpd-setup --install <config>`.
+
+Anything else in the diff (other settings, extra drop-ins, overridden fragment
+paths) needs separate inspection; do not add markers to files you did not
+prove equivalent.
 
 Cleanup requires no JSON file or running audio server. Omitting
 `--audio-processor` checks both backends. It uses the audio setup lock and
@@ -212,8 +275,8 @@ service and retry its restart before reinstalling or resuming playback.
 Reinstall using the operational configuration, then restart MPD/supervision:
 
 ```sh
-python audiosetup.py --install --audio-processor pipewire ~/.config/mpdrussoundpi/config.json
-python mpdsetup.py --start ~/.config/mpdrussoundpi/config.json
+"$AUDIO_BIN/audio-setup" --install --audio-processor pipewire ~/.config/mpdrussoundpi/config.json
+"$AUDIO_BIN/mpd-setup" --start ~/.config/mpdrussoundpi/config.json
 ```
 
 ## Audio graph and hardware notes
@@ -263,4 +326,4 @@ queue idempotence, per-output failure isolation/backoff, CLI delegation and
 generated service policies. Ansible syntax is checked separately. These do
 not prove analog output, startup transients, USB unplug or network recovery.
 Outstanding hardware and lifecycle acceptance is tracked in the
-[implementation plan](../plans/general_open_mpd-web-integration.md#6-deployment-acceptance).
+[implementation plan](../plans/general_done_mpd-web-integration.md#6-deployment-acceptance).

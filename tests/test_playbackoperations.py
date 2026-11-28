@@ -15,10 +15,9 @@ from web.russound_server import RussoundHTTPServer
 import test_mpdbackend as backend_tests
 
 backend = backend_tests.backend
-with patch.object(sys, "path", [str(backend_tests.SCRIPTS_DIR), *sys.path]):
-    with patch.dict(sys.modules, {"lib.mpdbackend": backend}):
-        operations = importlib.reload(importlib.import_module("lib.playbackoperations"))
-        agent = importlib.reload(importlib.import_module("lib.playbackagent"))
+with patch.dict(sys.modules, {"mpdrussoundpi.russound.lib.mpdbackend": backend}):
+    operations = importlib.reload(importlib.import_module("mpdrussoundpi.russound.lib.playbackoperations"))
+    agent = importlib.reload(importlib.import_module("mpdrussoundpi.russound.lib.playbackagent"))
 
 
 class PlaybackOperationTests(unittest.TestCase):
@@ -252,7 +251,7 @@ class PlaybackOperationTests(unittest.TestCase):
         self.client.stop.assert_called_once()
 
     def test_busy_execution_stops_at_deadline_without_mutation(self):
-        manager = self.prepare(deadline_seconds=0.05)
+        manager = self.prepare(deadline_seconds=0.5)
         record = manager.submit("output_0", self.request())
         with backend.setup_lock("mpd_control.lock"):
             manager.run_once()
