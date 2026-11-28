@@ -13,7 +13,7 @@ import {verifyArchive} from "./verify-image-archive.mjs";
 const indexType = "application/vnd.oci.image.index.v1+json";
 const manifestType = "application/vnd.oci.image.manifest.v1+json";
 const digestOf = bytes => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-const aliasReadbackDelays = [0, 1000, 2000, 4000, 8000];
+const readbackDelays = [0, 1000, 2000, 4000, 8000];
 
 export function assembleImage(readers, sha, version) {
   const blobs = new Map();
@@ -137,12 +137,17 @@ class Registry {
     await this.request(this.path(repository, `manifests/${encodeURIComponent(reference)}`),
       {method: "PUT", headers: {"Content-Type": mediaType}, body: bytes});
     const expected = digestOf(bytes);
-    const signal = mutableAlias ? AbortSignal.timeout(25_000) : undefined;
-    for (const delay of mutableAlias ? aliasReadbackDelays : [0]) {
+    // Docker Hub can answer 404 for a moment right after a write (v0.9.0 stopped half published
+    // that way), so every write waits for its read-back within 25 s without repeating the PUT.
+    // Only a mutable alias may also read a stale manifest; an exact tag or digest that reads a
+    // different manifest fails at once.
+    const signal = AbortSignal.timeout(25_000);
+    for (const delay of readbackDelays) {
       if (delay) await wait(delay, undefined, {signal});
       const actual = await this.manifest(repository, reference, signal);
       if (actual?.digest === expected) return;
       console.warn(`Registry read-back ${repository}:${reference}: expected ${expected}, observed ${actual?.digest ?? "404"}`);
+      if (actual && !mutableAlias) break;
     }
     throw new Error(`Written registry manifest failed digest verification: ${repository}:${reference}`);
   }
