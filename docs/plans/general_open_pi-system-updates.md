@@ -140,6 +140,19 @@ security fixes should not wait for someone to remember.
     HTTPS 200, `/run/reboot-required` gone.
   - [ ] One automatic security run seen on the page (needs the next Debian
     security update).
+- [ ] **6. Restart and shut down at any time** (requested by the user on
+  2026-11-28, **before the `0.9.0` release**). Today the administrator can
+  restart the Pi only when a restart is needed (`409` "no restart needed"
+  otherwise), and cannot shut it down at all; swapping the SD card for the
+  [fresh installation test](general_done_fresh-install-acceptance.md) needed SSH.
+  Add "Restart" and "Shut down" to the Pi system section for the administrator,
+  always available when no image or system operation runs, each with a review
+  that names the interruption (restart: about one to two minutes, then the
+  existing boot ID check; shut down: the Pi stays off until its power is cycled,
+  nothing comes back by itself), the audit log entry, and the same refusals as
+  today while an operation runs. Shutdown has no checks afterwards; the page says
+  that the connection ends and when it is safe to remove power (the green LED
+  stops blinking).
 
 ## Implementation notes (2026-11-26)
 
