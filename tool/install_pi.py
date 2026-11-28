@@ -150,8 +150,9 @@ class Installer:
             step()
         self.say(f"Installed. Open https://{self.host}.local and trust the CA once ({self.folder / 'web-ca.crt'}).")
         if json.loads(self.selection_file.read_text()).get("kind") == "development-image-candidate":
-            self.say("This is a development build: choose the Development channel on the Status page once, "
-                     "otherwise its update check offers the older Stable release.")
+            # Without a stored choice the updater follows the installed version's channel
+            # (tool/deployment_updater.py, channel()), so nothing needs to be selected.
+            self.say("This is a development build: the Pi follows the Development channel by itself.")
         self.say("Set the admin password on the Pi: ssh -o UserKnownHostsFile="
                  f"{self.folder / 'known_hosts'} {self.user}@{self.address} "
                  "'docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set "

@@ -127,7 +127,7 @@ class InstallPiTests(unittest.TestCase):
         pi.__class__ = type("DevPi", (FakePi,), {"__call__": call})
         self.installer(pi, channel="dev").install()
         self.assertEqual(pi.steps[0], "resolve dev")
-        self.assertTrue(any("choose the Development channel" in line for line in self.said))
+        self.assertTrue(any("follows the Development channel by itself" in line for line in self.said))
         with self.assertRaisesRegex(install_pi.InstallError, "Stable channel"):
             self.installer(FakePi(), channel="dev", version="1.0.0")
 
