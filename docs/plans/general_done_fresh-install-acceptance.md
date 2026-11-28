@@ -263,7 +263,7 @@ into `0.9.1` or `1.0.0`; the docs gaps (8, 9, 11) go with the installer.
 > audio part (MPD, PipeWire, playback agent) has no supported installation yet.
 > An installer and a guided first-time setup are planned for `1.0.0`.
 
-**Follow-ups for `1.0.0`** in the [installer idea](general_idea_installer.md):
+**Follow-ups for `1.0.0`** in the [installer idea](general_open_installer.md):
 part 1 (setup playbook) covers gaps 2 to 9, 11 and 16; part 2 (native
 activation runner) covers 19; guided setup I4/G2 replaces the hand-written
 configuration. Gaps 12 and 13 are fixes on their own.
