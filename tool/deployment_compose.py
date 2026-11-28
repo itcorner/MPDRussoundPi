@@ -27,7 +27,7 @@ from tool.deployment_local import LOCAL_CANDIDATE
 from tool.deployment_native_source import NATIVE_CANDIDATE, NativeError
 from tool.deployment_preflight import check_data, check_port, check_serial, mode_access, overlap, safe_path
 from tool.deployment_runner import DevelopmentRun, RunHooks
-from tool.deployment_state import StateStore, candidate, identity, operation_id
+from tool.deployment_state import StateError, StateStore, candidate, identity, operation_id
 
 
 # The one layout addition an update may make: the read-only directory that holds the
@@ -266,7 +266,8 @@ class ComposeDeployment:
         private_write(self.asset / "spec.json", self.spec)
         self.generated_play = self.asset / "apply.yml"
         self.inventory = self.asset / "inventory.yml"
-        self.inventory.write_text("fixture ansible_connection=local ansible_python_interpreter=" + sys.executable + "\n")
+        self.host = target_host()
+        self.inventory.write_text(self.host + " ansible_connection=local ansible_python_interpreter=" + sys.executable + "\n")
         self.inventory.chmod(0o600)
         # The play contains only a fixed invocation of our shipped apply helper.
         self.generated_play.write_text(json.dumps([{
@@ -600,7 +601,7 @@ class ComposeDeployment:
         self.preflight()
         private_write(self.asset / "baseline.json", self.baseline)
         return DevelopmentRun(
-            store=self.store, deployment=self.spec["deployment"], host="fixture",
+            store=self.store, deployment=self.spec["deployment"], host=self.host,
             bundle=self.storage["incoming"], manifest_sha256="", gateway=self.spec["gateway"],
             platform=self.spec["platform"], ansible=Path(sys.executable).parent / "ansible-playbook",
             playbook=self.generated_play, inventory=self.inventory,
@@ -613,6 +614,20 @@ class ComposeDeployment:
             hooks=RunHooks(self.preflight, self.stop, self.quiescent, verify_backup, self.checks),
             operation=self.operation, selection=self.selection, receive_bundle=receive_bundle,
             scope=self.scope(), source_owner_uid=self.spec["uid"])
+
+
+def target_host() -> str:
+    """The target's own short host name for the review and the local apply inventory.
+
+    Named in the reviewed plan so the operator sees which machine runs the update; an
+    unusable name (empty, or not a valid identifier) falls back to ``localhost``.
+    """
+    name = socket.gethostname().split(".", 1)[0].lower()
+    try:
+        identity(name)
+    except StateError:
+        return "localhost"
+    return name
 
 
 def check_host_writers(root: Path, *, check_files: bool = True) -> None:

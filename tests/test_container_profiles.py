@@ -34,6 +34,20 @@ def compose_environment():
 
 @unittest.skipUnless(DOCKER, "Docker Compose is required")
 class ContainerProfileTests(unittest.TestCase):
+    def test_only_the_read_only_probe_becomes_root_and_only_for_serial_gateways(self):
+        # The managed serial check needs root, but deploy-dev.yml sets become: false for the play
+        # (which also overrides --become); found by the fresh installation test (2026-11-28).
+        play = yaml.safe_load((ROOT / "ansible/playbooks/deploy-dev.yml").read_text())[0]
+        self.assertIs(play["become"], False)
+        tasks = yaml.safe_load((ROOT / "ansible/roles/container_dev/tasks/main.yml").read_text())
+        escalating = [task for task in tasks if "become" in task]
+        self.assertEqual([task["name"] for task in escalating],
+                         ["Inspect first-install prerequisites on the selected target without changing services"])
+        probe = escalating[0]
+        self.assertEqual(probe["become"], "{{ russound_gateway in ['managed', 'standalone'] }}")
+        self.assertEqual(probe["changed_when"], False)
+        self.assertEqual(probe["when"], "russound_action == 'preflight'")
+
     def render(self, profile="dev", overlay=None, **variables):
         argv = [DOCKER, "compose", "--env-file", "/dev/null", "-p", "profile-test",
                 "-f", str(ROOT / f"compose.{profile}.yml")]

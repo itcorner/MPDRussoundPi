@@ -242,8 +242,8 @@ all missing or undocumented install steps:
 | 8 | HTTPS play checks `/status` before the first deploy exists | 3.3 | `deploy-web-tls.yml`, `web-ui-https.md` |
 | 9 | Referenced baseline procedure does not exist | 3.4 | `container-deployment.md` |
 | 11 | Preflight needs the `docker` group | 3.4 | `container-deployment.md` |
-| 12 | **Bug:** managed-gateway preflight cannot pass through `deploy-dev.yml` | 3.4 | `deploy-dev.yml` |
-| 13 | Review names `"host": "fixture"` | 3.7 | `tool/deployment_compose.py` |
+| 12 | **Bug:** managed-gateway preflight cannot pass through `deploy-dev.yml` (**fixed** 2026-11-28: the probe task runs as root for serial gateways) | 3.4 | `deploy-dev.yml` |
+| 13 | Review names `"host": "fixture"` (**fixed** 2026-11-28: the target's own host name) | 3.7 | `tool/deployment_compose.py` |
 | 16 | Manual SSH needs the per-host known-hosts file | 3 | docs, installer |
 | 19 | No supported audio activation (known) | 4 | installer part 2 |
 

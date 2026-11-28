@@ -76,6 +76,17 @@ class OperatorContractTests(unittest.TestCase):
         with patch("tool.deployment_compose.local_engine", return_value="default"):
             return ComposeDeployment(self.spec, self.selection, self.storage)
 
+    def test_the_review_and_local_inventory_name_the_target_host(self):
+        from tool.deployment_compose import target_host
+        for name, expected in (("MusicPi.local", "musicpi"), ("musicpi", "musicpi"), ("", "localhost"),
+                               ("bad host!", "localhost"), ("-dash", "localhost")):
+            with self.subTest(name=name), patch("tool.deployment_compose.socket.gethostname", return_value=name):
+                self.assertEqual(target_host(), expected)
+        with patch("tool.deployment_compose.socket.gethostname", return_value="musicpi"):
+            target = self.target()
+        self.assertEqual(target.host, "musicpi")
+        self.assertTrue(target.inventory.read_text().startswith("musicpi ansible_connection=local "))
+
     def test_operator_lock_excludes_other_operations_and_releases_on_exit(self):
         with operator_lock(self.storage["evidence"]):
             with self.assertRaisesRegex(ChannelError, "Another target operator"):
