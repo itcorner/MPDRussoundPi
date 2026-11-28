@@ -162,6 +162,7 @@ An offline hardware warning is separate from web service health.
 
 | Goal | Procedure |
 | --- | --- |
+| **Install a new Raspberry Pi** (web app, HTTPS, USB gateway, updates) | [Install a new Raspberry Pi](docs/documentation/install-new-pi.md) |
 | Run locally from source | Quick start above |
 | New isolated development containers, external/managed/dummy gateway | [Manual Compose setup](docs/documentation/container-deployment.md#1-prepare-one-deployment-file) |
 | Separate web host and prepared hybrid gateway/audio host | [Split-host development deployment](docs/documentation/container-deployment.md#split-host-deployment-on-prepared-hosts) |

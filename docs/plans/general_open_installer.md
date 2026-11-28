@@ -19,6 +19,7 @@ confirmed by the user on 2026-11-28 as recommended.
 | 2026-11-29 | P4 fix: the Pi's tooling comes from the controller checkout's commit (clean `tool/` and `ansible/`, pushed), not from the image's commit. Images are only rebuilt when they change, so the `dev` image can be older than the tooling (found before the first run: `dev` stayed at `b85f1c8` after tooling-only merges). `--channel dev` installs the newest develop build; a dev installation follows the Development channel by itself. | Implemented |
 | 2026-11-29 | First run on the fresh card: passwordless sudo now explained before anything needs it (facts gathered without sudo); the image's updates needed a reboot, which the installer now does by itself and continues (installer runs only) | Implemented |
 | 2026-11-29 | First run completed (dev `b85f1c8`, tooling `1cdd712`): containers healthy, controller over USB connected, Development channel by itself. The admin password command failed: the SSH user is not in the docker group and `-it` needs `ssh -t`; the installer's message, the README and the login dialog's reset hint now use `ssh -t` and `sudo docker` | Implemented |
+| 2026-11-29 | P5: guide [Install a new Raspberry Pi](../documentation/install-new-pi.md), written from the first run; linked from the README | Implemented |
 
 ## Goal for 1.0.0
 
@@ -115,6 +116,18 @@ host key is pinned on first contact and shown for comparison.
 | P3 | Target spec and per-host controller files | Second inventory host never touches the first one's files |
 | P4 | Orchestration of steps 3 to 5, resume after interruption | Fresh card from empty to running web and gateway with one command and one approval |
 | P5 | Guide: flashing, Imager settings, the command, trusting the CA, setting the password | A reader without project knowledge completes it |
+
+## Later in part 1: host information without the playback agent
+
+Noted 2026-11-29 after the first installed Pi showed no Host card: the Status
+page's host information (network, Wi-Fi signal, CPU, memory, temperature,
+power, disk, clock) comes only from the playback agent (`GET /v1/host`). A Pi
+without audio, or with a stopped agent, shows none, exactly when it would help.
+**H1:** the updater, which runs as a host service on every Docker installation
+and already has a socket into the web container, serves the same host data
+(reusing the agent's collector) as a fallback; the web prefers the agent's
+data when present. Planned after P5 and before part 2, since it also helps
+testing part 2 on the fresh Pi.
 
 ## Part 2: native activation runner (audio and playback)
 
