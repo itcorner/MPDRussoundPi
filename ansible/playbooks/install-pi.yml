@@ -1,0 +1,290 @@
+---
+# Installer part 1, steps 1 and 2 (docs/plans/general_open_installer.md, package P1):
+# check a freshly flashed Raspberry Pi OS Lite and install the fixed package list.
+#
+#   ansible-playbook -i <inventory> ansible/playbooks/install-pi.yml --limit <pi>
+#
+# Refuses a Pi that already has an installation before changing anything. Rerunning
+# after an interruption is safe. A needed reboot stops the play (never an automatic
+# reboot): reboot the Pi, then run the same command again.
+- name: Prepare a new Raspberry Pi for MPDRussoundPi (checks and packages)
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    install_pi_min_free_bytes: "{{ 4 * 1024 ** 3 }}"
+    install_pi_docker_key_url: https://download.docker.com/linux/debian/gpg
+    # Docker's release signing key (docs.docker.com/engine/install/debian).
+    install_pi_docker_key_fingerprint: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+    install_pi_packages:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin
+      - git
+      - caddy
+      - nftables
+      - openssl
+      - mpd
+      - pipewire
+      - python3-venv
+      - python3-packaging
+  pre_tasks:
+    - name: Require exactly one selected Pi
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
+      tags: always
+  tasks:
+    # ------------------------------------------------------------------ step 1: checks
+
+    - name: Require Raspberry Pi OS Lite 64-bit on Debian 13 (trixie)
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Debian'
+          - ansible_facts.distribution_major_version == '13'
+          - ansible_facts.architecture == 'aarch64'
+        fail_msg: >-
+          Found {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}
+          ({{ ansible_facts.architecture }}); the installer supports Raspberry Pi OS Lite
+          (64-bit) based on Debian 13 only.
+
+    - name: Require passwordless sudo for the SSH user
+      ansible.builtin.command:
+        argv: [sudo, -n, "true"]
+      become: false
+      changed_when: false
+      register: install_pi_sudo
+      failed_when: false
+
+    - name: Explain how to allow passwordless sudo
+      ansible.builtin.assert:
+        that:
+          - install_pi_sudo.rc == 0
+        fail_msg: >-
+          The tooling needs passwordless sudo for {{ ansible_user | default('the SSH user') }}.
+          On the Pi run: echo '{{ ansible_user | default('musicpi') }} ALL=(ALL) NOPASSWD: ALL' |
+          sudo tee /etc/sudoers.d/010_{{ ansible_user | default('musicpi') }}-nopasswd
+
+    - name: Require enough free space on the root file system
+      ansible.builtin.assert:
+        that:
+          - (ansible_facts.mounts | selectattr('mount', 'equalto', '/') | first).size_available
+            >= install_pi_min_free_bytes | int
+        fail_msg: "At least 4 GB must be free on / (images, backups and package updates)."
+
+    - name: Read whether the clock is synchronised
+      ansible.builtin.command:
+        argv: [timedatectl, show, -p, NTPSynchronized, --value]
+      changed_when: false
+      register: install_pi_clock
+
+    - name: Require a synchronised clock (package signatures and certificates depend on it)
+      ansible.builtin.assert:
+        that:
+          - install_pi_clock.stdout | trim == 'yes'
+        fail_msg: "The clock is not synchronised yet; wait a minute after boot (network time) and rerun."
+
+    - name: Inspect existing MPDRussoundPi installation markers
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /opt/mpdrussoundpi-deploy
+        - /var/lib/mpdrussoundpi-deploy
+        - /var/lib/mpdrussoundpi-operations
+        - /etc/mpdrussoundpi-deploy
+        - /var/lib/mpdrussoundpi-updater
+      register: install_pi_markers
+
+    # Written below and removed when the whole installer finished: a run that stopped part
+    # way (a reboot, a network error) may continue over what it created itself.
+    - name: Inspect an unfinished installer run
+      ansible.builtin.stat:
+        path: /var/lib/mpdrussoundpi-install/pending
+      register: install_pi_pending
+
+    - name: Refuse a Pi that already has an installation
+      ansible.builtin.assert:
+        that:
+          - install_pi_pending.stat.exists or
+            install_pi_markers.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: >-
+          This Pi already has an MPDRussoundPi installation
+          ({{ install_pi_markers.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}).
+          The installer is for new cards only; update an existing Pi from the Status page.
+
+    - name: Prepare the installer's private directory
+      ansible.builtin.file:
+        path: /var/lib/mpdrussoundpi-install
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Mark the installation as in progress
+      ansible.builtin.copy:
+        dest: /var/lib/mpdrussoundpi-install/pending
+        content: "installer started; removed when it finished\n"
+        owner: root
+        group: root
+        mode: "0600"
+      when: not install_pi_pending.stat.exists
+
+    # --------------------------------------------------------- step 2: upgrade and reboot
+
+    - name: Refresh the package lists
+      ansible.builtin.command:
+        argv: [apt-get, update, -q]
+      changed_when: false
+
+    - name: Install all pending updates of the image
+      ansible.builtin.command:
+        argv: [apt-get, full-upgrade, -y, -q, --no-install-recommends,
+               -o, "Dpkg::Options::=--force-confdef", -o, "Dpkg::Options::=--force-confold"]
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      register: install_pi_upgrade
+      changed_when: "' 0 upgraded, 0 newly installed, 0 to remove' not in install_pi_upgrade.stdout"
+
+    # The image does not always create /run/reboot-required for a new kernel (fresh
+    # installation test, 2026-11-28), so a kernel or firmware package installed after the
+    # current boot also counts.
+    - name: Check whether the upgrade needs a reboot
+      ansible.builtin.shell: |
+        set -eu
+        if [ -e /run/reboot-required ]; then echo needed; exit 0; fi
+        boot=$(uptime -s)
+        if awk -v boot="$boot" '($1 " " $2) >= boot && ($3 == "upgrade" || $3 == "install") &&
+            ($4 ~ /^(linux-image-|raspi-firmware)/) {found=1} END {exit !found}' \
+            /var/log/dpkg.log 2>/dev/null; then
+          echo needed
+        else
+          echo none
+        fi
+      register: install_pi_reboot
+      changed_when: false
+
+    - name: Stop until the Pi was rebooted (never rebooted automatically)
+      ansible.builtin.fail:
+        msg: >-
+          The updates need a reboot. Reboot the Pi (sudo reboot), wait until it is reachable
+          again, then run the same installer command; it continues from here.
+      when: install_pi_reboot.stdout == 'needed'
+
+    # ----------------------------------------------------------- step 2: Docker repository
+
+    - name: Check whether gpg is available to verify the Docker key
+      ansible.builtin.command:
+        argv: [sh, -c, "command -v gpg"]
+      changed_when: false
+      failed_when: false
+      register: install_pi_gpg
+
+    - name: Install gpg for the key check
+      ansible.builtin.command:
+        argv: [apt-get, install, -y, -q, --no-install-recommends, gpg]
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      when: install_pi_gpg.rc != 0
+
+    - name: Prepare the apt key directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Download Docker's signing key to a temporary file
+      ansible.builtin.get_url:
+        url: "{{ install_pi_docker_key_url }}"
+        dest: /etc/apt/keyrings/docker.asc.new
+        owner: root
+        group: root
+        mode: "0644"
+        force: true
+      changed_when: false
+
+    - name: Read the downloaded key's fingerprint
+      ansible.builtin.shell: |
+        set -eu
+        gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc.new | awk -F: '$1 == "fpr" {print $10; exit}'
+      changed_when: false
+      register: install_pi_docker_fpr
+
+    - name: Refuse a Docker key with an unexpected fingerprint
+      ansible.builtin.assert:
+        that:
+          - install_pi_docker_fpr.stdout | trim == install_pi_docker_key_fingerprint
+        fail_msg: >-
+          Docker's key has fingerprint {{ install_pi_docker_fpr.stdout | trim }}, expected
+          {{ install_pi_docker_key_fingerprint }}. Nothing was installed from Docker's repository.
+
+    - name: Install the verified Docker key
+      ansible.builtin.copy:
+        src: /etc/apt/keyrings/docker.asc.new
+        dest: /etc/apt/keyrings/docker.asc
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Remove the temporary key file
+      ansible.builtin.file:
+        path: /etc/apt/keyrings/docker.asc.new
+        state: absent
+      changed_when: false
+
+    - name: Add Docker's apt repository (deb822)
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/docker.sources
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Types: deb
+          URIs: https://download.docker.com/linux/debian
+          Suites: {{ ansible_facts.distribution_release }}
+          Components: stable
+          Architectures: arm64
+          Signed-By: /etc/apt/keyrings/docker.asc
+      register: install_pi_docker_source
+
+    - name: Refresh the package lists with Docker's repository
+      ansible.builtin.command:
+        argv: [apt-get, update, -q]
+      when: install_pi_docker_source.changed
+
+    # -------------------------------------------------------------- step 2: the packages
+
+    - name: Install the fixed package list without recommended extras
+      ansible.builtin.command:
+        argv: "{{ ['apt-get', 'install', '-y', '-q', '--no-install-recommends'] + install_pi_packages }}"
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      register: install_pi_install
+      changed_when: "' 0 upgraded, 0 newly installed' not in install_pi_install.stdout"
+
+    # MPD runs as one user service per output (installer part 2); the distribution's
+    # system-wide daemon would hold the audio device.
+    - name: Disable the distribution's system-wide MPD daemon
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [mpd.service, mpd.socket]
+      failed_when: false
+
+    - name: Read the installed versions
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, -f, "${Package} ${Version}\n", docker-ce, docker-compose-plugin, caddy, mpd, pipewire]
+      changed_when: false
+      register: install_pi_versions
+
+    - name: Report the prepared Pi
+      ansible.builtin.debug:
+        msg:
+          - "Checks passed and packages installed:"
+          - "{{ install_pi_versions.stdout_lines }}"
+          - "Next: tooling, mDNS, HTTPS and the updater (installer step 3)."
