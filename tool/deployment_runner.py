@@ -21,7 +21,16 @@ from tool.deployment_files import checked_directory, is_mapping
 from tool.deployment_inputs import InputSnapshot, write_file
 from tool.deployment_load import load_registry_candidate, load_reserved_bundle, select_bundle
 from tool.deployment_local import LOCAL_CANDIDATE
+from tool.deployment_progress import report, size_text
 from tool.deployment_state import StateStore, candidate, identity, operation_id, requirements
+
+
+def _tree_bytes(path: Path) -> int:
+    """The backup's size for the progress line only; never part of a decision."""
+    try:
+        return sum(entry.stat(follow_symlinks=False).st_size for entry in os.scandir(path) if entry.is_file())
+    except OSError:
+        return 0
 
 
 class RunError(ValueError):
@@ -162,6 +171,7 @@ class DevelopmentRun:
         if approve(self.review()) != "sha256:" + self._seal:
             raise RunError("Deployment was not approved; no reservation or service mutation occurred")
         self._verify()
+        report("Approved. Checking the target again (preflight)")
         void_result(self._hooks.preflight(), "Preflight")
         self._verify()
         self._attempted = True
@@ -174,6 +184,7 @@ class DevelopmentRun:
         self._store.begin(deployment, operation, selection, intent,
                           self._required_apply + self._required_checks)
         if self._receive_bundle is not None:
+            report("Receiving the image archives")
             self._bundle = self._receive_bundle(operation, intent)
             self._received = True
         self._verify()
@@ -188,13 +199,17 @@ class DevelopmentRun:
             installed[name] = destination
         self._store.advance(deployment, operation, "inputs-verified")
         self._verify()
+        report("Stopping the containers for the backup; the interruption starts now")
         void_result(self._hooks.stop_writers(), "Writer stop")
         quiescent(self._hooks.verify_quiescent)
         self._verify()
+        report("Backing up the data")
         backup = FileBackup.capture(self._backups, operation, self._recovery,
                                     verify_quiescent=self._hooks.verify_quiescent,
                                     source_owner_uid=self._source_owner_uid)
+        report("Sending the backup to the controller", size_text(_tree_bytes(backup.path)))
         void_result(self._hooks.verify_backup(backup), "Off-host backup verification")
+        report("Off-host backup verified")
         backup.verify()
         quiescent(self._hooks.verify_quiescent)
         self._verify()
@@ -204,6 +219,8 @@ class DevelopmentRun:
                        self._encode({"operation": operation, "manifest_sha256": backup.manifest_sha256}),
                        owner=os.getuid(), group=os.getgid(), mode=0o400)
         self._store.advance(deployment, operation, "backup-complete", backup=operation)
+        report("Loading the transferred images" if selection["kind"] == LOCAL_CANDIDATE
+               else "Pulling the images from the registry", selection.get("version") or selection.get("revision"))
         if selection["kind"] == LOCAL_CANDIDATE:
             loaded = load_reserved_bundle(self._store, deployment, operation, intent, selection,
                                           self._bundle, self._evidence)
@@ -225,6 +242,7 @@ class DevelopmentRun:
             write_file(directory, operation + ".apply-attempt.json",
                        self._encode({"operation": operation, "intent_digest": intent}),
                        owner=os.getuid(), group=os.getgid(), mode=0o400)
+        report("Starting the new containers")
         applied = run_checked(ansible=self._ansible, playbook=installed["playbook"],
                               inventory=installed["inventory"], variables=variables,
                               evidence=self._evidence / (operation + ".completion.jsonl"),
@@ -232,6 +250,7 @@ class DevelopmentRun:
         if applied != dict.fromkeys(self._required_apply, "passed"):
             raise RunError("Controlled apply did not verify every required outcome")
         self._store.advance(deployment, operation, "apply-complete")
+        report("Checking: " + ", ".join(self._required_checks))
         checked = self._hooks.check_runtime(copy.deepcopy(loaded))
         if (not is_mapping(checked) or set(checked) != set(self._required_checks)
                 or any(result != "passed" for result in checked.values())):
@@ -240,6 +259,7 @@ class DevelopmentRun:
         for name, destination in installed.items():
             self._snapshot.verify_installed(name, destination, owner_uid=os.getuid(), group_gid=os.getgid())
         self._store.advance(deployment, operation, "checks-complete")
+        report("Checks passed", ", ".join(self._required_checks))
         completion: dict[str, Any] = {
             "operation": operation, "intent_digest": intent, "invocation": "verified-complete",
             "required": {**applied, **dict.fromkeys(self._required_checks, "passed")},

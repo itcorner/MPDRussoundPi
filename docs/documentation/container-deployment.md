@@ -1279,6 +1279,36 @@ a substitute for S5 physical-controller/audio acceptance, fresh hardware fault
 tests or a six-hour observation. A deliberately unrequested controller check
 is reported as such, not as verified hardware.
 
+### Progress while the operator runs
+
+After the approval, the operator prints one timestamped line per step to stderr
+while the target works, for example:
+
+```text
+[21:33:12] Approval sent to the target
+[21:33:14] Approved. Checking the target again (preflight)
+[21:33:20] Stopping the containers for the backup; the interruption starts now
+[21:33:22] Backing up the data
+[21:33:25] Sending the backup to the controller
+[21:33:27] Receiving the backup on this computer
+[21:33:31] Backup received and verified on this computer
+[21:33:31] Off-host backup verified
+[21:33:32] Pulling the images from the registry
+[21:35:02] Starting the new containers
+[21:35:20] Checking: containers, http, backend, playback
+[21:35:31] Checks passed
+[21:35:31] Removing images and old operation files no version needs
+[21:35:40] Cleanup finished
+[21:35:40] Done
+```
+
+`--verbose` adds the time since the previous line and details such as the
+backup size, the version being pulled and the space freed. The lines come from
+the target's stderr, which also stays complete in the private
+`OPERATION.ssh.log`; they are informational and never decide the outcome (the
+JSON result on stdout does). Recovery and resume actions show the controller's
+own steps (approval, backup transfer, done).
+
 ### Failure, explicit recovery and retained evidence
 
 On any uncertain result, **stop and inspect both hosts**. Do not retry deployment,

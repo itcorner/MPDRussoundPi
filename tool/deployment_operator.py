@@ -24,6 +24,7 @@ from tool.deployment_load import bundle_streams, select_bundle
 from tool.deployment_local import LOCAL_CANDIDATE
 from tool.deployment_images import MAX_METADATA
 from tool.deployment_native_source import NativeError
+from tool.deployment_progress import Printer, enable as enable_progress, parse as parse_progress, report, size_text
 from tool.deployment_recovery import recover, recovery_assets, resume_original
 from tool.deployment_state import STATE_ROOT, StateError, StateStore, candidate, identity, operation_id
 from tool.deployment_transfer import ssh_arguments
@@ -221,8 +222,11 @@ def serve(channel: Channel, storage: dict[str, Path]) -> None:
     # (best effort, still under the lock; neither changes the outcome).
     from tool.deployment_cleanup import after_update
     from tool.deployment_retention import after_update as retain_after_update
+    report("Removing images and old operation files no version needs")
     cleanup = after_update(target)
     retention = retain_after_update(target)
+    report("Cleanup finished", size_text((cleanup.get("freed_bytes") or 0) + (retention.get("freed_bytes") or 0))
+           + " freed")
     channel.send({"event": "complete", **result, "cleanup": cleanup, "retention": retention,
                   "acceptance": {"controller": "reported-connected" if target.spec["require_controller"] else "not-requested",
                                  "playback": "reported-healthy" if target.spec["require_playback"] else "not-configured"}})
@@ -239,7 +243,8 @@ def approve_remote(channel: Channel, review: dict[str, Any]) -> str | None:
 def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                approve: Callable[[dict[str, Any]], str | None], *,
                bundle: Path | None = None, recovery: Path | None = None,
-               recovery_checksum: str | None = None) -> dict[str, Any]:
+               recovery_checksum: str | None = None,
+               progress: Callable[[str, str | None], None] = lambda message, detail=None: None) -> dict[str, Any]:
     operation = request["operation"]
     deploying = request["action"] in DEPLOY_ACTIONS
     native = request["action"].startswith("native-")
@@ -258,6 +263,7 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
             portable_backup(recovery, operation, recovery_checksum)
         else:
             backup_validator(recovery, operation, recovery_checksum)
+        progress("Sending the backup to the target", None)
         send_backup(channel, recovery, operation, recovery_checksum)
     reviewed = None
     backup_received = False
@@ -342,6 +348,7 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
             channel.send({"event": "approval", "digest": answer})
             if answer != event["digest"]:
                 raise ChannelError("Operation was declined; target must not interrupt services")
+            progress("Approval sent to the target", None)
         elif event.get("event") == "images":
             if (reviewed is None or request["action"] not in ("deploy", "handover-deploy") or bundle is None
                     or event != {"event": "images", "operation": operation, "intent_digest": reviewed["digest"]}):
@@ -354,12 +361,15 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                                 manifest["platform"]) as (actual, _, configs):
                 if actual != manifest or configs != selection["configs"]:
                     raise ChannelError("Source image bytes changed after review")
+                progress("Sending the image archives", size_text(sum(
+                    image["bytes"] for image in manifest["images"].values())))
                 channel.send_file(bundle / "manifest.json")
                 for component in sorted(manifest["images"]):
                     channel.send_file(bundle / manifest["images"][component]["archive"])
         elif event.get("event") == "backup":
             if reviewed is None or event["operation"] != operation or backup_received:
                 raise ChannelError("Unreviewed or duplicate recovery transfer")
+            progress("Receiving the backup on this computer", str(evidence))
             if request["action"] == "handover-deploy":
                 from tool.deployment_pi_handover import receive_handover_backup
                 if not is_mapping(request["selection"]):
@@ -374,6 +384,7 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                 private_write(evidence / (operation + ".backup-identity.json"),
                               {"operation": operation, "manifest_sha256": checksum})
                 channel.send({"event": "backup-verified", "operation": operation, "manifest_sha256": checksum})
+            progress("Backup received and verified on this computer", None)
             backup_received = True
         elif event.get("event") in ("complete", "recovered", "unchanged"):
             if reviewed is None or event["operation"] != operation:
@@ -392,6 +403,7 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                             ("apply", "containers", "http", "backend", "playback"), "passed")):
                     raise ChannelError("Handover completion does not match the reviewed images and checks")
             private_write(evidence / (evidence_id + ".result.json"), event)
+            progress("Done", None)
             return event
         elif event.get("event") == "error":
             raise ChannelError("Target operation failed; keep private evidence and inspect pending state before recovery")
@@ -420,6 +432,19 @@ def interactive(review: dict[str, Any]) -> str | None:
     return review["digest"] if answer == expected else None
 
 
+def relay(source: Any, log: Any, show: Callable[[str, str | None], None]) -> None:
+    """Copy the target's stderr into the private log and show its progress lines; never raises."""
+    try:
+        for line in source:
+            log.write(line)
+            log.flush()
+            item = parse_progress(line)
+            if item is not None:
+                show(*item)
+    except (OSError, ValueError):
+        pass
+
+
 def remote(args: argparse.Namespace, request: dict[str, Any], *,
            timeout_seconds: int = DEFAULT_CONTROLLER_TIMEOUT) -> dict[str, Any]:
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_CONTROLLER_TIMEOUT:
@@ -444,8 +469,14 @@ def remote(args: argparse.Namespace, request: dict[str, Any], *,
     log_path = evidence / (evidence_id + ".ssh.log")
     with log_path.open("xb") as log:
         os.fchmod(log.fileno(), 0o600)
-        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log) as process:
+        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
             assert process.stdin is not None and process.stdout is not None
+            show = Printer(verbose=getattr(args, "verbose", False))
+            # The target's stderr still goes to the private log; progress lines are also shown.
+            relaying = threading.Thread(target=relay, args=(process.stderr, log, show), daemon=True,
+                                        name="target-stderr")
+            relaying.start()
             # Bounded controller lifetime. Killing SSH never proves target work ended.
             timer = threading.Timer(timeout_seconds, process.kill)
             timer.start()
@@ -455,10 +486,11 @@ def remote(args: argparse.Namespace, request: dict[str, Any], *,
                     return interactive(review)
                 result = controller(Channel(process.stdout, process.stdin), request, evidence, approved,
                                     bundle=args.bundle, recovery=args.backup,
-                                    recovery_checksum=args.backup_sha256)
+                                    recovery_checksum=args.backup_sha256, progress=show)
                 process.stdin.close()
                 if process.wait(timeout=15):
                     raise ChannelError("SSH exit was unsuccessful; completion is uncertain")
+                relaying.join(timeout=5)
                 return result
             except ChannelError as error:
                 # The target's own reason (for example a held operator lock) is only in its stderr.
@@ -468,6 +500,7 @@ def remote(args: argparse.Namespace, request: dict[str, Any], *,
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+                relaying.join(timeout=5)
 
 
 def main() -> int:
@@ -493,6 +526,8 @@ def main() -> int:
     parser.add_argument("--operation")
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--backup-sha256")
+    parser.add_argument("--verbose", action="store_true",
+                        help="Show the time each step took and its details (sizes, checks) in the progress lines")
     parser.add_argument("--controller-timeout-seconds", type=int,
                         help=f"Remote session limit (default {DEFAULT_CONTROLLER_TIMEOUT}, maximum "
                              f"{MAX_CONTROLLER_TIMEOUT}); does not extend an active session")
@@ -519,6 +554,7 @@ def main() -> int:
                 pass
             storage = paths(STORAGE, state_root=STATE_ROOT)
             StateStore().initialize()
+            enable_progress()
             channel = Channel(sys.stdin.buffer, sys.stdout.buffer)
             try:
                 with operator_lock(storage["evidence"]):

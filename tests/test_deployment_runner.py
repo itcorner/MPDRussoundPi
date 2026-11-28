@@ -136,9 +136,17 @@ class DevelopmentRunTests(unittest.TestCase):
         self.assertNotIn(str(self.secret), public)
         self.assertNotIn("synthetic-private-token", public)
         with patch.object(runners, "load_reserved_bundle", side_effect=self.load), \
-                patch.object(runners, "run_checked", side_effect=self.apply):
+                patch.object(runners, "run_checked", side_effect=self.apply), \
+                patch.object(runners, "report") as report:
             result = self.execute()
         self.assertEqual(self.events, ["preflight", "preflight", "stop", "offhost", "load", "apply", "checks"])
+        steps = [call.args[0] for call in report.call_args_list]
+        self.assertEqual(steps, ["Approved. Checking the target again (preflight)",
+                                 "Stopping the containers for the backup; the interruption starts now",
+                                 "Backing up the data", "Sending the backup to the controller",
+                                 "Off-host backup verified", "Loading the transferred images",
+                                 "Starting the new containers", "Checking: routing", "Checks passed"])
+        self.assertRegex(report.call_args_list[3].args[1], r"^\d+(\.\d)? (bytes|kB|MB)$", "the backup size")
         self.assertFalse(self.store.status()["blocked"])
         committed = self.store.status()["deployments"]["demo"]["committed"]["selection"]
         self.assertEqual(committed["operation"], run.operation)

@@ -688,6 +688,21 @@ class OperatorContractTests(unittest.TestCase):
                 controller(Channel(io.BytesIO(wire.getvalue()), io.BytesIO()), request,
                            self.storage["evidence"], lambda review: review["digest"], bundle=self.bundle)
 
+    def test_controller_reports_its_own_steps_as_progress(self):
+        operation = str(uuid4())
+        request = {"action": "resume-original", "deployment": "fixture", "operation": operation}
+        wire = io.BytesIO()
+        target = Channel(io.BytesIO(), wire)
+        target.send({"event": "review", "digest": "sha256:" + "a" * 64,
+                     "plan": {"operation": operation, "deployment": "fixture"}})
+        target.send({"event": "recovered", "operation": operation})
+        shown = []
+        result = controller(Channel(io.BytesIO(wire.getvalue()), io.BytesIO()), request, self.storage["evidence"],
+                            lambda review: review["digest"],
+                            progress=lambda message, detail=None: shown.append(message))
+        self.assertEqual(result["event"], "recovered")
+        self.assertEqual(shown, ["Approval sent to the target", "Done"])
+
     def test_explicit_credential_parser_and_service_access_are_validated_without_environment_mutation(self):
         from web.playback_status import PlaybackAgentConfig
         spec = {**self.spec, "uid": os.getuid(), "gid": os.getgid(), "require_playback": True}

@@ -1,8 +1,9 @@
 # Idea: progress output for the manual operator
 
-Status: **idea** (2026-11-28, requested by the user after the `0.9.1-rc.1`
-operator update). Planned right after `0.9.1`, on `develop`; it changes only
-the operator tooling, not the images.
+Status: **implemented** (2026-11-28, requested by the user after the
+`0.9.1-rc.1` operator update) for the Docker update and first install;
+recovery and resume show the controller's own steps. It changes only the
+operator tooling, not the images.
 
 ## Problem
 
@@ -13,7 +14,11 @@ operator cannot tell a slow step from a hang.
 
 ## Proposal
 
-- The target sends progress messages over the existing channel at each step:
+- Implemented without touching the channel: the target writes
+  `progress: {"message", "detail"}` lines to its stderr
+  (`tool/deployment_progress.py`), the controller copies stderr into the
+  private `.ssh.log` as before and also shows those lines, with terminal
+  control characters removed. The steps:
   off-host backup, image transfer and load, staging, switching the containers,
   each required check (containers, http, backend, playback), cleanup and
   retention.
@@ -22,6 +27,8 @@ operator cannot tell a slow step from a hang.
   `--verbose` adds sizes, durations and per-check details.
 - The JSON result on stdout and the evidence files stay unchanged; progress
   messages are informational and never decide success.
-- Recovery (`restore`) and first installs show the same steps.
+- First installs show the same steps. Recovery shows only the controller's
+  steps so far; target-side lines for recovery and native deployments are a
+  follow-up.
 - Useful for the installer for `1.0.0` ([idea](general_idea_installer.md)), which
   runs the same operator.
