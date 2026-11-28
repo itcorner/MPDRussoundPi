@@ -92,6 +92,32 @@ test("alias read-back tolerates stale and missing reads without repeating PUT", 
   assert.deepEqual(requests, ["PUT", "GET"]);
 });
 
+test("exact tag read-back waits for a missing manifest but never accepts a different one", async t => {
+  const {DockerHubRegistry} = await transport;
+  const bytes = Buffer.from('{"schemaVersion":2}');
+  const other = Buffer.from('{"schemaVersion":2,"manifests":[]}');
+  const digest = value => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+  const requests = [];
+  let reads = 0;
+  let later = bytes;
+  const registry = new DockerHubRegistry("itcornernet", "itcornernet", "test-placeholder", async (url, options) => {
+    if (url.startsWith("https://auth.docker.io/")) return {ok: true, json: async () => ({token})};
+    requests.push(options.method ?? "GET");
+    if (options.method === "PUT") return new Response(null, {status: 201});
+    if (++reads === 1) return Response.json({errors: [{code: "MANIFEST_UNKNOWN"}]}, {status: 404});
+    return new Response(later, {headers: {"docker-content-digest": digest(later)}});
+  });
+  const warn = t.mock.method(console, "warn", () => {});
+  await registry.put(repository, "0.9.1", bytes);
+  assert.deepEqual(requests, ["PUT", "GET", "GET"], "one 404 right after the write, then the written manifest");
+  assert.match(warn.mock.calls[0].arguments[0], /0\.9\.1: expected .*observed 404/);
+  requests.length = 0;
+  reads = 0;
+  later = other;
+  await assert.rejects(registry.put(repository, "0.9.1", bytes), /digest verification/);
+  assert.deepEqual(requests, ["PUT", "GET", "GET"], "a different manifest after the 404 fails at once");
+});
+
 test("production CLI gate rejects unapproved, manual, stable and main publication before secret access", () => {
   for (const overrides of [
     {DEVELOPMENT_PUBLICATION_ENABLED: "false"}, {GITHUB_EVENT_NAME: "workflow_dispatch"},

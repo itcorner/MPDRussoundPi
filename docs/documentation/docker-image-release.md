@@ -235,6 +235,11 @@ partly (for example web but not ser2net) is not repaired: tag the next
 candidate or patch version instead. The journal artifact `publication-journal`
 records the expected digests and the last completed phase.
 
+Example: `v0.9.0` (2026-11-28) wrote both exact `0.9.0` tags but not `0.9` or
+`latest`, so no installation was offered it. The tags stay unused; the same
+content was released as `0.9.1` after the publisher fix, and `0.9.0` has no
+GitHub release.
+
 ## Docker Hub setup (pending)
 
 ### No-write credential verification
@@ -365,10 +370,14 @@ refreshes alias eligibility and checks the development tip immediately before
 promotion. A process lock rejects simultaneous local publications to the same
 endpoint/namespace. Journal updates use flushed temporary files and atomic
 replacement; preserve the journal and original tested archives after failure.
-After a successful mutable-alias write, the publisher can retry read-back
-within a 25-second budget without repeating the write. It reports mismatched
-digests or missing tags and still fails if the expected digest is not verified.
-Exact-tag and digest writes do not use this retry policy.
+After every successful write, the publisher retries the read-back within a
+25-second budget without repeating the write, because Docker Hub can answer 404
+for a moment right after a write. It reports mismatched digests or missing tags
+and still fails if the expected digest is not verified. Only a mutable alias may
+also read a stale manifest while waiting; an exact tag or digest that reads a
+different manifest fails at once. (Before this, exact tags read back once:
+`v0.9.0` stopped after writing both exact tags, on a 404 right after the
+`ser2net:0.9.0` write, and was released as `0.9.1` instead.)
 
 Recovery requires `RECOVERY_APPROVED=true` and the existing matching journal.
 Existing exact tags must match the recorded digest; absent exact tags can be
