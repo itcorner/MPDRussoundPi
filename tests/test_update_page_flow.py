@@ -280,3 +280,14 @@ class SystemPageFlowTests(SystemFixture):
         details = sanitize_system(hostile, include_details=True)
         self.assertEqual(details["check"]["packages"], [{"name": "<b>", "from": None, "to": None, "security": False}])
 
+    def test_sanitize_system_keeps_a_shutdown(self):
+        value = {"phase": "shutting_down", "kind": "shutdown", "busy": True,
+                 "review": {"operation": "op", "digest": "sha256:x", "expires_in_seconds": 90,
+                            "summary": {"action": "shutdown", "interruption": "Stays off.", "power": "Wait for the LED."}}}
+        details = sanitize_system(value, include_details=True)
+        self.assertEqual((details["phase"], details["kind"]), ("shutting_down", "shutdown"))
+        self.assertEqual((details["review"]["action"], details["review"]["power"]), ("shutdown", "Wait for the LED."))
+        self.assertEqual(sanitize_system({"phase": "shut_down"}, include_details=False)["phase"], "shut_down")
+        hostile = dict(value, review=dict(value["review"], summary={"action": "format-disk"}))
+        self.assertEqual(sanitize_system(hostile, include_details=True)["review"]["action"], "install")
+

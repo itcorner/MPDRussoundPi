@@ -132,12 +132,15 @@ class Fixture(unittest.TestCase):
         self.clear = True
         self.other = False
         self.reboots = []
+        self.poweroffs = []
+        self.poweroff_code = 0
 
     def make(self):
         return SystemUpdates(self.evidence, self.root / "system.json", run=self.host, paths=self.paths,
                              sleep=lambda seconds: time.sleep(0.01), deployment_clear=lambda: self.clear,
                              other_busy=lambda: self.other,
-                             reboot=lambda: self.reboots.append(True) or (0, ""))
+                             reboot=lambda: self.reboots.append(True) or (0, ""),
+                             poweroff=lambda: self.poweroffs.append(True) or (self.poweroff_code, "failed"))
 
     def wait_for(self, system, *phases, timeout=5):
         deadline = time.monotonic() + timeout
@@ -294,13 +297,12 @@ class InstallTests(Fixture):
     def test_refusals(self):
         system = self.make()
         for setup, message in ((lambda: setattr(self, "other", True), "image update"),
-                               (lambda: setattr(self, "clear", False), "unfinished"),
-                               (lambda: None, "No restart")):
-            self.other, self.clear = False, True
-            setup()
-            kind = "restart" if message == "No restart" else "install"
-            with self.subTest(message=message), self.assertRaisesRegex(SystemRefused, message):
-                system.review(kind, ACTOR)
+                               (lambda: setattr(self, "clear", False), "unfinished")):
+            for kind in ("install", "restart", "shutdown"):
+                self.other, self.clear = False, True
+                setup()
+                with self.subTest(message=message, kind=kind), self.assertRaisesRegex(SystemRefused, message):
+                    system.review(kind, ACTOR)
         with self.assertRaisesRegex(SystemRefused, "Unknown"):
             system.review("reboot-now", ACTOR)
 
@@ -540,6 +542,73 @@ class RestartTests(Fixture):
         after = self.make()
         after.resume()
         self.assertIn("did not restart", self.wait_for(after, "restart_failed")["error"])
+
+    def test_restart_is_offered_also_when_none_is_needed(self):
+        system = self.make()
+        self.assertFalse(system.check_view()["restart"]["needed"])
+        operation = system.handle({"op": "system_review", "kind": "restart"}, lambda: ACTOR)["operation"]
+        review = self.wait_for(system, "awaiting_approval")["review"]
+        self.assertEqual((review["summary"]["action"], review["summary"]["reasons"]), ("restart", []))
+        system.approve(operation, review["digest"], ACTOR)
+        self.wait_for(system, "rebooting")
+
+
+class ShutdownTests(Fixture):
+    def approved(self):
+        system = self.make()
+        self.addCleanup(system._stop.set)
+        operation = system.review("shutdown", ACTOR)["operation"]
+        review = self.wait_for(system, "awaiting_approval")["review"]
+        summary = review["summary"]
+        self.assertEqual(summary["action"], "shutdown")
+        self.assertIn("stays off", summary["interruption"])
+        self.assertIn("green LED", summary["power"])
+        with self.assertRaisesRegex(SystemRefused, "does not match"):
+            system.approve(operation, "sha256:other", ACTOR)
+        system.approve(operation, review["digest"], ACTOR)
+        return system
+
+    def test_shutdown_powers_off_and_is_complete_after_the_next_start(self):
+        system = self.approved()
+        status = self.wait_for(system, "shutting_down")
+        self.assertTrue(status["busy"])
+        deadline = time.monotonic() + 5
+        while not self.poweroffs and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual((self.poweroffs, self.reboots), ([True], []))
+        with self.assertRaisesRegex(SystemRefused, "in progress"):
+            system.review("restart", ACTOR)
+        # Power cycled: the updater starts with a new boot ID.
+        (self.root / "boot_id").write_text("99999999-2222-3333-4444-555555555555\n")
+        after = self.make()
+        after.resume()
+        status = after.status()
+        self.assertEqual((status["phase"], status["kind"], status["busy"]), ("shut_down", "shutdown", False))
+
+    def test_a_failed_poweroff_is_reported(self):
+        self.poweroff_code = 1
+        system = self.approved()
+        self.assertIn("could not be started", self.wait_for(system, "shutdown_failed")["error"])
+
+    def test_still_running_after_the_deadline_is_a_failed_shutdown(self):
+        system = self.approved()
+        self.wait_for(system, "shutting_down")
+        system._stop.set()
+        state = json.loads((self.root / "system.json").read_text())
+        state["shutdown_requested_at"] = time.time() - module.SHUTDOWN_SECONDS - 1
+        (self.root / "system.json").write_text(json.dumps(state))
+        after = self.make()
+        after.resume()
+        self.assertIn("did not shut down", self.wait_for(after, "shutdown_failed")["error"])
+
+    def test_an_image_operation_started_meanwhile_stops_the_shutdown(self):
+        system = self.make()
+        operation = system.review("shutdown", ACTOR)["operation"]
+        review = self.wait_for(system, "awaiting_approval")["review"]
+        self.other = True
+        system.approve(operation, review["digest"], ACTOR)
+        self.assertIn("not shut down", self.wait_for(system, "shutdown_failed")["error"])
+        self.assertEqual(self.poweroffs, [])
 
 
 if __name__ == "__main__":

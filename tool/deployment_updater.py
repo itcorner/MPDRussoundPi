@@ -20,9 +20,9 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
 - ``cancel``: decline a pending review; nothing has been interrupted yet.
 - ``restore``: after a failed update, restore the previous version from the
   backup kept on this Pi, through the reviewed recovery and its own approval.
-- ``system_status``, ``system_check``, ``system_review`` (``kind`` install or
-  restart), ``system_approve`` and ``system_cancel``: Pi package updates and the
-  restart, handled by tool/system_updates.py
+- ``system_status``, ``system_check``, ``system_review`` (``kind`` install,
+  restart or shutdown), ``system_approve`` and ``system_cancel``: Pi package
+  updates, the restart and the shutdown, handled by tool/system_updates.py
   (docs/plans/general_open_pi-system-updates.md). An image operation and a
   system operation never start at the same time.
 

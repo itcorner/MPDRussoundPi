@@ -1165,8 +1165,10 @@ class RussoundHTTPServer:
                                                                          "message": str(error)}}))
             response.status_code = 503
             return response
+        kind = fields.get("kind") if fields.get("kind") in ("install", "restart", "shutdown") else None
         logging.getLogger("russound.audit").warning(
-            "admin update_%s client=%s session=%s", action, actor["client"], actor["session"])
+            "admin update_%s%s client=%s session=%s", action, f" kind={kind}" if kind else "",
+            actor["client"], actor["session"])
         response = self._no_store(jsonify({"api_version": 1, "accepted": True,
                                            "operation": result.get("operation")}))
         response.status_code = 202

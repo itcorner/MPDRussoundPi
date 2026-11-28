@@ -1,4 +1,4 @@
-"""Pi system updates from the Status page: package check, install and restart.
+"""Pi system updates from the Status page: package check, install, restart and shutdown.
 
 See docs/plans/general_open_pi-system-updates.md. Part of the updater service
 (tool/deployment_updater.py), which routes the ``system_*`` requests here; the
@@ -14,9 +14,11 @@ web container never runs anything on the host itself.
   systemd unit under the operator lock, so it survives a restart of the updater
   and excludes the SSH operator. The unit writes its exit code to a file; the updater only
   reads that file and the log.
-- The **restart** is a separate reviewed action, offered only when a restart is
-  needed. Success is reported only after the boot ID changed and the
-  containers and services that ran before are back.
+- The **restart** is a separate reviewed action, offered at any time and naming
+  its reasons when a restart is needed. Success is reported only after the boot
+  ID changed and the containers and services that ran before are back.
+- The **shutdown** is reviewed the same way and powers the Pi off; nothing
+  comes back until its power is cycled, so there are no checks afterwards.
 
 Nothing is retried or rolled back automatically: a package upgrade has no undo.
 """
@@ -54,6 +56,7 @@ RECHECK_SECONDS = 6 * 3600       # the cached result is recomputed at least this
 STALE_INDEX_SECONDS = 2 * 86400  # package lists older than this are reported as stale
 VERIFY_SECONDS = 300             # containers and services must be back within this time
 REBOOT_SECONDS = 600             # the boot ID must change within this time
+SHUTDOWN_SECONDS = 300           # the Pi must be off within this time
 CONFLICT_EXIT = 75               # flock: another operator holds the lock
 MAX_PACKAGES = 600
 RESTART_NAMES = frozenset({"raspi-firmware", "libc6", "systemd", "dbus"})
@@ -61,13 +64,18 @@ RESTART_NAMES = frozenset({"raspi-firmware", "libc6", "systemd", "dbus"})
 # is loaded when the driver starts, so a new version takes effect only after a restart.
 RESTART_PREFIXES = ("linux-image-", "firmware-")
 DOCKER_NAMES = frozenset({"docker-ce", "docker-ce-cli", "containerd.io"})
-ACTIVE = ("preparing", "awaiting_approval", "installing", "verifying", "rebooting", "verifying_restart")
+ACTIVE = ("preparing", "awaiting_approval", "installing", "verifying", "rebooting", "verifying_restart",
+          "shutting_down")
+KINDS = ("install", "restart", "shutdown")
 
 INSTALL_INTERRUPTION = ("Takes several minutes. If Docker is updated, the web app and gateway restart once and "
                         "this page reconnects.")
 NO_UNDO = "There is no undo: installed packages cannot be restored to their old versions. Your data is not changed."
 CONFIG_NOTE = "Configuration files you changed are kept; new versions are saved next to them."
 RESTART_INTERRUPTION = "Playback and this page stop for about one to two minutes while the Pi restarts."
+SHUTDOWN_INTERRUPTION = ("Playback, the Russound control and this page stop. The Pi stays off until its power is "
+                         "disconnected and connected again; nothing comes back by itself.")
+POWER_NOTE = "Disconnect the power only after the green LED has stopped blinking (about 20 seconds)."
 
 DEFAULT_PATHS = {
     "lists": Path("/var/lib/apt/lists"),
@@ -376,7 +384,8 @@ class SystemUpdates:
                  paths: dict[str, Any] | None = None, clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], None] = time.sleep, deployment_clear: Callable[[], bool] = lambda: True,
                  other_busy: Callable[[], bool] = lambda: False, gate: Any = None,
-                 reboot: Callable[[], tuple[int, str]] | None = None) -> None:
+                 reboot: Callable[[], tuple[int, str]] | None = None,
+                 poweroff: Callable[[], tuple[int, str]] | None = None) -> None:
         self.evidence = evidence
         self.state_path = state_path
         self.paths = {**DEFAULT_PATHS, **(paths or {})}
@@ -387,6 +396,7 @@ class SystemUpdates:
         self.other_busy = other_busy
         self.gate = gate or threading.Lock()
         self._reboot = reboot or (lambda: run(["systemctl", "reboot"], 60))
+        self._poweroff = poweroff or (lambda: run(["systemctl", "poweroff"], 60))
         self._lock = threading.Condition()
         self._decision: dict[str, Any] | None = None
         self._stop = threading.Event()
@@ -417,6 +427,9 @@ class SystemUpdates:
             state.update(phase="outcome_unknown", error=(
                 "The updater restarted during the installation and its end was not recorded. Check the Pi with "
                 "'sudo dpkg --audit' over SSH before installing again."))
+        elif phase == "shutting_down" and state.get("boot_id") and boot_id(self.paths) not in (None, state["boot_id"]):
+            # The updater starts again after the power was cycled: the shutdown is complete.
+            state.update(phase="shut_down", error=None)
         write_json(self.state_path, dict(state, updated_at=_now_text(self._clock())))
         return state
 
@@ -479,6 +492,8 @@ class SystemUpdates:
             self._start(lambda: self._verify("installed"))
         elif phase in ("rebooting", "verifying_restart"):
             self._start(self._watch_reboot)
+        elif phase == "shutting_down":
+            self._start(self._watch_shutdown)
 
     def start_background(self) -> None:
         self.resume()
@@ -612,14 +627,12 @@ class SystemUpdates:
         return None
 
     def review(self, kind: object, actor: dict[str, str]) -> dict[str, Any]:
-        if kind not in ("install", "restart"):
+        if kind not in KINDS:
             raise SystemRefused("Unknown system action")
         with self.gate:
             refusal = self._refusal()
             if refusal:
                 raise SystemRefused(refusal)
-            if kind == "restart" and not self.restart_reasons():
-                raise SystemRefused("No restart is needed")
             operation = str(uuid4())
             with self._lock:
                 self.state = {"phase": "preparing", "kind": kind, "operation": operation, "actor": actor,
@@ -645,15 +658,19 @@ class SystemUpdates:
             summary = self._install_summary(plan)
             digest = plan["digest"]
         else:
-            reasons = self.restart_reasons()
-            summary = {"action": "restart", "reasons": reasons, "interruption": RESTART_INTERRUPTION}
-            digest = "sha256:" + hashlib.sha256(f"{operation}/{boot_id(self.paths)}".encode()).hexdigest()
+            # Restart and shutdown are offered at any time; a restart names its reasons when there are any.
+            summary = ({"action": "restart", "reasons": self.restart_reasons(), "interruption": RESTART_INTERRUPTION}
+                       if kind == "restart" else
+                       {"action": "shutdown", "interruption": SHUTDOWN_INTERRUPTION, "power": POWER_NOTE})
+            digest = "sha256:" + hashlib.sha256(f"{kind}/{operation}/{boot_id(self.paths)}".encode()).hexdigest()
         if not self._await_approval(operation, digest, summary):
             return
         if kind == "install":
             self._install(operation, digest)
-        else:
+        elif kind == "restart":
             self._restart(operation)
+        else:
+            self._shutdown(operation)
 
     def _install_summary(self, plan: dict[str, Any]) -> dict[str, Any]:
         names = {item["name"].split(":")[0] for item in plan["packages"]}
@@ -816,9 +833,13 @@ class SystemUpdates:
 
     # ----------------------------------------------------------------- restart
 
+    def _late_refusal(self) -> str | None:
+        """Checked again right after the approval: an image operation or dpkg may have started meanwhile."""
+        return ("An image update or restore is in progress" if self.other_busy()
+                else "Packages are being installed right now" if dpkg_busy(self.paths) else None)
+
     def _restart(self, operation: str) -> None:
-        refusal = ("An image update or restore is in progress" if self.other_busy()
-                   else "Packages are being installed right now" if dpkg_busy(self.paths) else None)
+        refusal = self._late_refusal()
         if refusal:
             self._set(phase="restart_failed", error=refusal + ". The Pi was not restarted.")
             return
@@ -845,3 +866,28 @@ class SystemUpdates:
             self._sleep(5)
         self._set(phase="verifying_restart")
         self._verify("restarted")
+
+    # ---------------------------------------------------------------- shutdown
+
+    def _shutdown(self, operation: str) -> None:
+        refusal = self._late_refusal()
+        if refusal:
+            self._set(phase="shutdown_failed", error=refusal + ". The Pi was not shut down.")
+            return
+        self._set(phase="shutting_down", boot_id=boot_id(self.paths), shutdown_requested_at=self._clock())
+        self._sleep(2)  # let the confirmation reach the page first
+        code, output = self._poweroff()
+        if code:
+            logger.warning("systemctl poweroff failed: %s", output[-300:])
+            self._set(phase="shutdown_failed", error="The shutdown could not be started.")
+            return
+        self._watch_shutdown()
+
+    def _watch_shutdown(self) -> None:
+        """Normally the Pi powers off while this waits; still running after the deadline is a failure."""
+        requested = self.state.get("shutdown_requested_at") or self._clock()
+        while self._clock() - requested <= SHUTDOWN_SECONDS:
+            if self._stop.is_set():
+                return
+            self._sleep(5)
+        self._set(phase="shutdown_failed", error="The Pi did not shut down.")
