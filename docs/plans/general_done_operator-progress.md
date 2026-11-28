@@ -30,5 +30,5 @@ operator cannot tell a slow step from a hang.
 - First installs show the same steps. Recovery shows only the controller's
   steps so far; target-side lines for recovery and native deployments are a
   follow-up.
-- Useful for the installer for `1.0.0` ([idea](general_idea_installer.md)), which
+- Useful for the installer for `1.0.0` ([idea](general_open_installer.md)), which
   runs the same operator.
