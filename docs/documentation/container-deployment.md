@@ -1398,7 +1398,11 @@ Secrets require service ownership and mode `0700`. Symlink paths, shared-writabl
 ancestors and bind-directory ACLs require separate review and fail explicitly.
 Managed serial inspection additionally requires root, the actual character
 device/group, mode access and no observed open process descriptor or container
-assignment. It never needs a device for external/dummy modes.
+assignment. For the `managed` and `standalone` gateways the playbook therefore
+runs only this read-only probe as root (the play itself keeps `become: false`),
+so the SSH user needs passwordless `sudo`. For `external` and `dummy` the probe
+runs as the SSH user, who then needs Docker access (the `docker` group). It
+never needs a device for external/dummy modes.
 
 Existing Compose projects or data/device conflicts fail with a rerun/adoption
 diagnostic, even if an existing container is stopped. This first preflight is

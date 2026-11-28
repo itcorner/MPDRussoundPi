@@ -231,6 +231,10 @@
   when: russound_action == 'preflight'
 
 - name: Inspect first-install prerequisites on the selected target without changing services
+  # The serial ownership check needs root (the probe never escalates itself). The play keeps
+  # become: false for everything else, which also overrides --become, so only this read-only
+  # probe runs as root, and only for the gateways that own the serial device.
+  become: "{{ russound_gateway in ['managed', 'standalone'] }}"
   ansible.builtin.command:
     argv:
       - "{{ ansible_facts.python.executable }}"
