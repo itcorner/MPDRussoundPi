@@ -87,6 +87,9 @@ class InstallPiTests(unittest.TestCase):
         self.assertEqual(json.loads((self.folder / "russound_config.json").read_text())["controllers"],
                          [{"id": 1, "zone_count": 6}])
         self.assertTrue(any("Installed. Open https://musicpi.local" in line for line in self.said))
+        password = next(line for line in self.said if "admin password" in line)
+        self.assertIn("ssh -t ", password)
+        self.assertIn("sudo docker exec -it $(sudo docker ps", password)
 
     def test_a_rerun_skips_what_the_pi_already_has(self):
         (self.folder / "selection.json").write_text(json.dumps(SELECTION))

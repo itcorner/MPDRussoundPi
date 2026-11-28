@@ -440,7 +440,7 @@ password twice and writes the same file; every session ends and the lockout is
 cleared (the login dialog shows this command under "Forgot the password?"):
 
 ```sh
-docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt
+sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt
 ```
 
 To go back to the deployment's password instead, remove that file

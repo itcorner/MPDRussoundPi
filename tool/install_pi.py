@@ -169,9 +169,10 @@ class Installer:
             # Without a stored choice the updater follows the installed version's channel
             # (tool/deployment_updater.py, channel()), so nothing needs to be selected.
             self.say("This is a development build: the Pi follows the Development channel by itself.")
-        self.say("Set the admin password on the Pi: ssh -o UserKnownHostsFile="
+        # -t for the password prompt; sudo because the SSH user is not in the docker group.
+        self.say("Set the admin password on the Pi: ssh -t -o UserKnownHostsFile="
                  f"{self.folder / 'known_hosts'} {self.user}@{self.address} "
-                 "'docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set "
+                 "'sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set "
                  "--file /data/russound-admin.scrypt'")
 
     def bootstrap(self) -> None:

@@ -15,7 +15,8 @@ const SHORT_PASSWORD_RISK = "A password shorter than 12 characters is protected 
 const ADMIN_SETUP_COMMAND = "python -m web.admin_auth set --file <secrets directory>/russound-admin.scrypt";
 // Resetting a lost password on the Pi: writes the page's password file in the web container
 // (it wins over the deployment's secrets file), asks for the new password twice.
-const ADMIN_RESET_COMMAND = "docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt";
+// sudo: the SSH user of a new installation is not in the docker group.
+const ADMIN_RESET_COMMAND = "sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt";
 
 const SHIELD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1 3 5v6c0 5.5 3.8 10.7 9 12 5.2-1.3 9-6.5 9-12V5z"/></svg>';
 const KEY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
