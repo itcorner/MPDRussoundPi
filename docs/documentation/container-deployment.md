@@ -787,6 +787,21 @@ installer planned for `1.0.0` will automate it. Run everything on the Pi, from
 the trusted tooling checkout (`/opt/mpdrussoundpi-deploy`), after
 `bootstrap-deployment.yml`, `deploy-web-tls.yml` and `deploy-updater.yml`.
 
+For the managed USB gateway, steps 2 to 4 are one command: copy the target
+specification (below) and the image selection to the Pi, then
+
+```sh
+cd /opt/mpdrussoundpi-deploy
+sudo .venv/bin/python -m tool.deployment_baseline --spec SPEC.json --selection SELECTION.json
+```
+
+It renders with exactly the specification's values and the selection's image
+references (nothing from the environment), adds both layout additions, checks
+the HTTPS layout, the updater mount and that debug logging is off, and installs
+the result as root `0600` at the specification's `compose` path. An identical
+existing file is left as it is; a different one is never replaced. The manual
+steps below remain the reference for other layouts.
+
 1. **Directories.** Create `<data_dir>/config`, `data` and `logs` owned by the
    service UID/GID (mode `0755`) and `<data_dir>/secrets` (mode `0700`). Write
    the web configuration to `<data_dir>/config/russound_config.json`; check it
