@@ -10,7 +10,10 @@
 - name: Prepare a new Raspberry Pi for MPDRussoundPi (checks and packages)
   hosts: all
   become: true
-  gather_facts: true
+  # Facts are gathered below without sudo: a fresh image has no passwordless sudo yet, and
+  # gathering them with become would fail with Ansible's bare "Missing sudo password"
+  # before the check that explains the fix (first installer run, 2026-11-29).
+  gather_facts: false
   vars:
     install_pi_min_free_bytes: "{{ 4 * 1024 ** 3 }}"
     install_pi_docker_key_url: https://download.docker.com/linux/debian/gpg
@@ -36,6 +39,24 @@
           - ansible_play_hosts_all | length == 1
         fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
       tags: always
+    - name: Gather facts without sudo
+      ansible.builtin.setup:
+      become: false
+    - name: Check passwordless sudo for the SSH user
+      ansible.builtin.command:
+        argv: [sudo, -n, "true"]
+      become: false
+      changed_when: false
+      register: install_pi_sudo
+      failed_when: false
+    - name: Explain how to allow passwordless sudo
+      ansible.builtin.assert:
+        that:
+          - install_pi_sudo.rc == 0
+        fail_msg: >-
+          The tooling needs passwordless sudo for {{ ansible_user | default('the SSH user') }}.
+          On the Pi run: echo '{{ ansible_user | default('musicpi') }} ALL=(ALL) NOPASSWD: ALL' |
+          sudo tee /etc/sudoers.d/010_{{ ansible_user | default('musicpi') }}-nopasswd
   tasks:
     # ------------------------------------------------------------------ step 1: checks
 
@@ -49,23 +70,6 @@
           Found {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}
           ({{ ansible_facts.architecture }}); the installer supports Raspberry Pi OS Lite
           (64-bit) based on Debian 13 only.
-
-    - name: Require passwordless sudo for the SSH user
-      ansible.builtin.command:
-        argv: [sudo, -n, "true"]
-      become: false
-      changed_when: false
-      register: install_pi_sudo
-      failed_when: false
-
-    - name: Explain how to allow passwordless sudo
-      ansible.builtin.assert:
-        that:
-          - install_pi_sudo.rc == 0
-        fail_msg: >-
-          The tooling needs passwordless sudo for {{ ansible_user | default('the SSH user') }}.
-          On the Pi run: echo '{{ ansible_user | default('musicpi') }} ALL=(ALL) NOPASSWD: ALL' |
-          sudo tee /etc/sudoers.d/010_{{ ansible_user | default('musicpi') }}-nopasswd
 
     - name: Require enough free space on the root file system
       ansible.builtin.assert:

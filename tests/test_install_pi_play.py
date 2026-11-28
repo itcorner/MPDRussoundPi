@@ -18,13 +18,19 @@ class InstallPiPlayTests(unittest.TestCase):
         return self.tasks[self.names.index(name)]
 
     def test_one_pi_with_facts(self):
-        self.assertEqual((self.play["hosts"], self.play["become"], self.play["gather_facts"]), ("all", True, True))
+        self.assertEqual((self.play["hosts"], self.play["become"], self.play["gather_facts"]), ("all", True, False))
+        # Facts and the sudo check run without sudo, so a fresh image gets the explanation, not a bare error.
+        pre = self.play["pre_tasks"]
+        self.assertEqual([task["name"] for task in pre[1:]], [
+            "Gather facts without sudo", "Check passwordless sudo for the SSH user",
+            "Explain how to allow passwordless sudo"])
+        self.assertTrue(all(task.get("become") is False for task in pre[1:3]))
         self.assertEqual(self.play["pre_tasks"][0]["ansible.builtin.assert"]["that"],
                          ["ansible_play_hosts_all | length == 1"])
 
     def test_every_check_and_the_refusal_come_before_any_change(self):
         first_change = self.names.index("Prepare the installer's private directory")
-        for name in ("Require Raspberry Pi OS Lite 64-bit on Debian 13 (trixie)", "Explain how to allow passwordless sudo",
+        for name in ("Require Raspberry Pi OS Lite 64-bit on Debian 13 (trixie)",
                      "Require enough free space on the root file system",
                      "Require a synchronised clock (package signatures and certificates depend on it)",
                      "Refuse a Pi that already has an installation"):

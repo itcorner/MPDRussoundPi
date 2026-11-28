@@ -75,6 +75,8 @@ def inventory(host: str, address: str, user: str, directory: Path) -> dict[str, 
         "ansible_ssh_common_args": (f"-o UserKnownHostsFile={directory / 'known_hosts'} "
                                     "-o StrictHostKeyChecking=yes"),
         "web_tls_ca_copy": str(directory / "web-ca.crt"),
+        # Raspberry Pi OS ships one system Python; naming it avoids the discovery warning.
+        "ansible_python_interpreter": "/usr/bin/python3",
     }}}}
 
 
