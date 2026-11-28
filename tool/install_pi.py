@@ -6,7 +6,9 @@
 Runs, from the Pi's folder ``~/.config/russound/<host>/`` (tool/install_host.py):
 
 1. ``install-pi.yml``: checks, upgrade (stops for a needed reboot), packages
-2. the trusted tooling at the selected release's commit (``bootstrap-deployment.yml``)
+2. the trusted tooling at this controller checkout's commit (``bootstrap-deployment.yml``); the
+   plays come from the same checkout, so both sides match. The images have their own commit
+   (an image is only rebuilt when it changes).
 3. ``deploy-mdns.yml``
 4. ``deploy-web-tls.yml`` with the proxy started
 5. ``deploy-updater.yml``
@@ -97,6 +99,20 @@ class Installer:
             raise InstallError(f"Could not read the Pi's state over SSH: {result.stderr.strip()[-200:]}")
         return result.stdout.strip()
 
+    def controller_revision(self) -> str:
+        """This checkout's commit: clean where the Pi's tooling comes from, and pushed (the Pi fetches it)."""
+        def git(*args: str) -> str:
+            result = self.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=60, check=False)
+            if result.returncode != 0:
+                raise InstallError("Could not read the controller checkout: " + result.stderr.strip()[-200:])
+            return result.stdout.strip()
+        if git("status", "--porcelain", "--", "tool", "ansible"):
+            raise InstallError("tool/ or ansible/ has local changes; the Pi's tooling must be a pushed commit")
+        revision = git("rev-parse", "HEAD")
+        if not git("branch", "-r", "--contains", revision):
+            raise InstallError(f"Commit {revision[:7]} is not pushed; the Pi fetches its tooling from GitHub")
+        return revision
+
     def tooling(self) -> str:
         """'absent', 'pending' (an unfinished bootstrap) or the installed tooling commit."""
         return self.ssh("if [ -e /var/lib/mpdrussoundpi-deploy/bootstrap-pending ]; then echo pending; "
@@ -124,7 +140,7 @@ class Installer:
                 raise InstallError("The release could not be resolved on Docker Hub")
             self.selection_file.chmod(0o600)
         selection = json.loads(self.selection_file.read_text())
-        self.revision = selection["revision"]
+        self.revision = self.controller_revision()
         self.say(f"Installing {selection.get('version') or selection['revision'][:7]}")
         if not self.config_file.exists():
             self.config_file.write_text(json.dumps(minimal_config(self.zones, self.inputs), indent=2) + "\n")
@@ -162,8 +178,8 @@ class Installer:
         state = self.tooling()
         if state not in ("absent", "pending"):
             if state != self.revision:
-                raise InstallError(f"The Pi's tooling is at {state[:7]}, not the release's {self.revision[:7]}; "
-                                   "inspect it before continuing")
+                raise InstallError(f"The Pi's tooling is at {state[:7]}, not this checkout's {self.revision[:7]}; "
+                                   "check out that commit or inspect the Pi before continuing")
             self.say("Tooling already installed; skipped")
             return
         self.ansible("bootstrap-deployment.yml", f"deployment_tools_revision={self.revision}")
