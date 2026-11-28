@@ -1197,7 +1197,7 @@ async function runUpdateAction(action, body) {
 }
 
 // Pi system updates (docs/plans/general_open_pi-system-updates.md): everyone sees the counts,
-// the administrator sees the packages and can install them or restart the Pi. Like the image
+// the administrator sees the packages and can install them, or restart or shut down the Pi. Like the image
 // review, the review card is built once per review so typing is never cleared.
 const systemPhaseText = {
   preparing: "Computing the pending updates… With a few hundred packages this takes about a minute.",
@@ -1214,6 +1214,16 @@ const systemPhaseText = {
   verifying_restart: "The Pi restarted. Checking that the containers and services are back…",
   restarted: "The Pi restarted and everything is back.",
   restart_failed: "The restart did not complete.",
+  shutting_down: "The Pi is shutting down and this page loses its connection. Disconnect the power only after the "
+    + "green LED has stopped blinking; the Pi stays off until the power is connected again.",
+  shut_down: "The Pi was shut down and has been started again.",
+  shutdown_failed: "The shutdown did not complete.",
+};
+const systemProblems = ["checks_failed", "install_failed", "outcome_unknown", "restart_failed", "shutdown_failed"];
+const systemActions = {
+  install: { reason: "Install the system updates", word: "install", confirm: "Confirm install" },
+  restart: { reason: "Restart the Pi", word: "restart", confirm: "Confirm restart" },
+  shutdown: { reason: "Shut down the Pi", word: "shutdown", confirm: "Confirm shutdown" },
 };
 let systemUpdateState = null;
 let systemReconnecting = false;
@@ -1243,8 +1253,9 @@ function systemPending(check) {
 function renderSystemState() {
   const status = systemUpdateState || {};
   const check = status.check || {};
-  const [text, level] = status.busy ? [status.kind === "restart" ? "Restarting" : "Updating", "update"]
-    : ["checks_failed", "install_failed", "outcome_unknown", "restart_failed"].includes(status.phase)
+  const busyText = { restart: "Restarting", shutdown: "Shutting down" }[status.kind] || "Updating";
+  const [text, level] = status.busy ? [busyText, "update"]
+    : systemProblems.includes(status.phase)
       ? ["Problem", "problem"]
       : check.restart_needed ? ["Restart needed", "warning"]
         : systemPending(check) ? [`${check.upgrades + (check.new || 0)} updates`, "update"]
@@ -1339,14 +1350,15 @@ function renderSystemInfo(box, previousList) {
 function renderSystemReview(review) {
   const box = document.createElement("div");
   box.className = "admin-review";
-  const isRestart = review.action === "restart";
+  const action = systemActions[review.action] ? review.action : "install";
   const total = (review.upgrades || 0) + (review.new || 0);
-  box.appendChild(textElement("strong", "", isRestart ? "Review: restart the Pi"
-    : `Review: install ${total} system update${total === 1 ? "" : "s"}`));
+  box.appendChild(textElement("strong", "", action === "restart" ? "Review: restart the Pi"
+    : action === "shutdown" ? "Review: shut down the Pi"
+      : `Review: install ${total} system update${total === 1 ? "" : "s"}`));
   const rows = [];
-  if (isRestart) {
-    rows.push(["Reason", (review.reasons || []).join("; ") || "A restart is needed"]);
-  } else {
+  if (action === "restart") {
+    rows.push(["Reason", (review.reasons || []).join("; ") || "None needed; restarting on request"]);
+  } else if (action === "install") {
     rows.push(["Updates", systemCountsText(review)]);
     if ((review.removed || []).length) {
       rows.push(["Removed", review.removed.join(", ")]);
@@ -1361,7 +1373,10 @@ function renderSystemReview(review) {
     }
   }
   rows.push(["Interruption", review.interruption || ""]);
-  if (!isRestart) {
+  if (action === "shutdown") {
+    rows.push(["Power", review.power || ""]);
+  }
+  if (action === "install") {
     rows.push(["Configuration", review.config || ""], ["Undo", review.undo || ""]);
   }
   const list = document.createElement("dl");
@@ -1372,7 +1387,7 @@ function renderSystemReview(review) {
   const countdown = textElement("dd", "review-countdown", `${review.expires_in_seconds} s`);
   list.append(textElement("dt", "", "Confirm within"), countdown);
   box.appendChild(list);
-  box.appendChild(confirmRow(isRestart ? "restart" : "install", isRestart ? "Confirm restart" : "Confirm install",
+  box.appendChild(confirmRow(systemActions[action].word, systemActions[action].confirm,
     () => runSystemAction("approve", { operation: review.operation, digest: review.digest }),
     () => runSystemAction("cancel", { operation: review.operation })));
   box.countdown = countdown;
@@ -1404,14 +1419,16 @@ function renderSystemUpdates() {
   }
   clearReview(systemBox, "reviewKey");
   if (systemReconnecting) {
-    systemBox.appendChild(textElement("p", "status-meta", status.kind === "restart"
-      ? "Waiting for the Pi to come back…" : "Waiting for the web application to come back…"));
+    systemBox.appendChild(textElement("p", "status-meta", status.kind === "shutdown"
+      ? "The Pi is shutting down or off. This page reconnects once the Pi is started again."
+      : status.kind === "restart" ? "Waiting for the Pi to come back…"
+        : "Waiting for the web application to come back…"));
     return;
   }
   renderSystemInfo(systemBox, previousList);
   const phase = status.phase;
   if (phase && phase !== "idle" && systemPhaseText[phase]) {
-    const problem = ["checks_failed", "install_failed", "outcome_unknown", "restart_failed"].includes(phase);
+    const problem = systemProblems.includes(phase);
     const detailed = status.error && !["cancelled", "up_to_date"].includes(phase) ? status.error : "";
     systemLine(systemBox, systemPhaseText[phase] + (detailed && detailed !== systemPhaseText[phase] ? ` ${detailed}` : ""),
       problem);
@@ -1430,10 +1447,17 @@ function renderSystemUpdates() {
         privilegedAction("Install the system updates", () => runSystemAction("review", { kind: "install" })),
         { primary: true, privileged: true }));
     }
-    if (check.restart_needed) {
+    // Restart is offered to everyone when needed (it asks for the login); otherwise, like
+    // shutdown, only to a signed-in administrator, at any time no operation runs.
+    if (check.restart_needed || adminCsrfToken) {
       row.appendChild(updateButton("Restart the Pi",
         privilegedAction("Restart the Pi", () => runSystemAction("review", { kind: "restart" })),
-        { primary: !systemPending(check), privileged: true }));
+        { primary: check.restart_needed && !systemPending(check), privileged: true }));
+    }
+    if (adminCsrfToken) {
+      row.appendChild(updateButton("Shut down the Pi",
+        privilegedAction("Shut down the Pi", () => runSystemAction("review", { kind: "shutdown" })),
+        { privileged: true }));
     }
     if (row.children.length) {
       systemBox.appendChild(row);
@@ -1484,7 +1508,7 @@ async function runSystemAction(action, body) {
   systemMessage.textContent = "";
   systemMessage.hidden = true;
   const reason = action === "check" ? "Check for system updates"
-    : body && body.kind === "restart" ? "Restart the Pi" : "Install the system updates";
+    : (systemActions[body && body.kind] || systemActions.install).reason;
   let accepted = false;
   try {
     const { response, payload } = await adminRequest(`/api/admin/system-updates/${action}`, body);

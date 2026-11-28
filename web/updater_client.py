@@ -160,8 +160,9 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
 SYSTEM_PHASES = {
     "idle", "preparing", "awaiting_approval", "installing", "verifying", "installed", "checks_failed",
     "install_failed", "failed_before_install", "outcome_unknown", "up_to_date", "cancelled", "rebooting",
-    "verifying_restart", "restarted", "restart_failed",
+    "verifying_restart", "restarted", "restart_failed", "shutting_down", "shut_down", "shutdown_failed",
 }
+SYSTEM_KINDS = ("install", "restart", "shutdown")
 CHECK_STATES = {"pending", "checking", "ready", "failed"}
 MAX_PACKAGES = 600
 
@@ -194,7 +195,7 @@ def sanitize_system(value: dict[str, Any], *, include_details: bool) -> dict[str
     }
     status: dict[str, Any] = {
         "api_version": 1, "configured": True, "phase": phase,
-        "kind": value.get("kind") if value.get("kind") in ("install", "restart") else None,
+        "kind": value.get("kind") if value.get("kind") in SYSTEM_KINDS else None,
         "busy": value.get("busy") is True, "error": _text(value.get("error"), 300),
         "updated_at": _text(value.get("updated_at"), 32), "check": public_check,
     }
@@ -227,12 +228,13 @@ def sanitize_system(value: dict[str, Any], *, include_details: bool) -> dict[str
         status["review"] = {
             "operation": _text(review.get("operation"), 64), "digest": _text(review.get("digest"), 80),
             "expires_in_seconds": review.get("expires_in_seconds") if isinstance(review.get("expires_in_seconds"), int) else 0,
-            "action": "restart" if summary.get("action") == "restart" else "install",
+            "action": summary.get("action") if summary.get("action") in SYSTEM_KINDS else "install",
             **{key: _count(summary.get(key)) for key in ("upgrades", "new", "removals", "security")},
             "removed": _names(summary.get("removed"), 10), "reasons": _names(summary.get("reasons"), 4, 200),
             "index_updated_at": _stamp(summary.get("index_updated_at")), "index_stale": summary.get("index_stale") is True,
             "docker": summary.get("docker") is True,
-            **{key: _text(summary.get(key), 300) for key in ("restart_after", "interruption", "undo", "config")},
+            **{key: _text(summary.get(key), 300) for key in ("restart_after", "interruption", "undo", "config",
+                                                                   "power")},
         }
     return status
 

@@ -140,8 +140,9 @@ security fixes should not wait for someone to remember.
     HTTPS 200, `/run/reboot-required` gone.
   - [ ] One automatic security run seen on the page (needs the next Debian
     security update).
-- [ ] **6. Restart and shut down at any time** (requested by the user on
-  2026-11-28, **before the `0.9.0` release**). Today the administrator can
+- [x] **6. Restart and shut down at any time** (requested by the user on
+  2026-11-28, **before the `0.9.0` release**; implemented 2026-11-28, rollout
+  and acceptance with the next release candidate). Today the administrator can
   restart the Pi only when a restart is needed (`409` "no restart needed"
   otherwise), and cannot shut it down at all; swapping the SD card for the
   [fresh installation test](general_done_fresh-install-acceptance.md) needed SSH.
@@ -153,6 +154,14 @@ security fixes should not wait for someone to remember.
   today while an operation runs. Shutdown has no checks afterwards; the page says
   that the connection ends and when it is safe to remove power (the green LED
   stops blinking).
+  - Implemented: `system_review` accepts `kind` `shutdown`, and `restart` no
+    longer requires a reason (the review says "None needed; restarting on
+    request"). Both buttons show for a signed-in administrator whenever no
+    operation runs; the restart button still shows for everyone when a restart
+    is needed. The shutdown runs `systemctl poweroff` after the same late
+    refusals as the restart; phases `shutting_down`, `shut_down` (recognised by
+    a new boot ID after the power was cycled) and `shutdown_failed` (poweroff
+    failed, or still running after 5 minutes). The audit log names the kind.
 
 ## Implementation notes (2026-11-26)
 

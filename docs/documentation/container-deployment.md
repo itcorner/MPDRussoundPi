@@ -1125,14 +1125,14 @@ exclude each other. `python -m tool.deployment_updater status` (as root in the
 tooling directory) prints the current state.
 
 **Pi system updates.** The same service checks and installs the Pi's package
-updates and restarts the Pi
+updates, and restarts or shuts down the Pi
 ([`tool/system_updates.py`](../../tool/system_updates.py),
 [plan](../plans/general_open_pi-system-updates.md)). The Status page's "Pi
 system" section shows the pending count, how many are security updates, when
 the package lists were refreshed and whether a restart is needed;
 administrators also see the packages, the last automatic run, "Check now"
-(refreshes the lists, at most every 10 minutes), "Install system updates" and,
-when needed, "Restart the Pi". How it works on the Pi:
+(refreshes the lists, at most every 10 minutes), "Install system updates",
+"Restart the Pi" and "Shut down the Pi". How it works on the Pi:
 
 - The check simulates `apt-get full-upgrade` and counts a package as a security
   update when `apt-cache policy` lists its candidate version in a
@@ -1154,9 +1154,17 @@ when needed, "Restart the Pi". How it works on the Pi:
 - If the install stopped part way (`dpkg --audit` not empty) or the updater lost
   track of it, the page reports "outcome unknown" and nothing is retried: finish
   it over SSH with `sudo dpkg --configure -a` and check again.
-- The restart is offered only when needed. The updater records the boot ID,
-  runs `systemctl reboot`, and after the boot reports success only when the boot
-  ID changed and the same containers and services are back.
+- The restart is offered at any time and names its reasons when one is needed
+  (then everyone sees the button; otherwise only a signed-in administrator).
+  The updater records the boot ID, runs `systemctl reboot`, and after the boot
+  reports success only when the boot ID changed and the same containers and
+  services are back.
+- The shutdown is reviewed the same way (confirmed by typing `shutdown`) and
+  runs `systemctl poweroff`. The Pi stays off until its power is disconnected
+  and connected again; disconnect it only after the green LED has stopped
+  blinking. There are no checks afterwards: after the next start the page says
+  "The Pi was shut down and has been started again", and if the Pi is still
+  running 5 minutes after the request, "The shutdown did not complete".
 - Nothing starts while an image update or restore, another system operation, an
   unfinished deployment, the operator lock or the dpkg lock (for example
   `unattended-upgrades`) is active; an image update likewise waits for a system

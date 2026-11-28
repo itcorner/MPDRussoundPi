@@ -43,7 +43,7 @@ Exceptions:
 - `GET /api/status/overview` returns the component and audio sections of the Status page (see below)
 - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`, `POST /api/admin/reauthenticate` handle the administrator session (see below)
 - `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore` (administrator) install updates through the updater service (see below)
-- `GET /api/status/system-updates` (public) and `GET /api/admin/system-updates`, `POST /api/admin/system-updates/check|review|approve|cancel` (administrator) check and install Pi package updates and restart the Pi (see below)
+- `GET /api/status/system-updates` (public) and `GET /api/admin/system-updates`, `POST /api/admin/system-updates/check|review|approve|cancel` (administrator) check and install Pi package updates, and restart or shut down the Pi (see below)
 - `GET /api/status/updates` returns the cached web image update check; `POST /api/status/updates/check` asks for a check now (see below)
 - `GET /api/playback`, `/api/playback/health`, and
   `/api/playback/agents/{agent_id}/outputs/{output_id}` return playback-only
@@ -586,7 +586,9 @@ command on the host; package names and versions are text.
   `preparing`, `awaiting_approval`, `installing`, `verifying`, `installed`,
   `checks_failed`, `install_failed`, `failed_before_install`, `outcome_unknown`,
   `up_to_date`, `cancelled`, `rebooting`, `verifying_restart`, `restarted`,
-  `restart_failed`), `kind` (`install` or `restart`), `busy`, `error`,
+  `restart_failed`, `shutting_down`, `shut_down` (the Pi was shut down and has
+  started again), `shutdown_failed`), `kind` (`install`, `restart` or
+  `shutdown`), `busy`, `error`,
   `updated_at` and `check`: `state` (`pending`, `checking`, `ready`, `failed`),
   `checked_at`, `index_updated_at` (when the package lists were refreshed),
   `index_stale` (older than two days), the counts `upgrades`, `new`, `removals`
@@ -599,17 +601,18 @@ command on the host; package names and versions are text.
   `failed` or `running`, `packages`); `result` (`finished_at`, `checks`
   `passed`/`failed`, `missing`, `kept_configs`, `restart_needed`); and `review`
   while a confirmation is pending (`operation`, `digest`, `expires_in_seconds`,
-  `action` `install` or `restart`, the counts, `removed`, `reasons`,
+  `action` `install`, `restart` or `shutdown`, the counts, `removed`, `reasons`,
   `index_updated_at`, `index_stale`, `docker`, `restart_after`, `interruption`,
-  `undo`, `config`).
+  `undo`, `config`, `power`).
 - `POST /api/admin/system-updates/check` (`{}`: refresh the package lists, at
-  most every 10 minutes), `/review` (`{"kind": "install"}` or
-  `{"kind": "restart"}`), `/approve` (`{"operation", "digest"}`) and `/cancel`
+  most every 10 minutes), `/review` (`{"kind": "install"}`,
+  `{"kind": "restart"}` or `{"kind": "shutdown"}`; restart and shutdown at any
+  time), `/approve` (`{"operation", "digest"}`) and `/cancel`
   (`{"operation"}`) need the session and the `X-CSRF-Token` header; any other
   action is `404`. `202` when accepted, `409` with the reason when refused (an
   image or system operation in progress, an unfinished deployment, the operator
-  or dpkg lock held, no restart needed, a recent check), `503` without the
-  updater. Each action is written to the audit log.
+  or dpkg lock held, a recent check), `503` without the updater. Each action
+  is written to the audit log, a review with its `kind`.
 
 ### GET /api/status/updates and POST /api/status/updates/check
 

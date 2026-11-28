@@ -989,13 +989,58 @@ test("pi system: restart needed, up to date and installations without the update
   assert.equal(view.systemState.textContent, "Restart needed");
   assert.match(restart.allText(), /Restart Needed: updated since the last start: linux-image-rpi-v8/);
   assert.match(restart.allText(), /Kept your configuration files: \/etc\/a\.conf\./);
-  assert.deepEqual(buttons(restart), ["Check now", "Restart the Pi"]);
+  assert.deepEqual(buttons(restart), ["Check now", "Restart the Pi", "Shut down the Pi"]);
   button(restart, "Restart the Pi").fire("click");
   assert.deepEqual(plain(ran.at(-1)), ["review", { kind: "restart" }]);
   renderSystem(view, { configured: true, phase: "idle", busy: false, check: { ...systemDetails, upgrades: 0, new: 0, removals: 0 } });
   assert.equal(view.systemState.textContent, "Up to date");
   renderSystem(view, { configured: false, phase: "idle" });
   assert.equal(view.systemPanel.hidden, true);
+});
+
+test("pi system: the administrator can restart or shut down at any time no operation runs", () => {
+  const view = renderStatusView(signedIn);
+  const ran = [];
+  vm.runInContext("runSystemAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
+  const upToDate = { configured: true, phase: "idle", busy: false, check: { ...systemDetails, upgrades: 0, new: 0, removals: 0 } };
+  assert.deepEqual(buttons(renderSystem(view, upToDate, null)), ["Check now"], "a guest sees neither");
+  const admin = renderSystem(view, upToDate);
+  assert.deepEqual(buttons(admin), ["Check now", "Restart the Pi", "Shut down the Pi"]);
+  button(admin, "Shut down the Pi").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["review", { kind: "shutdown" }]);
+  button(admin, "Restart the Pi").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["review", { kind: "restart" }]);
+
+  const restartReview = renderSystem(view, { ...systemReview, kind: "restart",
+    review: { ...systemReview.review, operation: "sys-3", action: "restart", reasons: [], interruption: "About two minutes." } });
+  assert.match(restartReview.allText(), /Reason None needed; restarting on request/);
+
+  const review = renderSystem(view, { ...systemReview, kind: "shutdown",
+    review: { ...systemReview.review, operation: "sys-4", action: "shutdown", interruption: "The Pi stays off.",
+      power: "Wait until the green LED has stopped blinking." } });
+  assert.match(review.allText(), /Review: shut down the Pi/);
+  assert.match(review.allText(), /Interruption The Pi stays off\./);
+  assert.match(review.allText(), /Power Wait until the green LED has stopped blinking\./);
+  assert.doesNotMatch(review.allText(), /Undo|Updates|Reason/);
+  const word = review.find((node) => node.tagName === "INPUT");
+  assert.equal(word.placeholder, 'Type "shutdown" to confirm');
+  word.value = "shutdown";
+  word.fire("input");
+  button(review, "Confirm shutdown").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["approve", { operation: "sys-4", digest: "sha256:def" }]);
+
+  const busy = renderSystem(view, { configured: true, phase: "shutting_down", kind: "shutdown", busy: true, check: systemDetails });
+  assert.equal(view.systemState.textContent, "Shutting down");
+  assert.match(busy.allText(), /green LED has stopped blinking/);
+  assert.deepEqual(buttons(busy), [], "no actions while it shuts down");
+  renderSystem(view, { configured: true, phase: "shutdown_failed", kind: "shutdown", busy: false,
+    error: "The Pi did not shut down.", check: systemDetails });
+  assert.equal(view.systemState.textContent, "Problem");
+  assert.match(view.systemBox.allText(), /The shutdown did not complete\. The Pi did not shut down\./);
+  vm.runInContext("systemReconnecting = true;", view.context);
+  const away = renderSystem(view, { configured: true, phase: "shutting_down", kind: "shutdown", busy: true, check: systemDetails });
+  assert.match(away.allText(), /shutting down or off\. This page reconnects once the Pi is started again\./);
+  vm.runInContext("systemReconnecting = false;", view.context);
 });
 
 test("pi system: the review keeps typed text, confirms with the exact word and Enter", async () => {
