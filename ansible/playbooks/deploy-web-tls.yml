@@ -121,7 +121,7 @@
 
     - name: Ensure the controller-side trust directory exists
       ansible.builtin.file:
-        path: "{{ playbook_dir }}/../../docker/secrets"
+        path: "{{ web_tls_ca_copy | dirname }}"
         state: directory
         mode: "0700"
       delegate_to: localhost
@@ -131,7 +131,7 @@
       ansible.builtin.fetch:
         src: "{{ web_tls_dir }}/ca/ca.crt"
         # One copy per inventory host, so a second Pi never overwrites the first one's CA.
-        dest: "{{ playbook_dir }}/../../docker/secrets/{{ inventory_hostname }}-web-ca.crt"
+        dest: "{{ web_tls_ca_copy }}"
         flat: true
       when: not ansible_check_mode
 

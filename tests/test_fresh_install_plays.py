@@ -64,7 +64,9 @@ class FreshInstallPlayTests(unittest.TestCase):
         self.assertEqual(check["status_code"], "{{ [200] if web_tls_upstream.status | default(-1) == 200 else [502] }}")
         self.assertIs(check["validate_certs"], True)
         fetch = named(value, "Copy only the public CA certificate to the controller")["ansible.builtin.fetch"]
-        self.assertTrue(fetch["dest"].endswith("/docker/secrets/{{ inventory_hostname }}-web-ca.crt"))
+        self.assertEqual(fetch["dest"], "{{ web_tls_ca_copy }}")
+        defaults = yaml.safe_load((ROOT / "ansible/roles/deployment_inputs/defaults/web_tls.yml").read_text())
+        self.assertTrue(defaults["web_tls_ca_copy"].endswith("/docker/secrets/{{ inventory_hostname }}-web-ca.crt"))
 
 
 if __name__ == "__main__":
