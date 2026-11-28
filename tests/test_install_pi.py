@@ -114,6 +114,23 @@ class InstallPiTests(unittest.TestCase):
         with self.assertRaisesRegex(install_pi.InstallError, "1 to 8"):
             install_pi.minimal_config(9, 6)
 
+    def test_dev_channel_installs_the_newest_develop_build(self):
+        pi = FakePi()
+        original = FakePi.__call__
+        def call(self_, argv, **kwargs):
+            if argv[1:3] == ["-m", "tool.deployment_images"]:
+                self_.steps.append("resolve " + argv[argv.index("--channel") + 1])
+                Path(argv[argv.index("--output") + 1]).write_text(json.dumps(
+                    dict(SELECTION, kind="development-image-candidate")))
+                return Mock(returncode=0)
+            return original(self_, argv, **kwargs)
+        pi.__class__ = type("DevPi", (FakePi,), {"__call__": call})
+        self.installer(pi, channel="dev").install()
+        self.assertEqual(pi.steps[0], "resolve dev")
+        self.assertTrue(any("choose the Development channel" in line for line in self.said))
+        with self.assertRaisesRegex(install_pi.InstallError, "Stable channel"):
+            self.installer(FakePi(), channel="dev", version="1.0.0")
+
     def test_needs_the_host_folder(self):
         with self.assertRaisesRegex(install_pi.InstallError, "install_host init"):
             install_pi.Installer("kitchen", base=self.base, run=FakePi())

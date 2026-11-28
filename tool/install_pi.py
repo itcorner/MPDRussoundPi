@@ -60,7 +60,8 @@ def minimal_config(zones: int, inputs: int) -> dict[str, Any]:
 
 
 class Installer:
-    def __init__(self, host: str, *, base: Path = BASE, version: str | None = None, zones: int = 6,
+    def __init__(self, host: str, *, base: Path = BASE, version: str | None = None, channel: str = "stable",
+                 zones: int = 6,
                  inputs: int = 6, verbose: bool = False, run: Callable[..., Any] = subprocess.run,
                  say: Callable[[str], None] | None = None) -> None:
         self.host = host
@@ -73,7 +74,9 @@ class Installer:
         self.spec = json.loads(self.spec_file.read_text())
         self.selection_file = self.folder / "selection.json"
         self.config_file = self.folder / "russound_config.json"
-        self.version, self.zones, self.inputs, self.verbose = version, zones, inputs, verbose
+        if channel not in ("stable", "dev") or (channel == "dev" and version):
+            raise InstallError("Choose the Stable channel (optionally with --version) or the dev channel")
+        self.version, self.channel, self.zones, self.inputs, self.verbose = version, channel, zones, inputs, verbose
         self.run = run
         self.say = say or (lambda line: print(f"[{time.strftime('%H:%M:%S')}] {line}", file=sys.stderr, flush=True))
 
@@ -109,9 +112,11 @@ class Installer:
 
     def prepare(self) -> None:
         if not self.selection_file.exists():
-            self.say("Resolving the release to install" + (f" ({self.version})" if self.version else " (Stable)"))
+            self.say("Resolving the release to install" + (
+                f" ({self.version})" if self.version else " (newest develop build)" if self.channel == "dev"
+                else " (Stable)"))
             argv = [str(BIN / "python"), "-m", "tool.deployment_images", "resolve", "--gateway",
-                    self.spec["gateway"], "--platform", self.spec["platform"], "--channel", "stable",
+                    self.spec["gateway"], "--platform", self.spec["platform"], "--channel", self.channel,
                     "--output", str(self.selection_file)]
             if self.version:
                 argv += ["--version", self.version]
@@ -144,6 +149,9 @@ class Installer:
             self.say(f"Step {number}/{len(steps)}: {name}")
             step()
         self.say(f"Installed. Open https://{self.host}.local and trust the CA once ({self.folder / 'web-ca.crt'}).")
+        if json.loads(self.selection_file.read_text()).get("kind") == "development-image-candidate":
+            self.say("This is a development build: choose the Development channel on the Status page once, "
+                     "otherwise its update check offers the older Stable release.")
         self.say("Set the admin password on the Pi: ssh -o UserKnownHostsFile="
                  f"{self.folder / 'known_hosts'} {self.user}@{self.address} "
                  "'docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set "
@@ -188,12 +196,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--host", required=True, help="the name given to 'tool.install_host init'")
     parser.add_argument("--version", help="install exactly this release instead of the newest Stable one")
+    parser.add_argument("--channel", choices=("stable", "dev"), default="stable",
+                        help="dev: the newest develop build, for development and test installations")
     parser.add_argument("--zones", type=int, default=6, help="zones of the minimal web configuration (default 6)")
     parser.add_argument("--inputs", type=int, default=6, help="inputs of the minimal web configuration (default 6)")
     parser.add_argument("--verbose", action="store_true", help="detailed progress of the first deploy")
     args = parser.parse_args()
     try:
-        Installer(args.host, version=args.version, zones=args.zones, inputs=args.inputs,
+        Installer(args.host, version=args.version, channel=args.channel, zones=args.zones, inputs=args.inputs,
                   verbose=args.verbose).install()
     except (InstallError, HostError, OSError, ValueError, KeyError) as error:
         print(f"Installation stopped: {error}", file=sys.stderr)
