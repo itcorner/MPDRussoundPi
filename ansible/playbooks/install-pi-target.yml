@@ -1,0 +1,116 @@
+---
+# Installer part 1, step 4 (docs/plans/general_open_installer.md, package P4): data
+# directories, the web configuration, the protected Compose baseline and the read-only
+# first-install preflight. Run by tool/install_pi.py after install-pi.yml, the tooling
+# bootstrap, mDNS, HTTPS and the updater; only while the installer runs (its marker).
+#
+# Never overwrites: an existing web configuration is kept, and tool.deployment_baseline
+# leaves an identical baseline alone and refuses a different one.
+- name: Prepare the deployment target of a new Pi
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    install_tools: /opt/mpdrussoundpi-deploy
+    install_dir: /var/lib/mpdrussoundpi-install
+  pre_tasks:
+    - name: Require exactly one selected Pi
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
+      tags: always
+    - name: Require the controller's target specification, web configuration and image selection
+      ansible.builtin.assert:
+        that:
+          - install_spec_file is defined and install_spec_file is match('^/')
+          - install_config_file is defined and install_config_file is match('^/')
+          - install_selection_file is defined and install_selection_file is match('^/')
+        fail_msg: "Run this play through tool/install_pi.py, which passes the per-host files."
+    - name: Read the target specification on the controller
+      ansible.builtin.set_fact:
+        install_spec: "{{ lookup('ansible.builtin.file', install_spec_file) | from_json }}"
+    - name: Inspect the installer marker
+      ansible.builtin.stat:
+        path: "{{ install_dir }}/pending"
+      register: install_marker
+    - name: Run only as part of an unfinished installation
+      ansible.builtin.assert:
+        that:
+          - install_marker.stat.exists
+        fail_msg: "No installer run is in progress on this Pi (install-pi.yml starts one); nothing was changed."
+  tasks:
+    - name: Create the data, configuration and log directories for the service account
+      ansible.builtin.file:
+        path: "{{ install_spec.data_dir }}/{{ item }}"
+        state: directory
+        owner: "{{ install_spec.uid }}"
+        group: "{{ install_spec.gid }}"
+        mode: "0755"
+      loop: [config, data, logs]
+
+    - name: Create the private secrets directory
+      ansible.builtin.file:
+        path: "{{ install_spec.data_dir }}/secrets"
+        state: directory
+        owner: "{{ install_spec.uid }}"
+        group: "{{ install_spec.gid }}"
+        mode: "0700"
+
+    - name: Install the web configuration only if none exists yet
+      ansible.builtin.copy:
+        src: "{{ install_config_file }}"
+        dest: "{{ install_spec.data_dir }}/config/russound_config.json"
+        owner: "{{ install_spec.uid }}"
+        group: "{{ install_spec.gid }}"
+        mode: "0640"
+        force: false
+
+    - name: Copy the target specification and image selection for the baseline tool
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ install_dir }}/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - {src: "{{ install_spec_file }}", dest: target.json}
+        - {src: "{{ install_selection_file }}", dest: selection.json}
+
+    - name: Render and install the protected Compose baseline
+      ansible.builtin.command:
+        argv:
+          - "{{ install_tools }}/.venv/bin/python"
+          - -m
+          - tool.deployment_baseline
+          - --spec
+          - "{{ install_dir }}/target.json"
+          - --selection
+          - "{{ install_dir }}/selection.json"
+        chdir: "{{ install_tools }}"
+      register: install_baseline
+      changed_when: (install_baseline.stdout | from_json).outcome == 'installed'
+
+    - name: Inspect first-install prerequisites read-only
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, "{{ install_tools }}/tool/deployment_preflight.py"]
+        stdin: "{{ install_spec | dict2items | selectattr('key', 'in', ['gateway', 'project', 'platform',
+                   'data_dir', 'uid', 'gid', 'publish_host', 'publish_port', 'serial_device', 'serial_gid'])
+                   | items2dict | to_json }}"
+      register: install_preflight
+      changed_when: false
+      failed_when: false
+
+    - name: Require a successful preflight
+      ansible.builtin.assert:
+        that:
+          - install_preflight.rc == 0
+        fail_msg: >-
+          {{ install_preflight.stderr | default('Target preflight could not execute.', true) }}
+          (Is the USB serial adapter plugged in?)
+
+    - name: Report the prepared target
+      ansible.builtin.debug:
+        msg:
+          - "Baseline: {{ install_spec.compose }} ({{ (install_baseline.stdout | from_json).outcome }})"
+          - "Preflight: {{ (install_preflight.stdout | from_json) }}"
