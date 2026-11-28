@@ -5,8 +5,14 @@ Status: **open** (plan written 2026-11-28; idea of the same day). The
 showed what a new Pi needs; its small gaps (5 to 13) are fixed. What remains is
 the installer itself: from an empty Raspberry Pi OS Lite card to a working
 system **with audio and playback**, configured in the browser, under the same
-review, backup and recovery contract as updates. Decisions D1 to D6 below need
-the user's confirmation before implementation starts.
+review, backup and recovery contract as updates. Decisions D1 to D6 were
+confirmed by the user on 2026-11-28 as recommended.
+
+## Progress
+
+| Date | Package | State |
+|---|---|---|
+| 2026-11-28 | P1: `ansible/playbooks/install-pi.yml` (checks, upgrade with reboot stop, Docker repository with pinned key fingerprint, fixed package list, system MPD disabled, resumable marker `/var/lib/mpdrussoundpi-install/pending`) | Implemented; refusal verified on the reference Pi (`changed=0`). The full run needs a freshly flashed card: the spare card already carries the manual test installation and is refused too. |
 
 ## Goal for 1.0.0
 
@@ -36,7 +42,7 @@ reinstalls it.
 | Web connection to the agent | `RUSSOUND_PLAYBACK_AGENTS` and secrets prepared by hand | Not an accepted layout addition; no first-install path |
 | Guided setup | Foundations (load states, revisions, config store); I0 to I7 open | Browser journey not built |
 
-## Decisions (to confirm)
+## Decisions (confirmed 2026-11-28)
 
 - **D1. Controller-driven installer (recommended)** rather than a script run on
   the Pi. It reuses the existing Ansible plays, the operator's review and
