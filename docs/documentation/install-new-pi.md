@@ -1,0 +1,177 @@
+# Install a new Raspberry Pi
+
+This guide takes a new Raspberry Pi from an empty SD card to a running
+MPDRussoundPi with HTTPS and the Russound controller on a USB serial adapter.
+You run two commands on your computer and approve one step; the installer
+does the rest and can be run again after any interruption.
+
+**Not included yet:** audio playback (MPD, PipeWire and the playback agent)
+and the Host card on the Status page; both come with the next part of the
+installer ([plan](../plans/general_open_installer.md)). The web app, the
+Russound control and updates from the Status page work.
+
+## What you need
+
+- A Raspberry Pi 4 or 5 and an SD card of at least 16 GB.
+- A USB serial adapter connected to the Russound controller, plugged into the Pi.
+- A network: Ethernet is the most reliable; Wi-Fi works too. Give the Pi a fixed
+  address in your router (DHCP reservation) for the address you will use below.
+- A computer with macOS or Linux, Python 3.11 or newer, Git and an SSH key
+  (`~/.ssh/id_ed25519.pub` or similar). This computer is called the
+  *controller*: it keeps the Pi's files and runs the installer.
+
+## 1. Prepare the controller (once)
+
+```sh
+git clone https://github.com/itcorner/MPDRussoundPi.git
+cd MPDRussoundPi
+git checkout develop        # until 1.0.0 the installer lives on develop
+python3 -m venv .venv
+.venv/bin/python -m pip install -r ansible/requirements-deployment.txt
+```
+
+The installer copies its tooling to the Pi from the commit you have checked
+out, so keep `tool/` and `ansible/` unchanged and the commit pushed.
+
+## 2. Flash the SD card
+
+Use the [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
+
+1. **Device:** your Pi model. **Operating system:** *Raspberry Pi OS (other)* →
+   **Raspberry Pi OS Lite (64-bit)** (Debian 13 "trixie"). The installer
+   refuses other systems.
+2. **Customisation** (the gear or "Edit settings"):
+   - host name: for example `musicpi` (the Pi is then `musicpi.local`);
+   - user name: `musicpi` (any name works; use it below), with a password you
+     keep (needed once in step 4);
+   - Wi-Fi network and country, if you use Wi-Fi;
+   - time zone and keyboard layout;
+   - **Services:** enable SSH with **public-key authentication only** and paste
+     your public key.
+3. Write the card, put it into the Pi, connect the network and the USB serial
+   adapter, and power it on. The first boot takes a few minutes.
+
+Check that the Pi answers: `ping musicpi.local`, or look up its address in your
+router.
+
+## 3. Create the Pi's folder and pin its SSH key
+
+```sh
+.venv/bin/python -m tool.install_host init --host musicpi --address 192.168.1.105 --user musicpi
+```
+
+Use your Pi's host name, its fixed address and the user name from step 2.
+The command shows the Pi's SSH host key fingerprint and asks you to type
+`trust`. If a monitor is connected to the Pi, compare it there first with
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
+
+Everything the controller keeps for this Pi goes to `~/.config/russound/musicpi/`:
+the inventory, the pinned key (`known_hosts`), the target specification, the
+selected release, the web configuration, the CA certificate and the evidence of
+each deployment. A second Pi gets its own folder.
+
+For any manual SSH command to this Pi, use its pinned key:
+
+```sh
+ssh -o UserKnownHostsFile=$HOME/.config/russound/musicpi/known_hosts musicpi@192.168.1.105
+```
+
+## 4. Allow passwordless sudo (once)
+
+Raspberry Pi OS does not give the first user passwordless `sudo`, which the
+tooling needs. Run this once; it asks for the password from step 2:
+
+```sh
+ssh -t -o UserKnownHostsFile=$HOME/.config/russound/musicpi/known_hosts musicpi@192.168.1.105 \
+  "echo 'musicpi ALL=(ALL) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/010_musicpi-nopasswd >/dev/null \
+   && sudo chmod 0440 /etc/sudoers.d/010_musicpi-nopasswd && sudo -n true && echo sudo-ok"
+```
+
+It prints `sudo-ok`. (If you skip this, the installer stops at its first check
+and shows the same line.)
+
+## 5. Run the installer
+
+```sh
+.venv/bin/python -m tool.install_pi --host musicpi
+```
+
+It installs the newest **Stable** release. Options:
+
+- `--version 1.0.0` installs exactly that release (or release candidate);
+- `--channel dev` installs the newest development build, for test
+  installations; such a Pi follows the Development channel by itself;
+- `--zones 6 --inputs 6` sets the size of the first web configuration (you
+  rename zones and inputs later in the browser);
+- `--verbose` shows details of the deployment step.
+
+The installer prints one line per step:
+
+| Step | What happens | About |
+|---|---|---|
+| 1. Checks and packages | Checks the system, `sudo`, free space and the clock; refuses a Pi that is already installed. Installs all pending updates; **if they need a reboot, the Pi reboots by itself** and the installer continues. Adds Docker's repository (after checking its key) and a fixed list of packages without extras. | 10–25 min |
+| 2. Trusted tooling | Copies the deployment tools to `/opt/mpdrussoundpi-deploy` | 1–2 min |
+| 3. mDNS name | Makes `musicpi.local` reliable | seconds |
+| 4. HTTPS | Creates the Pi's own certificate authority and certificate, starts the HTTPS proxy, copies the CA certificate to the Pi's folder | 1 min |
+| 5. Updater | Installs the service behind updates from the Status page and the daily security updates | 1 min |
+| 6. Data and checks | Creates the data folders and the first web configuration, renders the container setup, checks the Pi read-only (including the USB serial adapter) | 1 min |
+| 7. First deploy | Shows the plan and **asks you to approve it** (below) | 2–5 min |
+| 8. HTTPS check | Checks the web app through the HTTPS proxy | seconds |
+| 9. Finishing | Marks the Pi as installed; the installer refuses it from now on | seconds |
+
+### Approving the first deploy
+
+In step 7 the operator prints the plan as JSON and asks you to type
+`approve <operation-id>`. Check before you type it:
+
+- `"host"`: your Pi's host name;
+- `"deployment"` and, under `"scope"`, `"project"`: `russound`;
+- under `"selection"`, `"version"`: the release you expect (`dev-…` with
+  `--channel dev`), and `"kind": "release-image-candidate"` for a release.
+
+Progress lines follow ("Pulling the images…", "Checks passed", "Done").
+Typing anything else cancels without changing the Pi; run the installer again
+to get a new plan.
+
+## 6. After the installation
+
+The installer ends with the address and two commands.
+
+1. **Trust the Pi's certificate authority** on each device you use, once. Open
+   `http://musicpi.local/ca/` and follow the instructions, or install
+   `~/.config/russound/musicpi/web-ca.crt`. Compare the fingerprint the page
+   shows with the one from step 4 of the installer. Without it, browsers warn
+   about the certificate.
+2. **Set the admin password** (it asks twice):
+
+   ```sh
+   ssh -t -o UserKnownHostsFile=$HOME/.config/russound/musicpi/known_hosts musicpi@192.168.1.105 \
+     'sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt'
+   ```
+
+3. Open `https://musicpi.local`. On the configuration page, rename the zones
+   and inputs; on the Status page, check the controller connection and the
+   update channel.
+
+Later updates of the app and of the Pi's packages come from the Status page.
+
+## If the installer stops
+
+Fix what the message names and **run the same command again**; it continues
+where it stopped and skips what is done.
+
+| Message | What to do |
+|---|---|
+| "The tooling needs passwordless sudo" | Step 4 of this guide |
+| "The clock is not synchronised yet" | Wait a minute after boot (network time) |
+| "At least 4 GB must be free" | Use a larger SD card |
+| "supports Raspberry Pi OS Lite (64-bit) based on Debian 13 only" | Flash the image from step 2 |
+| "This Pi already has an MPDRussoundPi installation" | The installer is for new cards; update an installed Pi from the Status page |
+| "Docker's key has fingerprint …" | Stop and report it: the downloaded key is not Docker's |
+| Preflight fails ("serial", "device") | Plug in the USB serial adapter, check `ls -l /dev/ttyUSB0` on the Pi |
+| "tool/ or ansible/ has local changes" / "is not pushed" | Commit and push, or check out the unchanged commit |
+| "The Pi's tooling is at …, not this checkout's …" | Check out the commit the installation started with |
+| "The first deploy did not complete" | Read the message and the files in the Pi's `evidence/` folder before anything else |
+
+The installer never deletes anything on the Pi and never approves the deploy
+for you.
