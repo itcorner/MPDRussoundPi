@@ -204,9 +204,12 @@ class DevelopmentRun:
         quiescent(self._hooks.verify_quiescent)
         self._verify()
         report("Backing up the data")
+        # Writers are stopped and the host is reserved for the whole transaction: the writer check
+        # runs before and after each phase, not before every file (about a second each on a Pi).
+        # Every file's own source and integrity checks stay.
         backup = FileBackup.capture(self._backups, operation, self._recovery,
                                     verify_quiescent=self._hooks.verify_quiescent,
-                                    source_owner_uid=self._source_owner_uid)
+                                    source_owner_uid=self._source_owner_uid, phase_checks_only=True)
         report("Sending the backup to the controller", size_text(_tree_bytes(backup.path)))
         void_result(self._hooks.verify_backup(backup), "Off-host backup verification")
         report("Off-host backup verified")

@@ -305,7 +305,7 @@ def capture_backup(value: dict[str, Any], parent: Path, operation: str, *, run: 
         private_write(record_dir / RECORD_FILE, record)
         sources[RECORD_SOURCE] = record_dir
         owners[RECORD_SOURCE] = system_owner
-    backup = FileBackup.capture(parent, operation, sources, source_owners=owners,
+    backup = FileBackup.capture(parent, operation, sources, source_owners=owners, phase_checks_only=True,
                                 verify_quiescent=lambda: writers_quiet(value, run=run, system_root=system_root))
     return backup, {**record, "manifest_sha256": backup.manifest_sha256}
 
@@ -394,7 +394,7 @@ def recover(record: dict[str, Any], recovery: str, restores: Path, *, backup: Fi
     restored_paths: list[str] = []
     if backup is not None:
         staged = restores / recovery
-        backup.restore_new(staged, verify_quiescent=stopped)
+        backup.restore_new(staged, verify_quiescent=stopped, phase_checks_only=True)
         for name, original in record["sources"].items():
             path = Path(original)
             owner = _owner(record, original, system_owner)
