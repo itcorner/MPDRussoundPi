@@ -157,10 +157,14 @@ Later updates of the app and of the Pi's packages come from the Status page.
 
 ## 7. Activate audio (development)
 
-The installer does not activate audio yet; this step does it by hand. It
-configures PipeWire for the USB audio device, writes one MPD instance per
-output and starts the supervisor, from the code of the Pi's tooling commit. The
-playback agent and the web app's playback page follow in a later step.
+The installer does not activate audio yet; this step does it by hand, from
+the code of the Pi's tooling commit. It configures PipeWire for the USB audio
+device, writes one MPD instance per output and starts the supervisor. It also
+starts the playback agent with a new token, its TLS proxy on port 8443
+(certificate for the Pi's address), and the filter that lets MPD reach public
+stream servers only. It puts copies of the token and the proxy certificate into
+the web app's secrets folder. Connecting the web app's playback page to the
+agent follows in a later step.
 
 Before the first activation you may edit the audio configuration: without
 `~/.config/mpdrussoundpi/config.json` on the Pi, the activation writes the
@@ -169,16 +173,23 @@ never overwritten.
 
 ```sh
 D=$HOME/.config/russound/musicpi
-.venv/bin/python -m tool.install_host audio --host musicpi   # only if $D/audio.json is missing
+.venv/bin/python -m tool.install_host audio --host musicpi   # if $D/audio.json is missing or has no "agent"
 .venv/bin/python -m tool.deployment_operator audio-deploy --host 192.168.1.105 --user musicpi \
   --known-hosts $D/known_hosts --evidence $D/evidence --spec $D/audio.json --verbose
 ```
 
 The review lists every file it creates or regenerates, the units it stops and
-starts, the tooling commit and the interruption. Type `approve <operation>` to
-continue. A backup of everything it changes reaches this computer and is
-verified before anything is written. Afterwards each MPD instance answers and
-the routes and gains are as configured.
+starts, the tooling commit and the interruption, and for the agent the proxy
+address, the sources allowed to reach it (the web app's Docker network and the
+Pi itself) and the DNS resolvers the filter allows. Type `approve <operation>`
+to continue. A backup of everything it changes reaches this computer and is
+verified before anything is written. Afterwards each MPD instance answers, the
+routes and gains are as configured, the agent answers through the proxy and
+MPD runs inside the filtered slice.
+
+`install_host audio` names the agent after the Pi and uses the address from
+step 3, which must be a fixed IPv4 address. A file from before the agent step
+(audio only) is moved aside to `audio.json.schema-1`.
 
 Pis installed before the audio packages joined the installer need them first:
 `sudo apt-get install mpc pipewire-pulse wireplumber pulseaudio-utils ffmpeg`.

@@ -50,6 +50,11 @@ Adjustments to the A1/A2 design found while building A1 and A3:
 Open after A1 and A3: the installer runs `audio-deploy` itself (with A5);
 rolling back a committed audio deployment (recovery covers a failed one).
 
+| Date | Package | State |
+|---|---|---|
+| 2026-11-29 | A1–A3 accepted on the fresh card: first `audio-deploy` (all checks passed, the outputs play the seed stations); then the recovery proof: a real update (changed output label) with the USB sound device unplugged failed after the backup reached the controller, and `audio-recover` restored the 12 backed-up files, moved the regenerated ones aside, enabled and started what ran before and released the reservation (committed state still the first install). The moved-aside files were removed afterwards. | Accepted |
+| 2026-11-29 | A4: with an audio specification of schema 2 (`agent`: ID and proxy address; `web`: project, secrets directory and IDs; written by `install_host`) the same transaction installs the egress filter before MPD starts (root-owned filter package, slice, drop-ins, system unit with the resolvers from `/etc/resolv.conf`), the agent (token created once and kept, unit with operations and TuneIn, from the audio candidate's venv, now with the agent dependencies) and its TLS proxy (certificate created once on the Pi for the proxy address and checked like the play did, Caddyfile validated before it is installed, allowed sources: the web container's Docker networks and the Pi itself), and copies the token and the public certificate into the web app's secrets folder. Checks add the agent's health through the proxy (token and pinned certificate), the nftables table and every MPD inside `mpdstreams.slice`. The snapshot and recovery now also record and restore the enablement of the agent, proxy and egress units. | Implemented; tested with the simulated Pi (first install with the agent, unchanged run keeps token and certificate, failed first install recovered without leftovers, refusals); on the fresh Pi the generated Caddyfile passes `caddy validate`, the units pass `systemd-analyze verify` and the certificate checks behave as in the play. The real activation follows the merge. |
+
 ## Goal for 1.0.0
 
 A user with a Raspberry Pi, a supported USB audio device and a Russound
