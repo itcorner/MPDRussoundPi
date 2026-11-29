@@ -62,6 +62,7 @@ rolling back a committed audio deployment (recovery covers a failed one).
 | 2026-11-29 | A6d: the Status page's guided update card (as the mock-up): the parts with installed and available versions and what each means, the three steps with their state, and the next step's button (step 1 tooling, step 2 audio when it changed; the web app update waits until both are done); after each finished step the page asks the updater to compare again. Reviews for the tooling and audio steps and their restores; a failed audio step restores through `audio-restore`. Every review (also the image update, restores and the Pi system actions) is confirmed with a checkbox and the Confirm button; the typed word is gone, and an unticked box never approves. Web: `capabilities` (an older updater: images only), the new routes, the sanitized `parts`, `tooling`, `step_text` and part reviews; `web/API.md`. | Implemented; JS and web tests. The acceptance (a development update of the fresh Pi in all three steps from the browser) follows the merges. |
 | 2026-11-29 | The installer activates audio and connects the playback page itself: `install_pi` steps 9 (`audio-deploy`, you approve it) and 10 (`tool.connect_playback`, you approve its deploy), each skipped when the Pi already has it; the updater gets `audio.json` from the start, so audio updates work from the Status page; a folder without `audio.json` gets one; an audio-only specification (DNS address) skips the connection; `--no-audio` skips both. Guide: steps 9 and 10 with what to check, sections 7 and 8 for older installations and recovery. | Implemented; installer tests. The real run is the 1.0.0 acceptance on a freshly flashed card. |
 | 2026-11-29 | Guided setup I4 (part 3): the first install runs without a web configuration. Compose preflight, review scope (`configuration: absent …`) and runtime checks accept its absence; `install_pi` writes no minimal configuration (D6 done, `--zones`/`--inputs` removed) and installs one from the host folder only when present. | Implemented; tests. Accepted with the 1.0.0 run on a freshly flashed card. |
+| 2026-11-29 | Guided setup I5 (step-by-step setup on the configuration page, #194) and I6 (results after saving, #196); with I4 the guided setup for 1.0.0 is complete. The tooling update to 73df2ee from the Status page left `/opt/mpdrussoundpi-deploy` readable without a manual `chmod` (umask fix #190 confirmed). | Implemented; checked in headless Chrome against a local server. On the Pi with a real controller and agent: to do. |
 
 ## Goal for 1.0.0
 
@@ -488,7 +489,8 @@ For 1.0.0 the required parts are **I4** (truthful first install with an absent
 configuration, which part 1 then uses, D6), **I5** (the setup journey for
 controllers, rooms and inputs, plus the playback mapping for the outputs part
 2 installs) and **I6** (results that distinguish saved, active and verified).
-I0 to I3 are their prerequisites; I7 is the acceptance.
+I0 to I3 are their prerequisites; I7 is the acceptance. **I4, I5 and I6 are
+done (2026-11-29)**; I2 is deferred and the wizard uses the existing save path.
 
 ## Acceptance for 1.0.0
 
@@ -503,6 +505,32 @@ On the spare card, from a freshly flashed image:
 
 Intermediate releases (`0.10.x`) can ship parts as they are accepted; each
 keeps the reference Pi's update path intact.
+
+## Follow-ups (not required for 1.0.0)
+
+Collected 2026-11-29; each is small and independent unless noted.
+
+- **Updater bytecode cache.** The updater service runs as root with
+  `UMask=0077` and writes `__pycache__` files (mode `600`, two directories
+  `700`) into `/opt/mpdrussoundpi-deploy` on its first import after a restart
+  (seen after the update to 73df2ee: 18 entries). Harmless (other users
+  recompile from the readable `.py` files), but untidy. Fix: one line in the
+  unit, `Environment=PYTHONDONTWRITEBYTECODE=1` or a `PYTHONPYCACHEPREFIX`
+  below `/var/cache/mpdrussoundpi-updater`.
+- **Name the reason when an update stops before any interruption** (Status
+  page and updater messages).
+- **Progress lines for recovery and native operations**, like the deploy has.
+- **Web UI certificate follows the addresses** and **web to agent path by
+  name**: designs in the [network relocation idea](general_idea_network-relocation.md)
+  (aspects 9 and 2).
+- **Q4:** inspect the reference Pi's audio configuration read-only.
+- **Rollback of a committed audio deployment.**
+- **Station logos from URLs** (idea).
+- **Native arm64 check after publishing**; **Node 24** with the next release
+  candidate.
+- **Automatic reboot test** on a new card during `install-pi.yml`.
+- Guided setup: **I2** (deferred by the owner) and the **I3 remainder**
+  (server preview, structured field errors, conflict comparison).
 
 ## Risks
 
