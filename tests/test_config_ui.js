@@ -573,3 +573,14 @@ test("a missing configuration's placeholder backend is not collected under an en
   vm.runInContext(backendCollection, context);
   assert.deepEqual({ ...context.collectBackend() }, { poll_interval_seconds: 2 });
 });
+
+test("a locked stream mapping keeps its select text transparent under its own label", () => {
+  // The guest lock paints disabled fields' text; the mapping's select must stay transparent,
+  // or its "[agent / output]" text shows through the label (seen 2026-11-29).
+  const styles = fs.readFileSync(path.join(__dirname, "../web/static/styles.css"), "utf8");
+  const rule = styles.match(/\.config-locked main \.stream-mapping-select select:disabled \{([^}]*)\}/);
+  assert.ok(rule, "rule present");
+  assert.match(rule[1], /color: transparent;/);
+  assert.match(rule[1], /-webkit-text-fill-color: transparent;/);
+  assert.ok(styles.indexOf(rule[0]) > styles.indexOf(".config-locked main select:disabled"), "after the general lock rule");
+});
