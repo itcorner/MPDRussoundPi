@@ -149,27 +149,48 @@ def init(host: str, address: str, user: str, *, base: Path = BASE, known_hosts_f
                   yaml.safe_dump(inventory(host, address, user, directory), sort_keys=False).encode())
     write_private(directory / "target.json", (json.dumps(spec, indent=2) + "\n").encode())
     write_private(directory / "audio.json",
-                  (json.dumps(audio_spec(user, spec["deployment"]), indent=2) + "\n").encode())
+                  (json.dumps(audio_spec(host, address, user, spec), indent=2) + "\n").encode())
     (directory / "evidence").mkdir(mode=0o700)
     return directory
 
 
-def audio_spec(user: str, deployment: str) -> dict[str, Any]:
-    """The audio side is its own deployment record; the SSH user is the audio user (reference layout)."""
-    return {"schema_version": 1, "deployment": f"{deployment}-audio", "user": user}
+def audio_spec(host: str, address: str, user: str, spec: dict[str, Any]) -> dict[str, Any]:
+    """The audio side is its own deployment record; the SSH user is the audio user (reference layout).
+
+    The agent is named after the host; the web app on the same Pi reaches its proxy at the
+    controller address, which must therefore be an IPv4 literal (the certificate names it).
+    """
+    value: dict[str, Any] = {"schema_version": 1, "deployment": f"{spec['deployment']}-audio", "user": user}
+    try:
+        if ipaddress.ip_address(address).version != 4:
+            return value
+    except ValueError:
+        return value  # a DNS name: the agent needs the Pi's fixed IPv4 address
+    return {**value, "schema_version": 2, "agent": {"id": host, "proxy_host": address},
+            "web": {"project": spec["project"], "secrets_dir": spec["data_dir"].rstrip("/") + "/secrets",
+                    "uid": spec["uid"], "gid": spec["gid"]}}
 
 
 def add_audio(host: str, base: Path = BASE) -> Path:
-    """Write audio.json into an existing folder from its inventory and target; never replace it."""
+    """Write audio.json into an existing folder from its inventory and target.
+
+    An existing schema-1 file (audio only) is moved aside to ``audio.json.schema-1``; any other
+    existing file is never replaced."""
     directory = folder(host, base)
     if not directory.is_dir():
         raise HostError(f"No files for {host}; run 'init' first")
-    user = yaml.safe_load((directory / "inventory.yaml").read_text())["all"]["hosts"][host]["ansible_user"]
-    deployment = json.loads((directory / "target.json").read_text())["deployment"]
+    entry = yaml.safe_load((directory / "inventory.yaml").read_text())["all"]["hosts"][host]
+    spec = json.loads((directory / "target.json").read_text())
+    value = audio_spec(host, entry["ansible_host"], entry["ansible_user"], spec)
     path = directory / "audio.json"
     if path.exists() or path.is_symlink():
-        raise HostError(f"{path} already exists; the installer never replaces a Pi's files")
-    write_private(path, (json.dumps(audio_spec(user, deployment), indent=2) + "\n").encode())
+        current = json.loads(path.read_text()) if path.is_file() and not path.is_symlink() else None
+        aside = directory / "audio.json.schema-1"
+        if (not isinstance(current, dict) or current.get("schema_version") != 1 or value["schema_version"] != 2
+                or aside.exists() or aside.is_symlink()):
+            raise HostError(f"{path} already exists; the installer never replaces a Pi's files")
+        os.rename(path, aside)
+    write_private(path, (json.dumps(value, indent=2) + "\n").encode())
     return path
 
 

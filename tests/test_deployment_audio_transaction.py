@@ -33,6 +33,10 @@ class FakePi:
         self.test, self.home, self.system, self.tools = test, home, system, tools
         self.states: dict[str, str] = {}
         self.enabled: set[str] = set()
+        self.system_states: dict[str, str] = {}
+        self.system_enabled: set[str] = set()
+        self.web_running = True
+        self.nft_table = False
         self.calls: list[list[str]] = []
         self.user_calls: list[list[str]] = []
         self.global_enabled = "enabled"
@@ -46,6 +50,14 @@ class FakePi:
         self.calls.append(argv)
         if argv[:2] == ["git", "-C"]:
             return 0, self.revision + "\n"
+        if argv[0] == "docker":
+            return self.docker(argv)
+        if argv[0] == "openssl":
+            return self.openssl(argv)
+        if argv[0].endswith("caddy") or argv[0] == "systemd-analyze":
+            return 0, ""
+        if argv[0].endswith("nft"):
+            return (0, "") if self.nft_table else (1, "")
         if argv[0] == "loginctl":
             linger = self.system / "var/lib/systemd/linger" / argv[2]
             linger.parent.mkdir(parents=True, exist_ok=True)
@@ -61,9 +73,25 @@ class FakePi:
             return 0, "\n".join(self.global_enabled for _ in names) + "\n"
         if "--user" not in argv:  # system units
             if "is-active" in argv:
-                return 0, "\n".join(self.distribution if name.startswith("mpd.") else "inactive"
+                return 0, "\n".join(self.distribution if name.startswith("mpd.") else
+                                    self.system_states.get(name, "inactive") for name in names) + "\n"
+            if "is-enabled" in argv:
+                return 0, "\n".join("enabled" if name in self.system_enabled else "disabled"
                                     for name in names) + "\n"
+            if "enable" in argv:
+                self.system_enabled.update(names)
+            if "disable" in argv:
+                self.system_enabled.difference_update(names)
+            if "start" in argv or "restart" in argv:
+                self.system_states.update(dict.fromkeys(names, "active"))
+                if "mpdrussoundpi-egress.service" in names:
+                    self.nft_table = True
+            if "stop" in argv:
+                self.system_states.update(dict.fromkeys(names, "inactive"))
             return 0, ""
+        if "show" in argv:
+            return 0, "\n".join("mpdstreams.slice" if (self.home / ".config/systemd/user" / f"{name}.d/50-egress.conf")
+                                .exists() else "app.slice" for name in names) + "\n"
         if "is-active" in argv:
             return 0, "\n".join(self.states.get(name, "inactive") for name in names) + "\n"
         if "is-enabled" in argv:
@@ -72,10 +100,26 @@ class FakePi:
             self.enabled.update(names)
         if "disable" in argv:
             self.enabled.difference_update(names)
-        if "start" in argv or "--now" in argv:
+        if "start" in argv or "--now" in argv or "restart" in argv:
             self.states.update(dict.fromkeys(names, "active"))
         if "stop" in argv:
             self.states.update(dict.fromkeys(names, "inactive"))
+        return 0, ""
+
+    def docker(self, argv):
+        if argv[1] == "ps":
+            return 0, "abc123\n" if self.web_running else ""
+        if argv[1] == "inspect":
+            return 0, json.dumps([{"NetworkSettings": {"Networks": {"russound_default": {}}}}])
+        return 0, json.dumps([{"IPAM": {"Config": [{"Subnet": "172.18.0.0/16", "Gateway": "172.18.0.1"}]}}])
+
+    def openssl(self, argv):
+        if argv[1] == "req":
+            self.write(Path(argv[argv.index("-keyout") + 1]), "private key\n", 0o600)
+            self.write(Path(argv[argv.index("-out") + 1]), "certificate for " + argv[argv.index("-subj") + 1] + "\n")
+            return 0, ""
+        if "-modulus" in argv:
+            return 0, "Modulus=ABCDEF\n"
         return 0, ""
 
     def write(self, path, text, mode=0o644):
@@ -153,18 +197,45 @@ class TransactionFixture(unittest.TestCase):
         self.pi = FakePi(self, self.home, self.system, self.tools)
         self.config = self.home / ".config/mpdrussoundpi/config.json"
         self.spec = {"schema_version": 1, "deployment": "russound-audio", "user": "musicpi"}
+        for relative in audio.EGRESS_SOURCES:
+            target = self.tools / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / relative, target)
+        for binary in (audio.CADDY, audio.NFT, "/usr/bin/openssl"):
+            self.pi.write(self.system / binary.lstrip("/"), "#!/bin/sh\n", 0o755)
+        for directory in ("etc/caddy", "etc/systemd/system", "usr/local/lib", "var/lib/caddy", "srv/russound"):
+            (self.system / directory).mkdir(parents=True, exist_ok=True)
+        (self.system / "srv/russound/secrets").mkdir(mode=0o700)
+        self.pi.write(self.system / "etc/resolv.conf", "# Generated by NetworkManager\nnameserver 192.168.1.1\n"
+                      "nameserver fe80::1%eth0\n")
+        self.health_calls = []
         self.offhost_calls = []
         if not hasattr(os, "listxattr"):
             metadata = patch.object(deployment_backup.os, "listxattr", return_value=[], create=True)
             metadata.start()
             self.addCleanup(metadata.stop)
 
-    def deployment(self, operation=None, revision=REVISION):
-        return audio.AudioDeployment(
-            self.spec, revision, self.storage, operation=operation or str(uuid4()), run=self.pi.run,
-            run_user=self.pi.run_user, tools=self.tools, system_root=self.system,
-            account=(os.getuid(), os.getgid(), self.home), system_owner=os.getuid(),
-            answers=self.pi.answers, free=lambda port: True, sleep=lambda seconds: None)
+    def deployment(self, operation=None, revision=REVISION, **changes):
+        options = dict(run=self.pi.run, run_user=self.pi.run_user, tools=self.tools, system_root=self.system,
+                       account=(os.getuid(), os.getgid(), self.home), caddy=(os.getuid(), os.getgid()),
+                       system_owner=os.getuid(), system_group=os.getgid(), answers=self.pi.answers,
+                       free=lambda port: True,
+                       health=self.health, sleep=lambda seconds: None)
+        options.update(changes)
+        return audio.AudioDeployment(self.spec, revision, self.storage, operation=operation or str(uuid4()),
+                                     **options)
+
+    def health(self, url, token, cafile):
+        self.health_calls.append((url, token, cafile))
+        return (self.pi.states.get("mpdrussoundpi-playback-agent.service") == "active"
+                and self.pi.system_states.get("mpdrussoundpi-playback-agent-proxy.service") == "active"
+                and bool(token) and cafile.exists())
+
+    def with_agent(self):
+        self.spec = {**self.spec, "schema_version": 2,
+                     "agent": {"id": "musicpi", "proxy_host": "192.168.1.105"},
+                     "web": {"project": "russound", "secrets_dir": "/srv/russound/secrets",
+                             "uid": os.getuid(), "gid": os.getgid()}}
 
     def offhost(self, backup):
         self.offhost_calls.append(backup)
@@ -197,6 +268,7 @@ class AudioTransactionTests(TransactionFixture):
         self.assertEqual(plan["components"]["configuration"]["create"], [str(self.config)])
         self.assertIn("reference hardware profile", plan["components"]["configuration"]["seed"])
         self.assertEqual(plan["untouched"], ["agent", "proxy", "egress", "docker", "packages"])
+        self.assertNotIn("agent", plan)
         self.assertIs(plan["automatic_rollback"], False)
         self.assertEqual(self.config.read_bytes(), (ROOT / audio.SEED).read_bytes())
         self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
@@ -257,12 +329,8 @@ class AudioTransactionTests(TransactionFixture):
                 with self.assertRaisesRegex(audio.AudioError, message):
                     self.deployment().execute(lambda review: self.fail("no review"), self.offhost)
         self.setUp()
-        busy = audio.AudioDeployment(
-            self.spec, REVISION, self.storage, operation=str(uuid4()), run=self.pi.run, run_user=self.pi.run_user,
-            tools=self.tools, system_root=self.system, account=(os.getuid(), os.getgid(), self.home),
-            free=lambda port: port != 6602)
         with self.assertRaisesRegex(audio.AudioError, "port 6602"):
-            busy.preflight()
+            self.deployment(free=lambda port: port != 6602).preflight()
 
     def test_the_same_revision_and_configuration_only_checks(self):
         self.install()
@@ -360,6 +428,124 @@ class AudioRecoveryTransactionTests(TransactionFixture):
                                 lambda review: None, run=self.pi.run, system_root=self.system,
                                 system_owner=os.getuid())
         self.assertIsNotNone(self.store()["deployments"]["russound-audio"]["pending"])
+
+
+class AudioAgentTransactionTests(TransactionFixture):
+    """A4: the agent with its token, the TLS proxy and the egress filter in the same transaction."""
+
+    def setUp(self):
+        super().setUp()
+        self.with_agent()
+
+    def test_a_first_install_activates_the_agent_proxy_and_egress(self):
+        result = self.install()
+        self.assertEqual(result["required"], {"units": "passed", "mpd": "passed", "routes": "passed",
+                                              "agent": "passed", "egress": "passed"})
+        plan = self.reviews[0]["plan"]
+        self.assertEqual(plan["untouched"], ["docker", "packages"])
+        self.assertEqual(plan["agent"]["allowed_sources"], ["172.18.0.0/16", "192.168.1.105/32"])
+        self.assertEqual(plan["agent"]["egress_resolvers"], ["192.168.1.1"], "IPv6 link-local is skipped")
+        self.assertEqual(plan["agent"]["certificate"], "create")
+        self.assertEqual(plan["units"]["start"][-3:], ["mpdrussoundpi-egress.service",
+                                                       "mpdrussoundpi-playback-agent.service",
+                                                       "mpdrussoundpi-playback-agent-proxy.service"])
+        token = self.home / ".config/mpdrussoundpi-agent/token"
+        self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+        self.assertGreaterEqual(len(token.read_text().strip()), 32)
+        units = self.home / ".config/systemd/user"
+        unit = (units / "mpdrussoundpi-playback-agent.service").read_text()
+        self.assertIn("--agent-id musicpi", unit)
+        self.assertIn("--operations-db", unit)
+        self.assertIn(str(self.home / audio.CANDIDATES / REVISION / "venv/bin/playback-agent"), unit)
+        for output in ("stereo_front", "stereo_centerlfe", "stereo_rear"):
+            self.assertTrue((units / f"mpd_{output}.service.d/50-egress.conf").read_text()
+                            .startswith(audio.EGRESS_MARKER))
+        self.assertTrue((units / "mpdstreams.slice").exists())
+        egress = (self.system / "etc/systemd/system/mpdrussoundpi-egress.service").read_text()
+        self.assertIn("--user musicpi", egress)
+        self.assertIn("--resolver 192.168.1.1", egress)
+        self.assertEqual((self.system / "usr/local/lib/mpdrussoundpi-egress/mpdrussoundpi/russound/playbackegress.py")
+                         .read_bytes(), (ROOT / "mpdrussoundpi/russound/playbackegress.py").read_bytes())
+        caddy = (self.system / "etc/caddy/mpdrussoundpi-playback-agent.Caddyfile").read_text()
+        self.assertIn("https://192.168.1.105:8443", caddy)
+        self.assertIn("remote_ip 172.18.0.0/16 192.168.1.105/32", caddy)
+        self.assertIn("/v1/outputs/*/operations", caddy)
+        secrets = self.system / "srv/russound/secrets"
+        self.assertEqual((secrets / "musicpi-playback-token").read_bytes(), token.read_bytes())
+        self.assertEqual((secrets / "musicpi-proxy.crt").read_text(), "certificate for /CN=192.168.1.105\n")
+        self.assertEqual((secrets / "musicpi-playback-token").stat().st_mode & 0o777, 0o400)
+        self.assertEqual(self.pi.enabled, {*CONTROL_UNITS, "mpdrussoundpi-playback-agent.service"})
+        self.assertEqual(self.pi.system_enabled, {"mpdrussoundpi-egress.service",
+                                                  "mpdrussoundpi-playback-agent-proxy.service"})
+        url, sent, cafile = self.health_calls[-1]
+        self.assertEqual((url, sent), ("https://192.168.1.105:8443", token.read_text().strip()))
+        # Egress before MPD starts, so no instance runs outside the protected slice.
+        egress_start = next(i for i, call in enumerate(self.pi.calls) if call[:2] == ["systemctl", "restart"]
+                            and "mpdrussoundpi-egress.service" in call)
+        meta_start = next(i for i, call in enumerate(self.pi.calls) if "mpd_meta_control.service" in call
+                          and "--now" in call)
+        self.assertLess(egress_start, meta_start)
+
+    def test_a_second_run_with_nothing_changed_only_checks_and_keeps_the_token(self):
+        self.install()
+        token = (self.home / ".config/mpdrussoundpi-agent/token").read_text()
+        result = self.execute(self.deployment())
+        self.assertEqual(result["event"], "unchanged")
+        self.assertEqual(self.reviews[0]["plan"]["agent"]["certificate"], "keep")
+        config = json.loads(self.config.read_text())
+        config["outputs"][1]["label"] = "Center (changed)"
+        self.config.write_text(json.dumps(config))
+        self.execute(self.deployment())
+        self.assertEqual(self.reviews[0]["plan"]["action"], "activate")
+        self.assertIn(str(self.home / ".config/mpdrussoundpi-agent"), self.reviews[0]["plan"]["components"]["agent"]["keep"])
+        self.assertEqual((self.home / ".config/mpdrussoundpi-agent/token").read_text(), token)
+
+    def test_a_failed_first_install_with_the_agent_is_recovered(self):
+        operation = str(uuid4())
+        self.pi.once = 1
+        with self.assertRaisesRegex(audio.AudioError, "Routes and gains"):
+            self.execute(self.deployment(operation))
+        self.assertTrue((self.system / "etc/systemd/system/mpdrussoundpi-egress.service").exists())
+        self.assertIn("mpdrussoundpi-egress.service", self.pi.system_enabled)
+        backup = self.offhost_calls[-1]
+        result = audio.audio_recover(self.storage, "russound-audio", operation, backup.path,
+                                     backup.manifest_sha256, lambda review: review["digest"], run=self.pi.run,
+                                     system_root=self.system, system_owner=os.getuid())
+        self.assertEqual(result["restored"], [])
+        self.assertFalse((self.system / "etc/systemd/system/mpdrussoundpi-egress.service").exists())
+        self.assertEqual(self.pi.system_enabled, set(), "enabled by the activation, disabled by the recovery")
+        self.assertEqual(self.pi.enabled, set())
+        self.assertFalse((self.home / ".config/systemd/user/mpd_stereo_front.service.d/50-egress.conf").exists())
+        self.assertIsNone(self.store()["deployments"].get("russound-audio"))
+
+    def test_missing_agent_prerequisites_refuse_before_the_review(self):
+        cases = {
+            "caddy": lambda: (self.system / "usr/bin/caddy").unlink(),
+            "web app's container is not running": lambda: setattr(self.pi, "web_running", False),
+            "Only one of the proxy certificate": lambda: self.pi.write(
+                self.system / "etc/caddy/certs/mpdrussoundpi-playback-agent.crt", "x"),
+            "secrets directory": lambda: (self.system / "srv/russound/secrets").rmdir(),
+            "no IPv4 resolver": lambda: self.pi.write(self.system / "etc/resolv.conf", "nameserver ::1\n"),
+        }
+        for message, prepare in cases.items():
+            with self.subTest(message):
+                self.setUp()
+                prepare()
+                with self.assertRaisesRegex(audio.AudioError, message):
+                    self.deployment().execute(lambda review: self.fail("no review"), self.offhost)
+        self.setUp()
+        with self.assertRaisesRegex(audio.AudioError, "proxy port 8443"):
+            self.deployment(free=lambda port: port != 8443).preflight()
+
+    def test_the_specification_checks_the_agent_and_web_fields(self):
+        audio.specification(self.spec)
+        for change in ({"agent": {"id": "musicpi", "proxy_host": "musicpi.local"}},
+                       {"agent": {"id": "Music", "proxy_host": "192.168.1.105"}},
+                       {"web": {**self.spec["web"], "secrets_dir": "/srv/../etc"}},
+                       {"web": {**self.spec["web"], "uid": 0}},
+                       {"schema_version": 1}):
+            with self.subTest(change=change), self.assertRaises(audio.AudioError):
+                audio.specification({**self.spec, **change})
 
 
 class AudioStateAndOperatorTests(TransactionFixture):

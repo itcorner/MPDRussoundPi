@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
@@ -65,7 +66,7 @@ class Item:
 
     path: Path
     kind: str  # "file" or "tree"
-    side: str  # "user" (owned by the audio user) or "system" (root, caddy)
+    side: str  # "user" (the audio user), "system" (root, caddy) or "web" (the web service's secrets)
     marker: str | None = None
     component: str = ""  # what the review groups it under; see ACTIVATED
 
@@ -77,8 +78,12 @@ def output_ids(config: Path) -> list[str]:
     return [entry.id for entry in parse_configuration(config.read_bytes()).outputs]
 
 
-def layout(home: Path, user: str, outputs: list[str], *, system_root: Path = Path("/")) -> list[Item]:
-    """Every path an activation may create or replace, for this audio user and these outputs."""
+def layout(home: Path, user: str, outputs: list[str], *, system_root: Path = Path("/"),
+           web: tuple[Path, str] | None = None) -> list[Item]:
+    """Every path an activation may create or replace, for this audio user and these outputs.
+
+    ``web`` (secrets directory, agent ID) adds the token and proxy certificate copies the web
+    service reads (A5); they are the web service's files, backed up with the audio side."""
     units = home / ".config/systemd/user"
     items = [
         Item(home / ".config/mpdrussoundpi/config.json", "file", "user", component="configuration"),
@@ -112,6 +117,10 @@ def layout(home: Path, user: str, outputs: list[str], *, system_root: Path = Pat
     items += [Item(system(path), "file", "system", component="egress") for path in EGRESS_FILES]
     items += [Item(system(EGRESS_TREE), "tree", "system", component="egress"),
               Item(system("/var/lib/systemd/linger") / user, "file", "system", component="linger")]
+    if web is not None:
+        secrets, agent_id = web
+        items += [Item(secrets / f"{agent_id}-playback-token", "file", "web", component="web"),
+                  Item(secrets / f"{agent_id}-proxy.crt", "file", "web", component="web")]
     return items
 
 
@@ -150,9 +159,10 @@ def unit_states(user: str, uid: int, names: list[str], *, run: Runner) -> dict[s
     return dict(zip(names, states))
 
 
-def unit_enablement(user: str, names: list[str] | tuple[str, ...], *, run: Runner) -> dict[str, str]:
-    """``systemctl is-enabled`` of the audio user's units (``enabled``, ``disabled``, ``not-found``...)."""
-    code, output = run(["systemctl", "--user", f"--machine={user}@.host", "is-enabled", *names])
+def unit_enablement(user: str | None, names: list[str] | tuple[str, ...], *, run: Runner) -> dict[str, str]:
+    """``systemctl is-enabled`` of the audio user's units, or of system units when ``user`` is None."""
+    scope = ["--user", f"--machine={user}@.host"] if user is not None else []
+    code, output = run(["systemctl", *scope, "is-enabled", *names])
     states = output.split()
     if len(states) != len(names):
         raise AudioError("Cannot read whether the audio user's units are enabled")
@@ -166,11 +176,17 @@ def default_run(argv: list[str]) -> tuple[int, str]:
     return result.returncode, result.stdout
 
 
+USER_ENABLED = CONTROL_UNITS + (AGENT_UNIT,)
+SYSTEM_UNITS = (PROXY_UNIT, EGRESS_UNIT)
+
+
 def snapshot(home: Path, user: str, uid: int, config: Path, *, run: Runner = default_run,
-             system_root: Path = Path("/")) -> dict[str, Any]:
-    """Everything the review shows and binds: managed paths with their facts, and unit states."""
+             system_root: Path = Path("/"), web: tuple[Path, str, int] | None = None) -> dict[str, Any]:
+    """Everything the review shows and binds: managed paths with their facts, unit states and enablement.
+
+    ``web`` is (secrets directory, agent ID, web UID) when the agent is connected to the web app."""
     outputs = output_ids(config)
-    items = layout(home, user, outputs, system_root=system_root)
+    items = layout(home, user, outputs, system_root=system_root, web=web[:2] if web else None)
     files: list[dict[str, Any]] = []
     for item in items:
         entry: dict[str, Any] = {"path": str(item.path), "kind": item.kind, "side": item.side,
@@ -196,8 +212,10 @@ def snapshot(home: Path, user: str, uid: int, config: Path, *, run: Runner = def
                   dict.fromkeys(user_units, "unknown"),
                   "system": dict(zip(system_units, system_states))},
         # Enabling creates symlinks systemd owns; a recovery restores the state, not the links.
-        "enabled": unit_enablement(user, CONTROL_UNITS, run=run) if linger.exists() else
-                   dict.fromkeys(CONTROL_UNITS, "unknown"),
+        "enabled": unit_enablement(user, USER_ENABLED, run=run) if linger.exists() else
+                   dict.fromkeys(USER_ENABLED, "unknown"),
+        "enabled_system": unit_enablement(None, SYSTEM_UNITS, run=run),
+        "web_uid": web[2] if web else None,
     }
 
 
@@ -217,7 +235,9 @@ def problems(value: dict[str, Any]) -> list[str]:
             found.append(f"{path} lacks the MPDRussoundPi ownership marker (migrate it first)")
         elif entry["side"] == "user" and entry["uid"] != user_uid:
             found.append(f"{path} is not owned by the audio user")
-        elif entry["side"] == "user" and entry["mode"] & 0o022:
+        elif entry["side"] == "web" and entry["uid"] != value.get("web_uid"):
+            found.append(f"{path} is not owned by the web service user")
+        elif entry["side"] in ("user", "web") and entry["mode"] & 0o022:
             found.append(f"{path} is writable by group or others")
     return found
 
@@ -249,6 +269,10 @@ def writers_quiet(value: dict[str, Any], *, run: Runner = default_run,
         raise AudioError("Audio writers are still running: " + ", ".join(running))
 
 
+def _side_owner(value: dict[str, Any], side: str, system_owner: int) -> int:
+    return {"user": value["uid"], "web": value.get("web_uid")}.get(side, system_owner)
+
+
 RECORD_SOURCE = "audio-record"
 RECORD_FILE = "audio-record.json"
 
@@ -274,8 +298,7 @@ def capture_backup(value: dict[str, Any], parent: Path, operation: str, *, run: 
     if len(existing) > 64:
         raise AudioError("Too many managed paths for one backup")
     sources = {f"audio-{index:02d}": Path(entry["path"]) for index, entry in enumerate(existing)}
-    owners = {name: value["uid"] if entry["side"] == "user" else system_owner
-              for name, entry in zip(sources, existing)}
+    owners = {name: _side_owner(value, entry["side"], system_owner) for name, entry in zip(sources, existing)}
     record = recovery_record(value, operation, sources={name: str(path) for name, path in sources.items()})
     if record_dir is not None:
         from tool.deployment_compose import private_write
@@ -296,6 +319,9 @@ def recovery_record(value: dict[str, Any], operation: str, *, manifest_sha256: s
         "sides": {entry["path"]: entry["side"] for entry in value["files"]},
         "absent": absent(value), "active": active_units(value),
         "enabled": sorted(name for name, state in value.get("enabled", {}).items() if state == "enabled"),
+        "enabled_system": sorted(name for name, state in value.get("enabled_system", {}).items()
+                                 if state == "enabled"),
+        "web_uid": value.get("web_uid"),
         "units": {"user": writer_units(value), "system": [PROXY_UNIT, EGRESS_UNIT]},
         "snapshot_sha256": hashlib.sha256(json.dumps(value["files"], sort_keys=True).encode()).hexdigest(),
     }
@@ -305,7 +331,7 @@ RECOVERY_CHECK_SECONDS = 60
 
 
 def _owner(record: dict[str, Any], path: str, system_owner: int) -> int:
-    return record["uid"] if record["sides"].get(path) == "user" else system_owner
+    return _side_owner(record, record["sides"].get(path, "system"), system_owner)
 
 
 def _move_aside(path: Path, recovery: str, owner: int) -> str | None:
@@ -352,12 +378,18 @@ def recover(record: dict[str, Any], recovery: str, restores: Path, *, backup: Fi
     stopped()
     lingering = (system_root / "var/lib/systemd/linger" / record["user"]).exists()
     # Units the activation enabled are disabled while their files are still in place.
-    user_files = {Path(path).name: Path(path) for path, side in record["sides"].items()
-                  if side == "user" and Path(path).name in CONTROL_UNITS}
+    unit_files = {(side, Path(path).name): Path(path) for path, side in record["sides"].items()
+                  if Path(path).name in USER_ENABLED + SYSTEM_UNITS}
     enabled_before = record.get("enabled", [])
-    to_disable = sorted(name for name, path in user_files.items() if name not in enabled_before and path.exists())
+    system_before = record.get("enabled_system", [])
+    to_disable = sorted(name for (side, name), path in unit_files.items()
+                        if side == "user" and name not in enabled_before and path.exists())
     if to_disable and lingering:
         run(["systemctl", "--user", f"--machine={record['user']}@.host", "disable", *to_disable])
+    system_disable = sorted(name for (side, name), path in unit_files.items()
+                            if side == "system" and name not in system_before and path.exists())
+    if system_disable:
+        run(["systemctl", "disable", *system_disable])
     retained: list[str] = []
     restored_paths: list[str] = []
     if backup is not None:
@@ -383,6 +415,8 @@ def recover(record: dict[str, Any], recovery: str, restores: Path, *, backup: Fi
         if moved:
             retained.append(moved)
     run(["systemctl", "daemon-reload"])
+    if system_before:
+        run(["systemctl", "enable", *system_before])
     if (system_root / "var/lib/systemd/linger" / record["user"]).exists():
         run(["systemctl", "--user", f"--machine={record['user']}@.host", "daemon-reload"])
         if enabled_before:
@@ -407,39 +441,69 @@ def recover(record: dict[str, Any], recovery: str, restores: Path, *, backup: Fi
             "checks": "passed" if not missing else "failed", "missing": missing}
 
 
-# --- A1 and A3: the reviewed audio transaction -------------------------------------------------
+# --- A1, A3 and A4: the reviewed audio transaction -----------------------------------------------
 
 TOOLS = Path("/opt/mpdrussoundpi-deploy")
 SEED = "mpdrussoundpi/russound/config.json"  # the reference hardware profile (D4)
 CANDIDATES = ".local/share/mpdrussoundpi/audio-candidates"
 SAFE_GITCONFIG = "tool/tooling-safe.gitconfig"
-COMMANDS = ("audio-setup", "mpd-setup", "mpd-supervisor", "audio-ready")
+COMMANDS = ("audio-setup", "mpd-setup", "mpd-supervisor", "audio-ready", "playback-agent")
 # Package units the activation starts; install-pi.yml installs and enables them globally.
 PIPEWIRE_UNITS = ("pipewire.socket", "pipewire-pulse.socket", "pipewire.service", "wireplumber.service",
                   "pipewire-pulse.service")
 PIPEWIRE_ENABLED = ("pipewire.socket", "pipewire-pulse.socket", "wireplumber.service")
 DISTRIBUTION_MPD = ("mpd.service", "mpd.socket")
 META_UNIT, SUPERVISOR_UNIT = CONTROL_UNITS
-# What this transaction writes; the agent, proxy and egress components follow in A4.
-ACTIVATED = ("configuration", "state", "pipewire", "mpd", "control", "linger")
-LATER = ("agent", "proxy", "egress")
+# What the transaction writes: the audio stack (A3), and with an agent specification (schema 2)
+# also the agent, its TLS proxy, the egress filter and the web service's copies of token and CA (A4).
+AUDIO_COMPONENTS = ("configuration", "state", "pipewire", "mpd", "control", "linger")
+AGENT_COMPONENTS = ("agent", "proxy", "egress", "web")
 CHECKS = ("units", "mpd", "routes")
+AGENT_CHECKS = ("agent", "egress")
 CHECK_SECONDS = 60
 ROUTE_ATTEMPTS = 3
+AGENT_PORT = 8081
+PROXY_PORT = 8443
+CADDY = "/usr/bin/caddy"
+NFT = "/usr/sbin/nft"
+EGRESS_TABLE = "mpdrussoundpi_egress"
 INTERRUPTION = ("Playback on all outputs stops for about one to two minutes; Russound control and the "
                 "web app keep running.")
 SPEC_FIELDS = {"schema_version", "deployment", "user"}
+AGENT_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")
+SAFE_PATH = re.compile(r"/[A-Za-z0-9_./-]+")
 
 
 def specification(value: Any) -> dict[str, Any]:
-    """The audio specification: which deployment record and which audio user."""
+    """The audio specification: the deployment record, the audio user and (schema 2) the agent.
+
+    Schema 2 adds ``agent`` (ID and the address the web app reaches the proxy at) and ``web``
+    (Compose project, secrets directory and service IDs, for the token and CA copies).
+    """
+    import ipaddress
     from tool.deployment_state import _USER, identity
-    if (not isinstance(value, dict) or set(value) != SPEC_FIELDS
-            or type(value["schema_version"]) is not int or value["schema_version"] != 1
+    version = value.get("schema_version") if isinstance(value, dict) else None
+    fields = SPEC_FIELDS | ({"agent", "web"} if version == 2 else set())
+    if (not isinstance(value, dict) or type(version) is not int or version not in (1, 2) or set(value) != fields
             or not isinstance(value["user"], str) or not _USER.fullmatch(value["user"])):
         raise AudioError("Select exactly the documented audio specification fields")
     identity(value["deployment"])
-    return dict(value)
+    if version == 2:
+        agent, web = value["agent"], value["web"]
+        try:
+            if (not isinstance(agent, dict) or set(agent) != {"id", "proxy_host"}
+                    or not isinstance(agent["id"], str) or not AGENT_ID.fullmatch(agent["id"])
+                    or ipaddress.ip_address(agent["proxy_host"]).version != 4
+                    or not isinstance(web, dict) or set(web) != {"project", "secrets_dir", "uid", "gid"}
+                    or not isinstance(web["secrets_dir"], str) or not SAFE_PATH.fullmatch(web["secrets_dir"])
+                    or "/../" in web["secrets_dir"] + "/"
+                    or any(type(web[key]) is not int or web[key] <= 0 for key in ("uid", "gid"))):
+                raise ValueError
+        except (ValueError, TypeError):
+            raise AudioError("The agent needs an ID, the proxy's IPv4 address and the web service's "
+                             "project, secrets directory and IDs") from None
+        identity(web["project"])
+    return json.loads(json.dumps(value))
 
 
 def user_runner(user: str, uid: int, gid: int, home: Path) -> Runner:
@@ -471,12 +535,12 @@ def _user_systemctl(user: str, *args: str) -> list[str]:
 
 
 def stage_candidate(home: Path, revision: str, run_user: Runner, *, operation: str, tools: Path = TOOLS) -> str:
-    """Put the audio code of ``revision`` into its immutable candidate directory, as the audio user.
+    """Put the audio and agent code of ``revision`` into its immutable candidate directory, as the audio user.
 
     The source is cloned from the trusted tooling checkout (which is at ``revision``), so no
-    second code source is involved; the venv gets only the audio dependencies. A candidate that
-    exists is verified and kept, never rebuilt. A venv cannot move after it is built, so a
-    staging that fails part way is moved aside to ``<revision>.failed-<operation>``.
+    second code source is involved; the venv gets only the audio and agent dependencies. A
+    candidate that exists is verified and kept, never rebuilt. A venv cannot move after it is
+    built, so a staging that fails part way is moved aside to ``<revision>.failed-<operation>``.
     """
     root = home / CANDIDATES
     path = root / revision
@@ -492,7 +556,7 @@ def stage_candidate(home: Path, revision: str, run_user: Runner, *, operation: s
                      "Checking out the audio code")
             _checked(run_user, ["/usr/bin/python3", "-m", "venv", str(path / "venv")], "Creating the audio venv")
             _checked(run_user, [str(path / "venv/bin/pip"), "install", "--quiet", "--disable-pip-version-check",
-                                "--editable", f"{source}[audio]"], "Installing the audio code")
+                                "--editable", f"{source}[audio,agent]"], "Installing the audio code")
             verify_candidate(path, revision, run_user)
         except AudioError:
             run_user(["mv", "-T", str(path), f"{path}.failed-{operation}"])
@@ -534,14 +598,192 @@ def port_free(port: int) -> bool:
     return True
 
 
+def agent_health(url: str, token: str, cafile: Path) -> bool:
+    """The agent's health through the TLS proxy, with the token and the pinned certificate."""
+    import ssl
+    import urllib.request
+    try:
+        context = ssl.create_default_context(cafile=str(cafile))
+        request = urllib.request.Request(url + "/v1/health", headers={"Authorization": "Bearer " + token})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
+        with opener.open(request, timeout=5) as response:
+            return response.status == 200 and json.loads(response.read(65536)).get("status") == "ok"
+    except (OSError, ValueError):
+        return False
+
+
 def _tree_size(path: Path) -> int:
     if not path.is_dir():
         return path.lstat().st_size if path.exists() else 0
     return sum(item.lstat().st_size for item in path.rglob("*") if item.is_file() and not item.is_symlink())
 
 
+# Generated files of the agent, proxy and egress (ports of the former plays and templates).
+
+EGRESS_SLICE = (EGRESS_MARKER + "[Unit]\nDescription=Public-only MPD stream processes\n[Slice]\n").encode()
+EGRESS_SOURCES = {  # tooling path -> path under EGRESS_TREE; stdlib plus the shared address policy only
+    "mpdrussoundpi/russound/playbackegress.py": "mpdrussoundpi/russound/playbackegress.py",
+    "mpdrussoundpi/common/__init__.py": "mpdrussoundpi/common/__init__.py",
+    "mpdrussoundpi/common/publicnetwork.py": "mpdrussoundpi/common/publicnetwork.py",
+    "mpdrussoundpi/common/sourceurl.py": "mpdrussoundpi/common/sourceurl.py",
+}
+
+
+def egress_dropin() -> bytes:
+    return (EGRESS_MARKER + "[Service]\nSlice=mpdstreams.slice\n"
+            f"ExecStartPre=/usr/bin/env PYTHONPATH={EGRESS_TREE} /usr/bin/python3 -P -m "
+            "mpdrussoundpi.russound.playbackegress --wait\n").encode()
+
+
+def egress_unit(user: str, uid: int, resolvers: list[str]) -> bytes:
+    arguments = "".join(f" --resolver {resolver}" for resolver in resolvers)
+    return (f"""# Managed by MPDRussoundPi; component=egress; schema=1
+[Unit]
+Description=Public-only MPD outbound stream enforcement
+Requires=user@{uid}.service
+After=user@{uid}.service network-online.target
+Wants=network-online.target
+PartOf=user@{uid}.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=PYTHONPATH={EGRESS_TREE}
+ExecStart=/usr/bin/python3 -P -m mpdrussoundpi.russound.playbackegress --user {user} --uid {uid}{arguments}
+
+[Install]
+WantedBy=multi-user.target
+""").encode()
+
+
+def agent_unit(home: Path, uid: int, venv: Path, agent_id: str, config: Path) -> bytes:
+    """Operations (dashboard controls) and TuneIn selection are on, as on the reference Pi."""
+    return (f"""# Managed by MPDRussoundPi; component=agent; schema=1
+[Unit]
+Description=MPD manual playback and observation agent
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory={home}/.local/share/mpdrussoundpi-agent
+ExecStart={venv}/playback-agent {config} --agent-id {agent_id} --token-file {home}/.config/mpdrussoundpi-agent/token --host 127.0.0.1 --port {AGENT_PORT} --operations-db {home}/.local/state/mpdrussoundpi-agent/operations.sqlite3
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=XDG_RUNTIME_DIR=/run/user/{uid}
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus
+Environment=PULSE_SERVER=unix:/run/user/{uid}/pulse/native
+UMask=0077
+NoNewPrivileges=true
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=90
+KillMode=control-group
+
+[Install]
+WantedBy=default.target
+""").encode()
+
+
+def caddyfile(host: str, cidrs: list[str], certificate: str, key: str) -> bytes:
+    """The read and write API of the agent, for the allowed sources only (operations enabled)."""
+    return f"""{{
+	admin 127.0.0.1:2020
+	auto_https disable_redirects
+	servers {{
+		protocols h1 h2
+	}}
+}}
+
+https://{host}:{PROXY_PORT} {{
+	tls {certificate} {key}
+
+	@docker_host remote_ip {' '.join(cidrs)}
+	handle @docker_host {{
+		@read_api {{
+			path /v1/health /v1/capabilities /v1/host /v1/audio /v1/outputs /v1/outputs/* /v1/favorites
+			method GET HEAD
+		}}
+		handle @read_api {{
+			reverse_proxy 127.0.0.1:{AGENT_PORT}
+		}}
+		@write_api {{
+			path /v1/outputs/*/operations /v1/favorites/operations
+			method POST
+		}}
+		handle @write_api {{
+			reverse_proxy 127.0.0.1:{AGENT_PORT}
+		}}
+		@operations_api {{
+			path /v1/operations/*
+			method GET HEAD
+		}}
+		handle @operations_api {{
+			reverse_proxy 127.0.0.1:{AGENT_PORT}
+		}}
+		respond 404
+	}}
+
+	respond 403
+}}
+""".encode()
+
+
+def proxy_unit(caddyfile_path: str) -> bytes:
+    return (f"""[Unit]
+Description=TLS reverse proxy for the MPD playback agent
+After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=caddy
+Group=caddy
+Environment=XDG_DATA_HOME=/var/lib/caddy/playback-agent
+ExecStart={CADDY} run --config {caddyfile_path} --adapter caddyfile
+ExecReload={CADDY} reload --config {caddyfile_path} --adapter caddyfile --address 127.0.0.1:2020
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/caddy/playback-agent
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
+""").encode()
+
+
+def install_file(path: Path, content: bytes, *, owner: int, group: int, mode: int, directory_owner: int,
+                 operation: str) -> None:
+    """Write ``content`` beside ``path`` and rename it into place (the previous copy is in the backup)."""
+    from tool.deployment_inputs import write_file
+    with checked_directory(path.parent, directory_owner, private=False) as parent:
+        temporary = f".{path.name}.{operation}"
+        write_file(parent, temporary, content, owner=owner, group=group, mode=mode)
+        os.rename(temporary, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+        os.fsync(parent)
+
+
+def ensure_directory(path: Path, *, owner: int, group: int, mode: int) -> None:
+    """Create ``path`` (one level) with these owners and mode, or check an existing one is a real directory."""
+    if path.is_symlink():
+        raise AudioError(f"{path} is a symlink")
+    if not path.exists():
+        os.mkdir(path, mode)
+        os.chown(path, owner, group)
+        os.chmod(path, mode)
+    elif not path.is_dir():
+        raise AudioError(f"{path} is not a directory")
+
+
 class AudioDeployment:
-    """One reviewed activation or update of the audio stack, MPD units and supervisor (A1, A3).
+    """One reviewed activation or update of the audio side (A1, A3 and, with schema 2, A4).
 
     Order: read-only preflight and a review bound to the snapshot; the operator's approval;
     the candidate staged from the tooling commit; the host reservation; the writers stopped;
@@ -552,9 +794,10 @@ class AudioDeployment:
     def __init__(self, spec: dict[str, Any], revision: str | None, storage: dict[str, Path], *, operation: str,
                  run: Runner = default_run, run_user: Runner | None = None, tools: Path = TOOLS,
                  system_root: Path = Path("/"), account: tuple[int, int, Path] | None = None,
-                 system_owner: int = 0, answers: Callable[[int], bool] = mpd_answers,
-                 free: Callable[[int], bool] = port_free, sleep: Callable[[float], None] = time.sleep,
-                 clock: Callable[[], float] = time.monotonic):
+                 caddy: tuple[int, int] | None = None, system_owner: int = 0, system_group: int = 0,
+                 answers: Callable[[int], bool] = mpd_answers, free: Callable[[int], bool] = port_free,
+                 health: Callable[[str, str, Path], bool] = agent_health,
+                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
         from tool.deployment_state import _REVISION, StateStore, operation_id
         self.spec = specification(spec)
         if revision is None:  # Q1: the audio code is the Pi's own tooling commit
@@ -564,7 +807,8 @@ class AudioDeployment:
         operation_id(operation)
         self.revision, self.operation, self.storage = revision, operation, storage
         self.run, self.tools, self.system_root, self.system_owner = run, tools, system_root, system_owner
-        self.answers, self.free, self.sleep, self.clock = answers, free, sleep, clock
+        self.system_group = system_group
+        self.answers, self.free, self.health, self.sleep, self.clock = answers, free, health, sleep, clock
         self.production = account is None
         user = self.spec["user"]
         if account is None:
@@ -572,18 +816,47 @@ class AudioDeployment:
             entry = pwd.getpwnam(user)
             account = (entry.pw_uid, entry.pw_gid, Path(entry.pw_dir))
         self.uid, self.gid, self.home = account
+        self.agent = self.spec.get("agent")
+        self.web = self.spec.get("web")
+        if self.agent is not None and caddy is None:
+            import pwd
+            try:
+                entry = pwd.getpwnam("caddy")
+            except KeyError:
+                raise AudioError("The caddy account is missing; run install-pi.yml first") from None
+            caddy = (entry.pw_uid, entry.pw_gid)
+        self.caddy = caddy
         self.run_user = run_user or user_runner(user, self.uid, self.gid, self.home)
         self.config = self.home / ".config/mpdrussoundpi/config.json"
         self.store = StateStore(storage["state"], owner_uid=os.getuid())
         self.asset = storage["assets"] / operation
         self.value: dict[str, Any] | None = None
         self.previous: dict[str, Any] | None = None
+        self.facts: dict[str, Any] = {}
         self._attempted = False
 
-    # -- read-only ------------------------------------------------------------------------------
+    # -- paths ----------------------------------------------------------------------------------
+
+    def _system(self, path: str) -> Path:
+        return self.system_root / path.lstrip("/")
 
     def _linger(self) -> Path:
-        return self.system_root / "var/lib/systemd/linger" / self.spec["user"]
+        return self._system("/var/lib/systemd/linger") / self.spec["user"]
+
+    def _web(self) -> tuple[Path, str, int] | None:
+        if self.agent is None or self.web is None:
+            return None
+        return (self._system(self.web["secrets_dir"]), self.agent["id"], self.web["uid"])
+
+    @property
+    def components(self) -> tuple[str, ...]:
+        return AUDIO_COMPONENTS + (AGENT_COMPONENTS if self.agent is not None else ())
+
+    @property
+    def checks_required(self) -> tuple[str, ...]:
+        return CHECKS + (AGENT_CHECKS if self.agent is not None else ())
+
+    # -- read-only ------------------------------------------------------------------------------
 
     def preflight(self) -> None:
         user = self.spec["user"]
@@ -609,7 +882,8 @@ class AudioDeployment:
             raise AudioError(f"The audio configuration {source} is not valid: {error}") from None
         self.config_sha256 = hashlib.sha256(raw).hexdigest()
         self.seeding = source != self.config
-        value = snapshot(self.home, user, self.uid, source, run=self.run, system_root=self.system_root)
+        value = snapshot(self.home, user, self.uid, source, run=self.run, system_root=self.system_root,
+                         web=self._web())
         found = problems(value)
         if found:
             raise AudioError("The audio side is not ours to change: " + "; ".join(found))
@@ -624,16 +898,94 @@ class AudioDeployment:
             unit = f"mpd_{entry.id}.service"
             if value["units"]["user"].get(unit) != "active" and not self.free(entry.port):
                 raise AudioError(f"MPD port {entry.port} of {entry.id} is used by something else")
+        self.ports = {entry.id: entry.port for entry in outputs}
+        facts: dict[str, Any] = {}
+        if self.agent is not None:
+            facts = self._agent_preflight(value)
         size = sum(_tree_size(Path(item["path"])) for item in value["files"] if item["exists"])
         margin = 64 * 1024**2
         self.backup_estimate = 2 * size + margin
         if shutil.disk_usage(self.storage["backups"]).free < 3 * size + margin:
             raise AudioError("Not enough space on the Pi for the audio backup")
-        self.ports = {entry.id: entry.port for entry in outputs}
         if self.value is not None and (value["files"] != self.value["files"] or value["units"] != self.value["units"]
-                                       or value.get("enabled") != self.value.get("enabled")):
+                                       or value.get("enabled") != self.value.get("enabled")
+                                       or value.get("enabled_system") != self.value.get("enabled_system")
+                                       or facts != self.facts):
             raise AudioError("The audio side changed after the review; nothing was changed")
-        self.value = value
+        self.value, self.facts = value, facts
+
+    def _agent_preflight(self, value: dict[str, Any]) -> dict[str, Any]:
+        """Caddy, nftables, ports, the certificate pair, the web app's networks and the resolvers."""
+        assert self.agent is not None and self.web is not None
+        for binary, package in ((CADDY, "caddy"), (NFT, "nftables"), ("/usr/bin/openssl", "openssl")):
+            if not os.access(self._system(binary), os.X_OK):
+                raise AudioError(f"{binary} is missing; install {package} (install-pi.yml) first")
+        if value["units"]["user"].get(AGENT_UNIT) != "active" and not self.free(AGENT_PORT):
+            raise AudioError(f"The agent port {AGENT_PORT} is used by something else")
+        if value["units"]["system"].get(PROXY_UNIT) != "active" and not self.free(PROXY_PORT):
+            raise AudioError(f"The proxy port {PROXY_PORT} is used by something else")
+        certificate, key = (self._system(path) for path in PROXY_FILES[2:])
+        if certificate.exists() != key.exists():
+            raise AudioError("Only one of the proxy certificate and its key exists; inspect them first")
+        if certificate.exists():
+            self._check_certificate(certificate, key)
+        secrets = self._system(self.web["secrets_dir"])
+        if not secrets.is_dir() or secrets.is_symlink() or secrets.stat().st_uid != self.web["uid"]:
+            raise AudioError(f"The web service's secrets directory {secrets} is missing or not its own; "
+                             "install the web app first")
+        return {"cidrs": self._web_networks() + [self.agent["proxy_host"] + "/32"],
+                "resolvers": self._resolvers(), "certificate": "keep" if certificate.exists() else "create"}
+
+    def _check_certificate(self, certificate: Path, key: Path) -> None:
+        assert self.agent is not None
+        host = self.agent["proxy_host"]
+        for argv, what in (
+                (["openssl", "x509", "-in", str(certificate), "-noout", "-checkip", host], "names another address"),
+                (["openssl", "x509", "-in", str(certificate), "-noout", "-checkend", "2592000"], "expires within 30 days"),
+                (["openssl", "verify", "-CAfile", str(certificate), str(certificate)], "is not self-signed")):
+            code, output = self.run(argv)
+            if code or ("does NOT match" in output):
+                raise AudioError(f"The existing proxy certificate {what}; inspect or replace it by hand")
+        code, public = self.run(["openssl", "x509", "-in", str(certificate), "-noout", "-modulus"])
+        code_key, private = self.run(["openssl", "rsa", "-in", str(key), "-noout", "-modulus"])
+        if code or code_key or public.strip() != private.strip():
+            raise AudioError("The existing proxy certificate and key do not match")
+
+    def _web_networks(self) -> list[str]:
+        """The subnets of the web container's networks: the sources the proxy allows."""
+        assert self.web is not None
+        project = self.web["project"]
+        ids = _checked(self.run, ["docker", "ps", "--quiet", "--filter", f"label=com.docker.compose.project={project}",
+                                  "--filter", "label=com.docker.compose.service=russound-web"],
+                       "Finding the web container").split()
+        if len(ids) != 1:
+            raise AudioError("The web app's container is not running; deploy the web app first")
+        container = json.loads(_checked(self.run, ["docker", "inspect", ids[0]], "Inspecting the web container"))[0]
+        names = sorted(container["NetworkSettings"]["Networks"])
+        networks = json.loads(_checked(self.run, ["docker", "network", "inspect", *names],
+                                       "Inspecting the web container's networks"))
+        import ipaddress
+        subnets = sorted({str(ipaddress.ip_network(config["Subnet"])) for network in networks
+                          for config in (network.get("IPAM", {}).get("Config") or [])
+                          if ipaddress.ip_network(config["Subnet"]).version == 4})
+        if not subnets or any(not ipaddress.ip_network(subnet).is_private for subnet in subnets):
+            raise AudioError("The web container's networks have no private IPv4 subnet")
+        return subnets
+
+    def _resolvers(self) -> list[str]:
+        import ipaddress
+        resolvers: list[str] = []
+        for line in self._system("/etc/resolv.conf").read_text().splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == "nameserver":
+                try:
+                    if ipaddress.ip_address(parts[1]).version == 4 and parts[1] not in resolvers:
+                        resolvers.append(parts[1])
+                except ValueError:
+                    continue
+        if not resolvers:
+            raise AudioError("/etc/resolv.conf names no IPv4 resolver for the egress filter")
+        return resolvers
 
     @property
     def candidate(self) -> dict[str, Any]:
@@ -643,9 +995,21 @@ class AudioDeployment:
 
     def _unchanged(self) -> bool:
         assert self.value is not None
-        present = all(entry["exists"] for entry in self.value["files"] if entry["component"] in ACTIVATED)
-        return (present and self.previous is not None
-                and self.previous["selection"]["candidate"] == self.candidate)
+        present = all(entry["exists"] for entry in self.value["files"] if entry["component"] in self.components)
+        recorded = (self.previous is not None and self.previous["selection"]["candidate"] == self.candidate
+                    and (self.agent is None or self._recorded_facts() == {"spec": self.spec, **self.facts,
+                                                                           "certificate": "keep"}))
+        return present and recorded
+
+    def _recorded_facts(self) -> Any:
+        """The specification and facts the committed activation applied (its asset)."""
+        from tool.deployment_compose import private_read
+        assert self.previous is not None
+        path = self.storage["assets"] / self.previous["selection"]["operation"] / "applied.json"
+        try:
+            return json.loads(private_read(path))
+        except (OSError, ValueError):
+            return None
 
     def review(self) -> dict[str, Any]:
         from tool.deployment_compose import encoded
@@ -654,11 +1018,18 @@ class AudioDeployment:
             raise AudioError("The audio review needs a preflight")
         value = self.value
         components: dict[str, Any] = {}
-        for name in ACTIVATED:
+        for name in self.components:
             entries = [entry for entry in value["files"] if entry["component"] == name]
             if name in ("configuration", "state"):
                 # Kept when present: calibrated gains and runtime state are never overwritten.
                 components[name] = {"keep" if entry["exists"] else "create": [entry["path"]] for entry in entries}
+            elif name == "agent":
+                # The token and the operations database are kept; the unit is regenerated.
+                components[name] = {
+                    "create": [entry["path"] for entry in entries if not entry["exists"]],
+                    "keep": [entry["path"] for entry in entries if entry["exists"] and entry["kind"] == "tree"],
+                    "regenerate": [entry["path"] for entry in entries if entry["exists"] and entry["kind"] == "file"],
+                }
             else:
                 components[name] = {
                     "create": [entry["path"] for entry in entries if not entry["exists"]],
@@ -667,9 +1038,13 @@ class AudioDeployment:
         if self.seeding:
             components["configuration"]["seed"] = "reference hardware profile (" + SEED + ")"
         unchanged = self._unchanged()
-        activated = any(entry["exists"] for entry in value["files"] if entry["component"] in ACTIVATED)
+        activated = any(entry["exists"] for entry in value["files"] if entry["component"] in AUDIO_COMPONENTS)
         mpd_units = [f"mpd_{output}.service" for output in self.ports]
-        again = self._again()
+        start = list(PIPEWIRE_UNITS) + mpd_units + list(CONTROL_UNITS)
+        if self.agent is not None:
+            start += [EGRESS_UNIT, AGENT_UNIT, PROXY_UNIT]
+        else:
+            start += self._again()
         plan: dict[str, Any] = {
             "kind": "audio-activation-review", "host": socket.gethostname(), "operation": self.operation,
             "deployment": self.spec["deployment"], "user": self.spec["user"], "revision": self.revision,
@@ -677,21 +1052,34 @@ class AudioDeployment:
             "mode": "update" if activated else "first-install",
             "recorded": self.previous is not None,
             "outputs": dict(self.ports), "config_sha256": self.config_sha256,
-            "components": components, "untouched": list(LATER) + ["docker", "packages"],
+            "components": components,
+            "untouched": ["docker", "packages"] if self.agent is not None
+                         else list(AGENT_COMPONENTS[:3]) + ["docker", "packages"],
             "units": {"stop": [] if unchanged else sorted(name for name in writer_units(value)
                                                           if value["units"]["user"].get(name) == "active"),
-                      "start": [] if unchanged else list(PIPEWIRE_UNITS) + mpd_units + list(CONTROL_UNITS) + again},
+                      "start": [] if unchanged else start},
             "interruption": "none" if unchanged else INTERRUPTION,
             "scope": {"offhost_free_bytes_required": self.backup_estimate},
             "offhost_backup_required": not unchanged, "automatic_rollback": False,
         }
+        if self.agent is not None:
+            assert self.web is not None
+            plan["agent"] = {
+                "id": self.agent["id"], "listener": f"127.0.0.1:{AGENT_PORT}", "operations": True, "tunein": True,
+                "proxy": f"https://{self.agent['proxy_host']}:{PROXY_PORT}", "allowed_sources": self.facts["cidrs"],
+                "certificate": self.facts["certificate"], "egress_resolvers": self.facts["resolvers"],
+                "web_secrets": [f"{self.web['secrets_dir']}/{self.agent['id']}-playback-token",
+                                f"{self.web['secrets_dir']}/{self.agent['id']}-proxy.crt"],
+            }
         bound = {"plan": plan, "spec": self.spec, "files": value["files"], "units": value["units"],
-                 "enabled": value.get("enabled")}
+                 "enabled": value.get("enabled"), "enabled_system": value.get("enabled_system"), "facts": self.facts}
         return {"plan": plan, "digest": "sha256:" + hashlib.sha256(encoded(bound)).hexdigest()}
 
     def _again(self) -> list[str]:
-        """Units outside this transaction that are stopped for the backup and started again."""
+        """Without an agent specification the agent is not ours: stopped for the backup, started again."""
         assert self.value is not None
+        if self.agent is not None:
+            return []
         return [AGENT_UNIT] if self.value["units"]["user"].get(AGENT_UNIT) == "active" else []
 
     def quiescent(self) -> None:
@@ -726,7 +1114,7 @@ class AudioDeployment:
         private_write(self.asset / "spec.json", self.spec)
         private_write(self.asset / "review.json", review)
         private_write(self.storage["evidence"] / (operation + ".intent.json"), review)
-        self.store.begin(deployment, operation, self.candidate, review["digest"], list(CHECKS),
+        self.store.begin(deployment, operation, self.candidate, review["digest"], list(self.checks_required),
                          expected_committed=self.previous)
         self.store.advance(deployment, operation, "inputs-verified")
         assert self.value is not None
@@ -741,7 +1129,7 @@ class AudioDeployment:
         self.quiescent()
         current = snapshot(self.home, self.spec["user"], self.uid,
                            self.config if self.config.exists() else self.tools / SEED,
-                           run=self.run, system_root=self.system_root)
+                           run=self.run, system_root=self.system_root, web=self._web())
         if current["files"] != reviewed["files"]:
             raise AudioError("The audio files changed while playback stopped; restart it with audio-recover")
         report("Backing up the audio side")
@@ -757,6 +1145,8 @@ class AudioDeployment:
         self.store.advance(deployment, operation, "backup-complete", backup=operation)
         private_write(self.storage["evidence"] / (operation + ".apply-attempt.json"), review)
         self.apply()
+        if self.agent is not None:
+            private_write(self.asset / "applied.json", {"spec": self.spec, **self.facts, "certificate": "keep"})
         self.store.advance(deployment, operation, "apply-complete")
         checks = self.checks(routes=True)
         self.store.advance(deployment, operation, "checks-complete")
@@ -767,7 +1157,7 @@ class AudioDeployment:
                 "backup": {"manifest_sha256": backup.manifest_sha256}, "record": record["snapshot_sha256"]}
 
     def apply(self) -> None:
-        """What the retired ``init,new`` path did, from the staged candidate, as the audio user."""
+        """What the retired ``init,new`` path and the agent, proxy and egress plays did, in one order."""
         from tool.deployment_progress import report
         user, uid = self.spec["user"], self.uid
         venv = self.home / CANDIDATES / self.revision / "venv/bin"
@@ -776,7 +1166,7 @@ class AudioDeployment:
         if not self._linger().exists():
             _checked(self.run, ["loginctl", "enable-linger", user], "Enabling lingering")
         _checked(self.run, ["systemctl", "start", f"user@{uid}.service"], "Starting the user manager")
-        bus = self.system_root / "run/user" / str(uid) / "bus"
+        bus = self._system("/run/user") / str(uid) / "bus"
         deadline = self.clock() + 30
         while not bus.exists():
             if self.clock() >= deadline:
@@ -797,6 +1187,9 @@ class AudioDeployment:
         report("Writing the MPD units", ", ".join(self.ports))
         _checked(self.run_user, [str(venv / "mpd-setup"), "--install", config], "mpd-setup --install")
         _checked(self.run_user, [str(venv / "mpd-supervisor"), "--initialize", config], "mpd-supervisor --initialize")
+        if self.agent is not None:
+            # Before MPD starts, so every instance starts inside the protected slice.
+            self._apply_egress()
         _checked(self.run, _user_systemctl(user, "enable", "--now", META_UNIT), "Starting the MPD meta control")
         _checked(self.run_user, [str(venv / "mpd-setup"), "--restart", config], "Restarting the MPD instances")
         # Routes and gains are verified once before supervision starts, as the retired path did.
@@ -809,29 +1202,163 @@ class AudioDeployment:
                 raise AudioError("Routes and gains are not as configured (mpd-supervisor --once failed)")
             self.sleep(5)
         _checked(self.run, _user_systemctl(user, "enable", "--now", SUPERVISOR_UNIT), "Starting the supervisor")
-        if self._again():
+        if self.agent is not None:
+            self._apply_agent(venv)
+            self._apply_proxy()
+            self._apply_web_secrets()
+        elif self._again():
             _checked(self.run, _user_systemctl(user, "start", *self._again()), "Starting the playback agent again")
 
-    def checks(self, *, routes: bool) -> dict[str, str]:
-        """Every unit active and each MPD answering; failure reports, it never repairs."""
+    def _apply_egress(self) -> None:
         from tool.deployment_progress import report
+        report("Installing the egress filter", ", ".join(self.facts["resolvers"]))
+        user, uid, root, group = self.spec["user"], self.uid, self.system_owner, self.system_group
+        tree = self._system(EGRESS_TREE)
+        ensure_directory(tree, owner=root, group=group, mode=0o755)
+        for relative in sorted({str(Path(item).parent) for item in EGRESS_SOURCES.values()}):
+            directory = tree
+            for part in Path(relative).parts:
+                directory = directory / part
+                ensure_directory(directory, owner=root, group=group, mode=0o755)
+        for source, target in EGRESS_SOURCES.items():
+            install_file(tree / target, (self.tools / source).read_bytes(), owner=root, group=group, mode=0o644,
+                         directory_owner=root, operation=self.operation)
+        units = self.home / ".config/systemd/user"
+        install_file(units / STREAM_SLICE, EGRESS_SLICE, owner=uid, group=self.gid, mode=0o644,
+                     directory_owner=uid, operation=self.operation)
+        for output in self.ports:
+            dropins = units / f"mpd_{output}.service.d"
+            ensure_directory(dropins, owner=uid, group=self.gid, mode=0o755)
+            install_file(dropins / "50-egress.conf", egress_dropin(), owner=uid, group=self.gid, mode=0o644,
+                         directory_owner=uid, operation=self.operation)
+        unit = self._system(EGRESS_FILES[0])
+        install_file(unit, egress_unit(user, uid, self.facts["resolvers"]), owner=root, group=group, mode=0o644,
+                     directory_owner=root, operation=self.operation)
+        _checked(self.run, ["systemd-analyze", "verify", str(unit)], "Checking the egress unit")
+        _checked(self.run, ["systemctl", "daemon-reload"], "Reloading systemd")
+        _checked(self.run, _user_systemctl(user, "daemon-reload"), "Reloading the user units")
+        _checked(self.run, ["systemctl", "enable", EGRESS_UNIT], "Enabling the egress filter")
+        _checked(self.run, ["systemctl", "restart", EGRESS_UNIT], "Starting the egress filter")
+
+    def _apply_agent(self, venv: Path) -> None:
+        import secrets
+        from tool.deployment_inputs import write_file
+        from tool.deployment_progress import report
+        assert self.agent is not None
+        report("Starting the playback agent", self.agent["id"])
+        uid, gid = self.uid, self.gid
+        for relative in (".config/mpdrussoundpi-agent", ".local/state/mpdrussoundpi-agent",
+                         ".local/share/mpdrussoundpi-agent"):
+            path = self.home / relative
+            if not path.parent.exists():
+                _checked(self.run_user, ["mkdir", "-p", str(path.parent)], f"Creating {path.parent}")
+            ensure_directory(path, owner=uid, group=gid, mode=0o700)
+        token = self.home / ".config/mpdrussoundpi-agent/token"
+        if not token.exists():  # an existing token is kept: the web app and the reference Pi use it
+            with checked_directory(token.parent, uid) as parent:
+                write_file(parent, token.name, (secrets.token_urlsafe(48) + "\n").encode(), owner=uid, group=gid,
+                           mode=0o600)
+        install_file(self.home / ".config/systemd/user" / AGENT_UNIT,
+                     agent_unit(self.home, uid, venv, self.agent["id"], self.config), owner=uid, group=gid,
+                     mode=0o600, directory_owner=uid, operation=self.operation)
+        user = self.spec["user"]
+        _checked(self.run, _user_systemctl(user, "daemon-reload"), "Reloading the user units")
+        _checked(self.run, _user_systemctl(user, "enable", AGENT_UNIT), "Enabling the playback agent")
+        _checked(self.run, _user_systemctl(user, "restart", AGENT_UNIT), "Starting the playback agent")
+
+    def _apply_proxy(self) -> None:
+        from tool.deployment_progress import report
+        assert self.agent is not None and self.caddy is not None
+        report("Starting the TLS proxy", f"{self.agent['proxy_host']}:{PROXY_PORT}")
+        root, (caddy_uid, caddy_gid) = self.system_owner, self.caddy
+        caddyfile_path, unit, certificate, key = (self._system(path) for path in PROXY_FILES)
+        ensure_directory(certificate.parent, owner=root, group=caddy_gid, mode=0o750)
+        ensure_directory(self._system("/var/lib/caddy/playback-agent"), owner=caddy_uid, group=caddy_gid, mode=0o750)
+        if self.facts["certificate"] == "create":
+            host = self.agent["proxy_host"]
+            _checked(self.run, ["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-keyout", str(key),
+                                "-out", str(certificate), "-days", "3650", "-subj", f"/CN={host}",
+                                "-addext", f"subjectAltName=IP:{host}",
+                                "-addext", "basicConstraints=critical,CA:TRUE",
+                                "-addext", "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign",
+                                "-addext", "extendedKeyUsage=serverAuth"], "Creating the proxy certificate")
+            for path in (certificate, key):
+                os.chown(path, root, caddy_gid)
+                os.chmod(path, 0o640)
+        self._check_certificate(certificate, key)
+        content = caddyfile(self.agent["proxy_host"], self.facts["cidrs"], PROXY_FILES[2], PROXY_FILES[3])
+        trial = self.asset / "proxy.Caddyfile"
+        trial.write_bytes(content)
+        _checked(self.run, [CADDY, "validate", "--config", str(trial), "--adapter", "caddyfile"],
+                 "Checking the proxy configuration")
+        install_file(caddyfile_path, content, owner=root, group=caddy_gid, mode=0o640, directory_owner=root,
+                     operation=self.operation)
+        install_file(unit, proxy_unit(PROXY_FILES[0]), owner=root, group=self.system_group, mode=0o644,
+                     directory_owner=root,
+                     operation=self.operation)
+        _checked(self.run, ["systemctl", "daemon-reload"], "Reloading systemd")
+        _checked(self.run, ["systemctl", "enable", PROXY_UNIT], "Enabling the TLS proxy")
+        _checked(self.run, ["systemctl", "restart", PROXY_UNIT], "Starting the TLS proxy")
+
+    def _apply_web_secrets(self) -> None:
+        """The web service's copies of the token and the public certificate (read through /run/secrets)."""
+        assert self.agent is not None and self.web is not None
+        secrets_dir = self._system(self.web["secrets_dir"])
+        token = (self.home / ".config/mpdrussoundpi-agent/token").read_bytes()
+        certificate = self._system(PROXY_FILES[2]).read_bytes()
+        for name, content in ((f"{self.agent['id']}-playback-token", token),
+                              (f"{self.agent['id']}-proxy.crt", certificate)):
+            install_file(secrets_dir / name, content, owner=self.web["uid"], group=self.web["gid"], mode=0o400,
+                         directory_owner=self.web["uid"], operation=self.operation)
+
+    def checks(self, *, routes: bool) -> dict[str, str]:
+        """Every unit active, each MPD answering, and with an agent its health through the proxy and the
+        egress filter in place; failure reports, it never repairs."""
+        from tool.deployment_progress import report
+        user = self.spec["user"]
         units = [f"mpd_{output}.service" for output in self.ports] + list(CONTROL_UNITS) + self._again()
+        system: list[str] = []
+        if self.agent is not None:
+            units.append(AGENT_UNIT)
+            system = [EGRESS_UNIT, PROXY_UNIT]
         deadline = self.clock() + CHECK_SECONDS
         while True:
-            states = unit_states(self.spec["user"], self.uid, units, run=self.run)
-            inactive = [name for name in units if states.get(name) != "active"]
-            silent = [output for output, port in self.ports.items() if not self.answers(port)]
-            if (not inactive and not silent) or self.clock() >= deadline:
+            failures = self._failures(user, units, system)
+            if not failures or self.clock() >= deadline:
                 break
             self.sleep(2)
-        if inactive or silent:
-            report("Audio checks failed", ", ".join(inactive + [f"MPD {name}" for name in silent]))
-            raise AudioError("Audio checks failed: " + ", ".join(
-                [f"{name} not active" for name in inactive] + [f"MPD {name} does not answer" for name in silent]))
+        if failures:
+            report("Audio checks failed", ", ".join(failures))
+            raise AudioError("Audio checks failed: " + ", ".join(failures))
         result = {"units": "passed", "mpd": "passed"}
         if routes:
             result["routes"] = "passed"  # verified by apply before the supervisor started
+        if self.agent is not None:
+            result.update(agent="passed", egress="passed")
         return result
+
+    def _failures(self, user: str, units: list[str], system: list[str]) -> list[str]:
+        states = unit_states(user, self.uid, units, run=self.run)
+        failures = [f"{name} not active" for name in units if states.get(name) != "active"]
+        if system:
+            code, output = self.run(["systemctl", "is-active", *system])
+            failures += [f"{name} not active" for name, state in zip(system, output.split()) if state != "active"]
+        failures += [f"MPD {name} does not answer" for name, port in self.ports.items() if not self.answers(port)]
+        if self.agent is not None:
+            token = (self.home / ".config/mpdrussoundpi-agent/token").read_text().strip() \
+                if (self.home / ".config/mpdrussoundpi-agent/token").exists() else ""
+            url = f"https://{self.agent['proxy_host']}:{PROXY_PORT}"
+            if not self.health(url, token, self._system(PROXY_FILES[2])):
+                failures.append(f"agent health through {url} is not ok")
+            code, _ = self.run([NFT, "list", "table", "inet", EGRESS_TABLE])
+            if code:
+                failures.append(f"nftables table {EGRESS_TABLE} is missing")
+            mpd_units = [f"mpd_{output}.service" for output in self.ports]
+            code, output = self.run(_user_systemctl(user, "show", "--property=Slice", "--value", *mpd_units))
+            slices = output.split()
+            if slices != [STREAM_SLICE] * len(mpd_units):
+                failures.append("MPD does not run inside " + STREAM_SLICE)
+        return failures
 
 
 def recovery_assets(path: Path, operation: str, checksum: str) -> dict[str, Any]:
@@ -847,7 +1374,9 @@ def recovery_assets(path: Path, operation: str, checksum: str) -> dict[str, Any]
         return json.loads((path / entry["blob"]).read_bytes())
     record, spec = value(RECORD_FILE), specification(value("spec.json"))
     fields = {"schema_version", "kind", "operation", "user", "uid", "manifest_sha256", "sources", "sides",
-              "absent", "active", "enabled", "units", "snapshot_sha256"}
+              "absent", "active", "enabled", "enabled_system", "web_uid", "units", "snapshot_sha256"}
+    if isinstance(record, dict) and set(record) == fields - {"enabled_system", "web_uid"}:
+        record = {**record, "enabled_system": [], "web_uid": None}  # a backup from before A4
     if (not isinstance(record, dict) or set(record) != fields or record["kind"] != "audio-backup"
             or record["operation"] != operation or record["user"] != spec["user"]
             or record["manifest_sha256"] is not None

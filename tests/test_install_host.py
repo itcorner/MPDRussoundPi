@@ -88,8 +88,10 @@ class InstallHostTests(unittest.TestCase):
         folder = install_host.init("musicpi", "192.168.1.105", "musicpi", base=self.base, run=fake_run(),
                                    confirm=lambda address, value: True)
         spec = json.loads((folder / "audio.json").read_text())
-        self.assertEqual(audio_specification(spec), {"schema_version": 1, "deployment": "russound-audio",
-                                                     "user": "musicpi"})
+        self.assertEqual(audio_specification(spec), {
+            "schema_version": 2, "deployment": "russound-audio", "user": "musicpi",
+            "agent": {"id": "musicpi", "proxy_host": "192.168.1.105"},
+            "web": {"project": "russound", "secrets_dir": "/srv/russound/secrets", "uid": 1000, "gid": 1000}})
         with self.assertRaisesRegex(install_host.HostError, "already exists"):
             install_host.add_audio("musicpi", self.base)
         (folder / "audio.json").unlink()  # a folder from before audio.json existed
@@ -97,6 +99,22 @@ class InstallHostTests(unittest.TestCase):
         self.assertEqual((folder / "audio.json").stat().st_mode & 0o777, 0o600)
         with self.assertRaisesRegex(install_host.HostError, "run 'init' first"):
             install_host.add_audio("otherpi", self.base)
+
+    def test_an_audio_only_specification_is_moved_aside_for_the_agent(self):
+        folder = install_host.init("musicpi", "192.168.1.105", "musicpi", base=self.base, run=fake_run(),
+                                   confirm=lambda address, value: True)
+        first = '{"schema_version": 1, "deployment": "russound-audio", "user": "musicpi"}\n'
+        (folder / "audio.json").write_text(first)
+        install_host.add_audio("musicpi", self.base)
+        self.assertEqual((folder / "audio.json.schema-1").read_text(), first)
+        self.assertEqual(json.loads((folder / "audio.json").read_text())["schema_version"], 2)
+        (folder / "audio.json").write_text(first)
+        with self.assertRaisesRegex(install_host.HostError, "already exists"):
+            install_host.add_audio("musicpi", self.base)  # the moved-aside copy is never replaced
+
+    def test_a_dns_address_gives_an_audio_only_specification(self):
+        self.assertEqual(install_host.audio_spec("musicpi", "musicpi.local", "musicpi", install_host.target()),
+                         {"schema_version": 1, "deployment": "russound-audio", "user": "musicpi"})
 
     def test_show_lists_the_paths(self):
         install_host.init("musicpi", "192.168.1.105", "musicpi", base=self.base, run=fake_run(),
