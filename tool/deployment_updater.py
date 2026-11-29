@@ -18,7 +18,9 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
   without a playback agent (installer plan, H1). Cached; a request never probes.
 - ``parts_check``: compare the installed tooling and audio side with the channel's newest
   commit in the background (installer A6a, ``tool.update_parts``); ``status`` reports the
-  result as ``parts``. Read-only: nothing is installed or reserved.
+  result as ``parts``. Read-only: nothing is installed or reserved. The updater also compares
+  by itself a minute after it starts and then every 15 minutes (never during an operation),
+  so a new commit shows up for everyone, not only after an administrator's page asked.
 - ``tooling_review`` and ``tooling_restore``: update the tooling to the channel's newest commit
   (only when a part changed, ``tool.update_parts``) or switch back to the previous one, with
   the same review, approval and window as image updates (``approve`` and ``cancel``), by
@@ -114,6 +116,9 @@ PROGRESS_STEPS = 5
 PROGRESS_FROM_PENDING = {"prepared": 1, "inputs-verified": 2, "backup-complete": 3, "apply-complete": 4,
                          "checks-complete": 5}
 PROGRESS_INTERVAL = 2.0
+# The updater compares the parts by itself (installer A6): soon after it starts, then regularly.
+PARTS_FIRST_SECONDS = 60.0
+PARTS_INTERVAL_SECONDS = 15 * 60.0
 SETTLED = ("The updater restarted during the last operation. The Pi has no unfinished operation now (it was "
            "recovered or never changed anything), so you can update again.")
 
@@ -671,6 +676,15 @@ class Updater:
         threading.Thread(target=self._run_parts, daemon=True, name="updater-parts").start()
         return {"accepted": True}
 
+    def refresh_parts(self, stop: threading.Event, *, first: float = PARTS_FIRST_SECONDS,
+                      interval: float = PARTS_INTERVAL_SECONDS) -> None:
+        """Compare the parts regularly; skipped while an update or system operation runs."""
+        delay = first
+        while not stop.wait(delay):
+            delay = interval
+            if not self.busy() and not self._system_busy():
+                self.parts_check()
+
     def _run_parts(self) -> None:
         source = self._parts_source
         channel = self.channel()
@@ -1142,6 +1156,8 @@ def main(argv: list[str] | None = None) -> int:
     updater.system = SystemUpdates(evidence, ROOT / "system.json", deployment_clear=updater.deployment_clear,
                                    other_busy=updater.busy, gate=gate)
     updater.system.start_background()
+    threading.Thread(target=updater.refresh_parts, args=(threading.Event(),), daemon=True,
+                     name="updater-parts-refresh").start()
     try:
         # The same collector as the playback agent; it never reports host name, MAC or Wi-Fi name.
         from mpdrussoundpi.russound.lib.hostinfo import HostCollector
