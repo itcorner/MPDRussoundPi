@@ -202,6 +202,20 @@ class UpdateFlowTests(Fixture):
         self.assertEqual(restore_request, {"action": "recover", "deployment": "russound-dev", "operation": operation})
         self.assertEqual(recovery, {"recovery": self.evidence / operation, "recovery_checksum": "d" * 64})
 
+    def test_a_refusal_before_approval_names_the_targets_reason(self):
+        # The target refused in its preflight: nothing was changed, and the page shows why.
+        refusal = "Service identity lacks required access to runtime data or protected inputs"
+        for reason, expected in ((refusal, f"nothing was changed. Reason: {refusal}."),
+                                 (None, "nothing was changed. The reason is in the updater's evidence on the Pi.")):
+            with self.subTest(reason=reason):
+                def refused(request, approve, evidence, **recovery):
+                    raise ChannelError("Target operation failed", reason)
+                updater = self.make(transaction=refused)
+                updater.handle({"op": "review", "actor": ACTOR})
+                status = self.wait_for(updater, "failed_before_interruption")
+                self.assertTrue(status["error"].startswith("The update stopped before anything was interrupted; "))
+                self.assertTrue(status["error"].endswith(expected), status["error"])
+
     def test_a_failure_before_approval_offers_no_restore(self):
         def unresolvable(gateway, platform, channel="dev"):
             raise ValueError("Registry metadata request failed")

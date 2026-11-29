@@ -517,8 +517,8 @@ Collected 2026-11-29; each is small and independent unless noted.
   recompile from the readable `.py` files), but untidy. Fix: one line in the
   unit, `Environment=PYTHONDONTWRITEBYTECODE=1` or a `PYTHONPYCACHEPREFIX`
   below `/var/cache/mpdrussoundpi-updater`.
-- **Name the reason when an update stops before any interruption** (Status
-  page and updater messages).
+- ~~Name the reason when an update stops before any interruption~~ (done
+  2026-11-29: the target's own refusal reaches the Status page).
 - **Progress lines for recovery and native operations**, like the deploy has.
 - **Web UI certificate follows the addresses** and **web to agent path by
   name**: designs in the [network relocation idea](general_idea_network-relocation.md)
