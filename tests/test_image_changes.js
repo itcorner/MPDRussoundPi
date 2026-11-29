@@ -109,10 +109,14 @@ test("the input lists cover everything the Dockerfiles copy", async () => {
   }
 });
 
-test("the workflow builds and publishes only after the decision", () => {
+test("the workflow builds after the decision and publishes only after the validation", () => {
   const workflow = readFileSync(path.join(root, ".github/workflows/images-build-only.yml"), "utf8");
-  assert.match(workflow, /\n  images:\n    needs: \[validation, policy, changes\]\n    if: needs\.changes\.outputs\.build == 'true'\n/);
-  assert.match(workflow, /\n  publish-development:\n    needs: \[policy, images\]\n/);
+  // Builds run while the validation runs; every publication job waits for it.
+  assert.match(workflow, /\n  images:\n    needs: \[policy, changes\]\n    if: needs\.changes\.outputs\.build == 'true'\n/);
+  for (const job of ["publication-plan", "publish-development", "publish-release"]) {
+    assert.match(workflow, new RegExp(`\\n  ${job}:\\n    needs: \\[validation, policy, images\\]\\n`),
+      `${job} waits for the validation`);
+  }
   const changesJob = workflow.slice(workflow.indexOf("\n  changes:"), workflow.indexOf("\n  images:"));
   assert.match(changesJob, /node tool\/ci\/image-changes\.mjs/);
   assert.doesNotMatch(changesJob, /\$\{\{\s*secrets\./);
