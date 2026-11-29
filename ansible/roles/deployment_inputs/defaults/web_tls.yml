@@ -12,6 +12,7 @@ web_tls_upstream_port: 8000
 web_tls_admin_port: 2021
 # Server certificate names; the first DNS name is the address shown to users.
 web_tls_dns_names: "{{ [ansible_facts['hostname'] ~ '.local', ansible_facts['hostname']] }}"
+# The fallback: the certificate tool uses the Pi's current addresses (--detect-addresses).
 web_tls_ip_addresses: "{{ [ansible_host] }}"
 # CA name constraints, fixed when the CA is created (never changed afterwards).
 web_tls_permitted_dns: "{{ web_tls_dns_names }}"

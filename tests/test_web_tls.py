@@ -152,6 +152,56 @@ class WebTlsTests(unittest.TestCase):
         # Not a reload: Caddy 2.6 ignores a reload with unchanged configuration (found on the Pi).
         self.assertEqual(restarts, [["systemctl", "restart", "web-proxy.service"]])
 
+    def addresses(self, *pairs):
+        """``ip -j -4 address`` output for (interface, address) pairs."""
+        return json.dumps([{"ifname": name, "addr_info": [{"family": "inet", "local": address}]}
+                           for name, address in pairs])
+
+    def detect(self, ip_output, *extra):
+        real = subprocess.run
+
+        def run(argv, **kwargs):
+            if argv[0] == "ip":
+                return subprocess.CompletedProcess(argv, 0, stdout=ip_output, stderr="")
+            if argv[0] == "systemctl":
+                return subprocess.CompletedProcess(argv, 0)
+            return real(argv, **kwargs)
+
+        with mock.patch.object(web_tls.subprocess, "run", side_effect=run):
+            return ensure(self.dir, "--detect-addresses", *extra)
+
+    def test_detected_addresses_are_ethernet_and_wifi_in_private_ranges(self):
+        output = self.addresses(("eth0", "192.168.1.97"), ("wlan0", "192.168.1.105"), ("docker0", "172.17.0.1"),
+                                ("br-40a3d4d35b89", "172.18.0.1"), ("veth1", "10.0.0.9"), ("end0", "8.8.8.8"),
+                                ("enx001122", "10.1.2.3"))
+        with mock.patch.object(web_tls.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, stdout=output, stderr="")):
+            self.assertEqual(web_tls.detected_addresses(list(web_tls.PRIVATE_RANGES)),
+                             ["10.1.2.3", "192.168.1.105", "192.168.1.97"])
+        for broken in (subprocess.CompletedProcess([], 1, stdout="", stderr="no ip"),
+                       subprocess.CompletedProcess([], 0, stdout="not json", stderr="")):
+            with mock.patch.object(web_tls.subprocess, "run", return_value=broken):
+                self.assertEqual(web_tls.detected_addresses(list(web_tls.PRIVATE_RANGES)), [])
+
+    def test_a_new_address_is_added_and_a_vanished_one_kept_until_renewal(self):
+        first = self.detect(self.addresses(("wlan0", "192.168.1.105")))
+        self.assertEqual(first["server"]["ips"], ["192.168.1.105"])
+        plugged = self.detect(self.addresses(("eth0", "192.168.1.97"), ("wlan0", "192.168.1.105")))
+        self.assertEqual((plugged["reason"], plugged["server"]["ips"]), ("address added", ["192.168.1.105", "192.168.1.97"]))
+        dropped = self.detect(self.addresses(("eth0", "192.168.1.97")))
+        self.assertFalse(dropped["server_issued"], "a vanished address is no reason to re-issue")
+        self.assertEqual(dropped["server"]["ips"], ["192.168.1.105", "192.168.1.97"])
+        moved = self.detect(self.addresses(("eth0", "192.168.1.50")))
+        self.assertEqual(moved["server"]["ips"], ["192.168.1.105", "192.168.1.50", "192.168.1.97"])
+        renewed = self.detect(self.addresses(("eth0", "192.168.1.50")), "--renew-days", "398", "--days", "400")
+        self.assertEqual(renewed["server"]["ips"], ["192.168.1.50"], "the regular renewal drops stale addresses")
+        status = json.loads((self.dir / "public/status.json").read_text())
+        self.assertEqual(status["server_ips"], ["192.168.1.50"])
+
+    def test_without_a_detected_address_the_play_values_are_used(self):
+        report = self.detect(self.addresses(("docker0", "172.17.0.1")))
+        self.assertEqual(report["server"]["ips"], ["192.168.1.105"])
+
     def test_input_validation(self):
         for value in ("bad name", "-x.local", "1.2.3"):
             with self.subTest(value=value), self.assertRaises(TlsError):

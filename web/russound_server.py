@@ -1294,7 +1294,10 @@ class RussoundHTTPServer:
         except (OSError, ValueError, KeyError, TypeError):
             return {"status": "unavailable"}
         days = int((expires - datetime.now(timezone.utc)).total_seconds() // 86400)
-        return {"status": "ok", "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"), "days_left": days}
+        names = [str(item) for key in ("server_dns", "server_ips") for item in (data.get(key) or [])
+                 if isinstance(item, str) and len(item) <= 253][:16]
+        return {"status": "ok", "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"), "days_left": days,
+                "names": names}
 
     def _admin_failure(self, result: str, retry: int) -> Response:
         status, code, message = {
