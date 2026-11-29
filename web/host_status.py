@@ -13,7 +13,11 @@ import ipaddress
 import re
 from typing import Any, Callable, cast
 
-SECTIONS = ("system", "cpu", "memory", "temperature", "power", "disk", "network", "clock")
+SECTIONS = ("system", "cpu", "memory", "temperature", "power", "disk", "network", "clock", "interfaces")
+# Sections an older agent does not send yet: shown as not reported, not as an error.
+OPTIONAL_SECTIONS = frozenset({"interfaces"})
+MAX_INTERFACES = 4
+INTERFACE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 PROBE_STATUSES = frozenset({"ok", "error", "pending", "unsupported"})
 THROTTLE_FLAGS = ("under_voltage", "frequency_capped", "throttled", "soft_temperature_limit")
 MAX_ADDRESSES = 8
@@ -171,13 +175,36 @@ def _network(value: object) -> dict[str, Any]:
     }
 
 
+def _interfaces(value: object) -> dict[str, Any]:
+    items = _only(value, {"interfaces"})["interfaces"]
+    if not isinstance(items, list) or len(cast(list[Any], items)) > MAX_INTERFACES:
+        raise Invalid("interfaces")
+    result = []
+    for item in cast(list[Any], items):
+        fields = _only(item, {"name", "type", "state", "default_route", "addresses", "speed_mbps", "wifi"})
+        if (not isinstance(fields["name"], str) or INTERFACE_NAME.fullmatch(fields["name"]) is None
+                or fields["type"] not in ("wifi", "ethernet") or fields["state"] not in ("connected", "disconnected")):
+            raise Invalid("interface")
+        addresses = fields["addresses"]
+        if addresses is not None and (not isinstance(addresses, list) or len(cast(list[Any], addresses)) > MAX_ADDRESSES):
+            raise Invalid("addresses")
+        result.append({
+            "name": fields["name"], "type": fields["type"], "state": fields["state"],
+            "default_route": _boolean(fields["default_route"]),
+            "addresses": None if addresses is None else [_address(entry) for entry in cast(list[Any], addresses)],
+            "speed_mbps": _optional(lambda entry: _integer(entry, 1, 1_000_000), fields["speed_mbps"]),
+            "wifi": _optional(_wifi, fields["wifi"]),
+        })
+    return {"interfaces": result}
+
+
 def _clock(value: object) -> dict[str, Any]:
     return {"synchronized": _boolean(_only(value, {"synchronized"})["synchronized"])}
 
 
 VALUE_CHECKS: dict[str, Callable[[object], dict[str, Any]]] = {
     "system": _system, "cpu": _cpu, "memory": _memory, "temperature": _temperature,
-    "power": _power, "disk": _disk, "network": _network, "clock": _clock,
+    "power": _power, "disk": _disk, "network": _network, "clock": _clock, "interfaces": _interfaces,
 }
 
 
@@ -206,7 +233,9 @@ def _probe(name: str, probe: object) -> dict[str, Any]:
 
 def validate_host_response(response: dict[str, Any]) -> dict[str, Any]:
     """Sanitized sections of a ``/v1/host`` response (identity is checked by the caller)."""
-    return {name: _probe(name, response.get(name)) for name in SECTIONS}
+    return {name: _probe(name, response.get(name)) if name in response or name not in OPTIONAL_SECTIONS
+            else {"status": "unsupported", "age_ms": None, "stale": True, "error": None, "value": None}
+            for name in SECTIONS}
 
 
 # ------------------------------------------------------------ assessment
@@ -327,9 +356,38 @@ def view(sections: dict[str, Any], assessment: dict[str, dict[str, str]]) -> dic
             assessment["power"]["level"], "power")
     if disk:
         row("Disk", f"{_size(disk['free_bytes'])} free of {_size(disk['total_bytes'])}")
+    interfaces = (_value(sections, "interfaces") or {}).get("interfaces")
     if network:
         kind = {"wifi": "Wi-Fi", "ethernet": "Ethernet", "other": "Other", None: "none"}[network["interface_type"]]
         row("Network", f"{kind}, {assessment['network']['label']}", assessment["network"]["level"], "network")
+    if interfaces:
+        # One row per physical interface (the agent's interfaces section): its state, whether it carries
+        # the default route, its addresses and its link; the uplink's own rows below would repeat it.
+        for item in interfaces:
+            kind = "Wi-Fi" if item["type"] == "wifi" else "Ethernet"
+            parts = ["connected" if item["state"] == "connected" else "not connected"]
+            if item["default_route"]:
+                parts.append("default route")
+            if item["addresses"]:
+                parts.append(", ".join(f"{entry['address']}/{entry['prefix']}" for entry in item["addresses"]))
+            elif item["state"] == "connected":
+                parts.append("no address" if item["addresses"] == [] else "addresses unavailable")
+            if item["speed_mbps"]:
+                parts.append(f"{item['speed_mbps']} Mbit/s")
+            link = item["wifi"]
+            level = ""
+            if link:
+                dbm = link["signal_dbm"]
+                if dbm is not None:
+                    quality = "good" if dbm >= WIFI_GOOD_DBM else "fair" if dbm >= WIFI_FAIR_DBM else "weak"
+                    parts.append(f"{dbm} dBm ({quality})")
+                    level = "ok" if dbm >= WIFI_GOOD_DBM else "warning"
+                parts += ([f"{link['link_rate_mbps']:g} Mbit/s"] if link["link_rate_mbps"] is not None else []) + (
+                    [link["band"]] if link["band"] else [])
+            if item["state"] == "connected" and not level:
+                level = "ok"
+            row(f"{kind} ({item['name']})", ", ".join(parts), level, "network")
+    elif network:
         if network["addresses"] is None:
             row("Addresses", "unavailable", topic="network")
         elif network["addresses"]:

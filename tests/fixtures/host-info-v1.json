@@ -5,63 +5,191 @@
     "epoch": "3108146afc394bafa142cc98f7e5d2a6",
     "snapshot_at": "2026-11-21T10:00:05Z",
     "system": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:00Z", "observed_at": "2026-11-21T10:00:00Z",
-      "age_ms": 5000, "stale": false, "error": null, "last_known": null,
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:00Z",
+      "observed_at": "2026-11-21T10:00:00Z",
+      "age_ms": 5000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
       "value": {
-        "model": "Raspberry Pi 4 Model B Rev 1.5", "os": "Debian GNU/Linux 13 (trixie)",
-        "kernel": "6.18.29+rpt-rpi-v8", "uptime_seconds": 437704, "cores": 4
+        "model": "Raspberry Pi 4 Model B Rev 1.5",
+        "os": "Debian GNU/Linux 13 (trixie)",
+        "kernel": "6.18.29+rpt-rpi-v8",
+        "uptime_seconds": 437704,
+        "cores": 4
       }
     },
     "cpu": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:03Z", "observed_at": "2026-11-21T10:00:03Z",
-      "age_ms": 2000, "stale": false, "error": null, "last_known": null,
-      "value": {"cores": 4, "load": [1.31, 1.03, 0.96], "busy_percent": 33.4, "frequency_mhz": 1800}
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:03Z",
+      "observed_at": "2026-11-21T10:00:03Z",
+      "age_ms": 2000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
+      "value": {
+        "cores": 4,
+        "load": [
+          1.31,
+          1.03,
+          0.96
+        ],
+        "busy_percent": 33.4,
+        "frequency_mhz": 1800
+      }
     },
     "memory": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:03Z", "observed_at": "2026-11-21T10:00:03Z",
-      "age_ms": 2000, "stale": false, "error": null, "last_known": null,
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:03Z",
+      "observed_at": "2026-11-21T10:00:03Z",
+      "age_ms": 2000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
       "value": {
-        "total_bytes": 949702656, "available_bytes": 463306752,
-        "swap_total_bytes": 948957184, "swap_used_bytes": 258654208
+        "total_bytes": 949702656,
+        "available_bytes": 463306752,
+        "swap_total_bytes": 948957184,
+        "swap_used_bytes": 258654208
       }
     },
     "temperature": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:03Z", "observed_at": "2026-11-21T10:00:03Z",
-      "age_ms": 2000, "stale": false, "error": null, "last_known": null,
-      "value": {"celsius": 44.3}
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:03Z",
+      "observed_at": "2026-11-21T10:00:03Z",
+      "age_ms": 2000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
+      "value": {
+        "celsius": 44.3
+      }
     },
     "power": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:00Z", "observed_at": "2026-11-21T10:00:00Z",
-      "age_ms": 5000, "stale": false, "error": null, "last_known": null,
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:00Z",
+      "observed_at": "2026-11-21T10:00:00Z",
+      "age_ms": 5000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
       "value": {
         "raw": "0x0",
-        "now": {"under_voltage": false, "frequency_capped": false, "throttled": false, "soft_temperature_limit": false},
-        "since_boot": {"under_voltage": false, "frequency_capped": false, "throttled": false, "soft_temperature_limit": false}
+        "now": {
+          "under_voltage": false,
+          "frequency_capped": false,
+          "throttled": false,
+          "soft_temperature_limit": false
+        },
+        "since_boot": {
+          "under_voltage": false,
+          "frequency_capped": false,
+          "throttled": false,
+          "soft_temperature_limit": false
+        }
       }
     },
     "disk": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:00Z", "observed_at": "2026-11-21T10:00:00Z",
-      "age_ms": 5000, "stale": false, "error": null, "last_known": null,
-      "value": {"total_bytes": 62239682560, "free_bytes": 40565358592}
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:00Z",
+      "observed_at": "2026-11-21T10:00:00Z",
+      "age_ms": 5000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
+      "value": {
+        "total_bytes": 62239682560,
+        "free_bytes": 40565358592
+      }
     },
     "network": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:00Z", "observed_at": "2026-11-21T10:00:00Z",
-      "age_ms": 5000, "stale": false, "error": null, "last_known": null,
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:00Z",
+      "observed_at": "2026-11-21T10:00:00Z",
+      "age_ms": 5000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
       "value": {
-        "state": "connected", "interface_type": "wifi",
-        "addresses": [{"family": 4, "address": "192.168.1.105", "prefix": 24}],
-        "wifi": {"signal_dbm": -76, "link_rate_mbps": 270.0, "band": "5 GHz"}
+        "state": "connected",
+        "interface_type": "wifi",
+        "addresses": [
+          {
+            "family": 4,
+            "address": "192.168.1.105",
+            "prefix": 24
+          }
+        ],
+        "wifi": {
+          "signal_dbm": -76,
+          "link_rate_mbps": 270.0,
+          "band": "5 GHz"
+        }
       }
     },
     "clock": {
-      "status": "ok", "attempted_at": "2026-11-21T10:00:00Z", "observed_at": "2026-11-21T10:00:00Z",
-      "age_ms": 5000, "stale": false, "error": null, "last_known": null,
-      "value": {"synchronized": true}
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:00Z",
+      "observed_at": "2026-11-21T10:00:00Z",
+      "age_ms": 5000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
+      "value": {
+        "synchronized": true
+      }
+    },
+    "interfaces": {
+      "status": "ok",
+      "attempted_at": "2026-11-21T10:00:00Z",
+      "observed_at": "2026-11-21T10:00:00Z",
+      "age_ms": 5000,
+      "stale": false,
+      "error": null,
+      "last_known": null,
+      "value": {
+        "interfaces": [
+          {
+            "name": "eth0",
+            "type": "ethernet",
+            "state": "disconnected",
+            "default_route": false,
+            "addresses": [],
+            "speed_mbps": null,
+            "wifi": null
+          },
+          {
+            "name": "wlan0",
+            "type": "wifi",
+            "state": "connected",
+            "default_route": true,
+            "addresses": [
+              {
+                "family": 4,
+                "address": "192.168.1.105",
+                "prefix": 24
+              }
+            ],
+            "speed_mbps": null,
+            "wifi": {
+              "signal_dbm": -76,
+              "link_rate_mbps": 270.0,
+              "band": "5 GHz"
+            }
+          }
+        ]
+      }
     }
   },
   "forbidden_text": [
-    "88:a2:9e:a7:8d:2e", "heimnetz", "b78f85f7-9a0b-449e-93b3-73b8db16f929", "4f2c9a1e5d3b4a6f8c7e0d1b2a3c4d5e",
-    "musicpi-secret-host", "\"192.168.1.1\"", "10000000abcdef"
+    "88:a2:9e:a7:8d:2e",
+    "heimnetz",
+    "b78f85f7-9a0b-449e-93b3-73b8db16f929",
+    "4f2c9a1e5d3b4a6f8c7e0d1b2a3c4d5e",
+    "musicpi-secret-host",
+    "\"192.168.1.1\"",
+    "10000000abcdef"
   ],
   "sources": {
     "/proc/loadavg": "1.31 1.03 0.96 3/464 1272097\n",
@@ -81,7 +209,8 @@
     "/sys/class/net/wlan0/address": "88:a2:9e:a7:8d:2e\n",
     "/etc/machine-id": "4f2c9a1e5d3b4a6f8c7e0d1b2a3c4d5e\n",
     "/etc/hostname": "musicpi-secret-host\n",
-    "/proc/sys/kernel/random/boot_id": "b78f85f7-9a0b-449e-93b3-73b8db16f929\n"
+    "/proc/sys/kernel/random/boot_id": "b78f85f7-9a0b-449e-93b3-73b8db16f929\n",
+    "/sys/class/net/eth0/operstate": "down\n"
   },
   "commands": {
     "vcgencmd get_throttled": "throttled=0x0\n",
