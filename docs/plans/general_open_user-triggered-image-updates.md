@@ -356,7 +356,19 @@ operator.
     restore, and never loops (guarded per page and per tab). Confirmed by the
     user with the web update over HTTPS on 2026-11-24.
 
-### Follow-up: name the reason when an update stops before any interruption (open)
+### Follow-up: name the reason when an update stops before any interruption (done 2026-11-29)
+
+**Implemented:** the target's error event carries `reason`, the short text of a
+refusal raised by the deployment tools' own error classes (`tool.*`, all
+`ValueError`); system and foreign errors send none. Absolute paths are shortened
+to their last part, control characters removed, at most 240 characters
+(`tool/deployment_channel.public_reason`); the controller checks it again
+(`received_reason`) and keeps it on `ChannelError.reason`, also through the SSH
+wrapper. The updater's error reads "The update stopped before anything was
+interrupted; nothing was changed. Reason: …" (or names the evidence on the Pi
+when there is no reason); a failure after the interruption and a failed restore
+carry the reason the same way. The Status page already shows the error text.
+Original note:
 
 Noted 2026-11-29 on the freshly installed Pi: three update attempts ended with
 only "The update stopped before anything was interrupted." The actual reason

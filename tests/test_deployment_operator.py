@@ -160,7 +160,8 @@ class OperatorContractTests(unittest.TestCase):
                                   bundle=None, backup=None, backup_sha256=None)
         operation = str(uuid4())
         log = self.storage["evidence"] / (operation + ".ssh.log")
-        failure = ChannelError("Target operation failed; keep private evidence and inspect pending state before recovery")
+        failure = ChannelError("Target operation failed; keep private evidence and inspect pending state before recovery",
+                               "a refusal")
         with patch("tool.deployment_operator.subprocess.Popen") as popen, \
                 patch("tool.deployment_operator.controller", side_effect=failure), \
                 patch("tool.deployment_operator.threading.Timer"), \
@@ -169,6 +170,7 @@ class OperatorContractTests(unittest.TestCase):
             remote(args, {"action": "deploy", "operation": operation}, timeout_seconds=60)
         self.assertEqual(str(raised.exception), f"{failure} (target messages: {log})")
         self.assertIs(raised.exception.__cause__, failure)
+        self.assertEqual(raised.exception.reason, "a refusal", "the target's reason survives the SSH wrapper")
         self.assertEqual(log.stat().st_mode & 0o777, 0o600, "the named log stays private")
         argv = ["deployment_operator", "resume-original", "--host", "127.0.0.1", "--user", "fixture",
                 "--known-hosts", "known_hosts", "--evidence", "evidence", "--deployment", "fixture",

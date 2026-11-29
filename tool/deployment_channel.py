@@ -17,7 +17,50 @@ from tool.deployment_state import operation_id
 
 
 class ChannelError(ValueError):
-    """Transport is incomplete or uncertain; retain both endpoints."""
+    """Transport is incomplete or uncertain; retain both endpoints.
+
+    ``reason``: the target's own short refusal, when it sent one (``error_event``).
+    """
+
+    def __init__(self, message: str, reason: str | None = None):
+        super().__init__(message)
+        self.reason = reason
+
+
+REASON_LIMIT = 240
+_ABSOLUTE_PATH = re.compile(r"(?<![\w.])/(?:[\w.@+-]+/)+([\w.@+-]+)")
+
+
+def public_reason(error: BaseException) -> str | None:
+    """A refusal written by this tooling, safe to show on the Status page; None for anything else.
+
+    Only the deployment tools' own error classes (``tool.*``, all ``ValueError``) carry texts we
+    wrote; system errors and foreign exceptions may contain anything and stay in the evidence.
+    Absolute paths are shortened to their last part, control characters and long texts cut.
+    """
+    if not isinstance(error, ValueError) or not type(error).__module__.startswith("tool."):
+        return None
+    text = " ".join(str(error).split())
+    text = _ABSOLUTE_PATH.sub(lambda match: "…/" + match.group(1), text)
+    text = "".join(character for character in text if character.isprintable())
+    if not text:
+        return None
+    return text if len(text) <= REASON_LIMIT else text[:REASON_LIMIT - 1].rstrip() + "…"
+
+
+def error_event(error: BaseException) -> dict[str, Any]:
+    """The target's error event: the public reason, when there is one."""
+    reason = public_reason(error)
+    return {"event": "error", **({"reason": reason} if reason else {})}
+
+
+def received_reason(event: dict[str, Any]) -> str | None:
+    """The reason of a received error event, re-checked (the other end is not trusted blindly)."""
+    reason = event.get("reason")
+    if not isinstance(reason, str):
+        return None
+    text = "".join(character for character in " ".join(reason.split()) if character.isprintable())
+    return text[:REASON_LIMIT] or None
 
 
 BACKUP_HEADROOM = 64 * 1024**2

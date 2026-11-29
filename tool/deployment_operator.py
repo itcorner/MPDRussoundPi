@@ -16,7 +16,8 @@ from typing import Any, Callable, Generator
 from uuid import uuid4
 
 from tool.deployment_backup import FileBackup
-from tool.deployment_channel import Channel, ChannelError, portable_backup, receive_backup, send_backup
+from tool.deployment_channel import (Channel, ChannelError, error_event, portable_backup, receive_backup,
+                                     received_reason, send_backup)
 from tool.deployment_compose import ComposeDeployment, ComposeError, encoded, paths, private_read, private_write
 from tool.deployment_files import checked_directory, is_mapping
 from tool.deployment_inputs import read_file, write_file
@@ -466,7 +467,9 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
             progress("Done", None)
             return event
         elif event.get("event") == "error":
-            raise ChannelError("Target operation failed; keep private evidence and inspect pending state before recovery")
+            reason = received_reason(event)
+            raise ChannelError("Target operation failed" + (f" ({reason})" if reason else "")
+                               + "; keep private evidence and inspect pending state before recovery", reason)
         else:
             raise ChannelError("Unexpected deployment response; inspect target state without retrying")
 
@@ -554,7 +557,7 @@ def remote(args: argparse.Namespace, request: dict[str, Any], *,
                 return result
             except ChannelError as error:
                 # The target's own reason (for example a held operator lock) is only in its stderr.
-                raise ChannelError(f"{error} (target messages: {log_path})") from error
+                raise ChannelError(f"{error} (target messages: {log_path})", error.reason) from error
             finally:
                 timer.cancel()
                 if process.poll() is None:
@@ -621,8 +624,8 @@ def main() -> int:
             try:
                 with operator_lock(storage["evidence"]):
                     serve(channel, storage)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                channel.send({"event": "error"})
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                channel.send(error_event(error))
                 raise
         else:
             if not all((args.host, args.user, args.known_hosts, args.evidence)):

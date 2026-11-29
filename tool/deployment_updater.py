@@ -906,11 +906,16 @@ class Updater:
                     # Stopped before its backup boundary: an audio recovery without a backup starts what ran.
                     restore = {"operation": operation, "manifest_sha256": None, "taken_at": None,
                                "size_bytes": None, "revision": None}
+                # The target's own short refusal, when it sent one (deployment_channel.public_reason);
+                # otherwise the reason is only in the updater's evidence on the Pi.
+                reason = getattr(error, "reason", None)
+                because = (f" Reason: {reason}" + ("" if reason.endswith((".", "…")) else ".")
+                           if isinstance(reason, str) and reason else " The reason is in the updater's evidence on the Pi.")
                 self.state.update(
                     phase="failed" if interrupted else "failed_before_interruption", review=None, restore=restore,
-                    error=("The restore failed; inspect the deployment state on the Pi." if restoring
-                           else "The update failed after the services were stopped." if interrupted
-                           else "The update stopped before anything was interrupted."))
+                    error=("The restore failed; inspect the deployment state on the Pi." + because if restoring
+                           else "The update failed after the services were stopped." + because if interrupted
+                           else "The update stopped before anything was interrupted; nothing was changed." + because))
                 self._save()
             return
         done.set()
