@@ -9,6 +9,7 @@ from itertools import chain
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import stat
@@ -87,6 +88,40 @@ def with_https_layout(config: dict[str, Any], mount: dict[str, Any]) -> dict[str
     return result
 
 
+# The playback connection (installer A5, docs/plans/general_open_installer.md): the web service learns the
+# one playback agent on the same Pi, reached through its TLS proxy, with the token and the proxy
+# certificate under the existing read-only secrets bind. Only from empty to exactly this shape.
+PLAYBACK_AGENTS = "RUSSOUND_PLAYBACK_AGENTS"
+PLAYBACK_PROXY_PORT = 8443
+PLAYBACK_LAYOUT_CHANGE = "connects the web app to the playback agent {agent} at {url}"
+
+
+def playback_agents_value(agent_id: str, proxy_host: str) -> str:
+    """The exact environment value of the playback connection."""
+    return json.dumps([{"agent_id": agent_id, "url": f"https://{proxy_host}:{PLAYBACK_PROXY_PORT}",
+                        "token_file": f"/run/secrets/{agent_id}-playback-token",
+                        "tls_ca_file": f"/run/secrets/{agent_id}-proxy.crt"}], separators=(",", ":"))
+
+
+def playback_connection(value: Any) -> tuple[str, str] | None:
+    """(agent ID, URL) when ``value`` is exactly a playback connection this tooling writes, else None."""
+    import ipaddress
+    try:
+        agents = json.loads(value) if isinstance(value, str) else None
+        if not isinstance(agents, list) or len(agents) != 1 or not is_mapping(agents[0]):
+            return None
+        agent = agents[0]
+        agent_id, url = agent.get("agent_id"), agent.get("url")
+        host = url.removeprefix("https://").removesuffix(f":{PLAYBACK_PROXY_PORT}") if isinstance(url, str) else ""
+        if (not isinstance(agent_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", agent_id)
+                or ipaddress.ip_address(host).version != 4
+                or value != playback_agents_value(agent_id, host)):
+            return None
+        return agent_id, url
+    except ValueError:
+        return None
+
+
 def _sorted_volumes(config: dict[str, Any]) -> dict[str, Any]:
     result = copy.deepcopy(config)
     for service in result.get("services", {}).values():
@@ -98,8 +133,8 @@ def _sorted_volumes(config: dict[str, Any]) -> dict[str, Any]:
 def layout_changes(previous: dict[str, Any], current: dict[str, Any]) -> tuple[dict[str, Any], list[str]] | None:
     """The accepted layout additions from ``previous`` to ``current``: the new layout and the review texts.
 
-    Only two named, forward-only additions exist: the updater socket mount and the HTTPS layout.
-    None when anything else differs (including removing one of them again).
+    Three named, forward-only additions exist: the updater socket mount, the HTTPS layout and the
+    playback connection. None when anything else differs (including removing one of them again).
     """
     try:
         web = current["services"]["russound-web"]
@@ -116,6 +151,12 @@ def layout_changes(previous: dict[str, Any], current: dict[str, Any]) -> tuple[d
     if tls and not https_parts(before)["mount"]:
         trial = with_https_layout(trial, tls[0])
         texts.append(HTTPS_LAYOUT_CHANGE)
+    agents = (web.get("environment") or {}).get(PLAYBACK_AGENTS)
+    connection = playback_connection(agents)
+    if not (before.get("environment") or {}).get(PLAYBACK_AGENTS) and connection is not None:
+        trial["services"]["russound-web"]["environment"] = {
+            **(trial["services"]["russound-web"].get("environment") or {}), PLAYBACK_AGENTS: agents}
+        texts.append(PLAYBACK_LAYOUT_CHANGE.format(agent=connection[0], url=connection[1]))
     if not texts or len(updater) > 1 or len(tls) > 1:
         return None
     return (trial, texts) if _sorted_volumes(trial) == _sorted_volumes(current) else None
