@@ -3033,9 +3033,11 @@ input[type="range"] {
   padding-top: 0.9rem;
 }
 
-/* Same for the shortcuts: each editor brings its own top padding, but with none the
-   "Add shortcut" button would sit right on the dividing line. */
-.collapsible-body > #configShortcuts:empty + #addShortcutButton {
+/* Same for the shortcuts (each editor brings its own top padding, but with none the
+   "Add shortcut" button would sit right on the dividing line) and for an empty list's text
+   at the start of a section (e.g. "No events recorded yet." on the Status page). */
+.collapsible-body > #configShortcuts:empty + #addShortcutButton,
+.collapsible-body > .empty-copy:first-child {
   margin-top: 0.9rem;
 }
 
