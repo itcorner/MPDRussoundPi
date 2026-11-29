@@ -122,6 +122,16 @@ class StepsTests(unittest.TestCase):
         with self.assertRaisesRegex(tooling.ToolingError, "kept previous tooling is not"):
             self.steps(pi).restore(A, C)
 
+    def test_the_new_checkout_is_readable_by_the_audio_and_ssh_users(self):
+        """The updater runs with UMask=0077; its tooling commands must not make /opt root-only."""
+        from unittest.mock import Mock, patch
+        with patch.object(tooling.subprocess, "run", return_value=Mock(returncode=0, stdout="")) as run:
+            tooling.default_run(["git", "clone", "x", "y"])
+        self.assertEqual(run.call_args.kwargs["umask"], 0o022)
+        directory = self.root / "probe"
+        code, _ = tooling.default_run(["mkdir", str(directory)])
+        self.assertEqual((code, directory.stat().st_mode & 0o777), (0, 0o755))
+
     def test_the_plan_says_when_only_audio_code_moves_the_commit(self):
         parts = {"tooling": {"own_files_changed": False, "changed_paths": []}, "audio": {"changed": True}}
         plan = tooling.plan(A, B, parts, version="1.0.1")
