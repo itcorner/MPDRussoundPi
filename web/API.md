@@ -39,7 +39,7 @@ Exceptions:
 
 - `GET /api/events` returns an event stream, not JSON
 - `GET /api/status` returns connected-client and event-history data, not the main controller view payload
-- `GET /api/status/host` returns validated host facts of each configured playback agent's host (see below)
+- `GET /api/status/host` returns validated host facts of each configured playback agent's host, or of this Pi from the updater when no agent delivers them (see below)
 - `GET /api/status/overview` returns the component and audio sections of the Status page (see below)
 - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`, `POST /api/admin/reauthenticate` handle the administrator session (see below)
 - `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore` (administrator) install updates through the updater service (see below)
@@ -662,6 +662,14 @@ never probes the agent or the host.
 - An agent that does not advertise the `host_info` capability is reported as
   `unsupported`; an unreachable agent or host route as `unavailable`. Neither
   affects the playback endpoints.
+- **Without a playback agent that delivers host facts** (none configured, or
+  none `ok`), the list carries one entry from the updater service instead:
+  `"source": "updater"`, `"agent_id": null`, the same fields and validation.
+  The updater runs the agent's collector on the Pi itself, so a Docker
+  installation without audio, or with a stopped agent, still shows its host.
+  Agent entries carry `"source": "agent"`. An updater without host facts
+  (older tooling) adds no entry; one that does not answer is `unavailable`.
+  `configured` is true when the list is not empty.
 
 ```json
 {
@@ -669,6 +677,7 @@ never probes the agent or the host.
   "configured": true,
   "hosts": [{
     "agent_id": "musicpi",
+    "source": "agent",
     "status": "ok",
     "error": null,
     "last_success_at": "2026-11-21T10:00:05Z",

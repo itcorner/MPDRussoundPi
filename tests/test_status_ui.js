@@ -283,6 +283,15 @@ test("host card shows the level in words, the summary and collapsed details", ()
   assert.match(text, /Memory 452 MiB used of 906 MiB/);
 });
 
+test("without a playback agent the updater's card is titled This Pi", () => {
+  const fromUpdater = { ...JSON.parse(JSON.stringify(reference)), source: "updater", agent_id: null };
+  const { hostList } = renderHostPayload([fromUpdater]);
+  assert.equal(hostList.children.length, 1);
+  assert.match(hostList.children[0].allText(), /This Pi/);
+  assert.doesNotMatch(hostList.children[0].allText(), /Audio host/);
+  assert.match(renderHostPayload([reference]).hostList.children[0].allText(), /Audio host \(musicpi\)/);
+});
+
 test("expanded details stay open across refreshes", () => {
   const first = renderHostPayload([reference]);
   const details = first.hostList.children[0].find((node) => node.tagName === "DETAILS");

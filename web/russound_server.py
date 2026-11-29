@@ -35,6 +35,7 @@ from web.update_status import UpdateChecker
 from web import admin_auth
 from web.admin_auth import AdminAuth
 from web.updater_client import UpdaterClient, UpdaterRefused, UpdaterUnavailable
+from web.host_status import snapshot_view, validate_host_response
 from web.russound_controller import backend_status_kind
 from web.playback_status import PlaybackAgentConfig, PlaybackCommandError, PlaybackStatusClient
 from web.input_playback import resolve_input_names
@@ -166,6 +167,11 @@ def _connection_socket_options(tcp_user_timeout_seconds: int) -> list[tuple[int,
     return options
 
 
+# Host facts from the updater (installer plan, H1): same cadence and staleness as the agent poll.
+UPDATER_HOST_POLL_SECONDS = 10.0
+UPDATER_HOST_STALE_SECONDS = UPDATER_HOST_POLL_SECONDS * 3
+
+
 class RussoundHTTPServer:
     def __init__(
         self,
@@ -211,6 +217,11 @@ class RussoundHTTPServer:
         self._started_monotonic = time.monotonic()
         log_file = env_str("RUSSOUND_LOG_FILE")
         self.updater = updater or UpdaterClient()
+        # Host facts from the updater (installer plan, H1), refreshed in the background.
+        self._updater_host: dict[str, Any] = {"status": "pending", "error": None, "last_success_at": None,
+                                              "host": None, "received": None}
+        self._updater_host_lock = threading.Lock()
+        self._updater_host_thread: threading.Thread | None = None
         self._updates = update_checker or UpdateChecker(channel_source=self._chosen_channel)
         state_dir = Path(state_path).expanduser().resolve().parent if state_path else None
         self.admin = admin or AdminAuth(
@@ -1595,12 +1606,47 @@ class RussoundHTTPServer:
         return {"connected_clients": list(sessions.values())}
 
     def build_host_status_payload(self) -> dict[str, Any]:
-        """Validated host facts per configured playback agent; cached, never probing the network."""
-        return {
-            "api_version": 1,
-            "configured": bool(self._playback_clients),
-            "hosts": [client.host_snapshot() for client in self._playback_clients],
-        }
+        """Validated host facts per configured playback agent; cached, never probing the network.
+
+        Without an agent that delivers them (none configured, or none answering), the updater's
+        facts about this Pi are shown instead (installer plan, H1); the agent's are preferred.
+        """
+        hosts = [dict(client.host_snapshot(), source="agent") for client in self._playback_clients]
+        if not any(host["status"] == "ok" and host["host"] for host in hosts):
+            fallback = self._updater_host_snapshot()
+            if fallback is not None:
+                hosts.append(fallback)
+        return {"api_version": 1, "configured": bool(hosts), "hosts": hosts}
+
+    def _updater_host_snapshot(self) -> dict[str, Any] | None:
+        if not self.updater.configured():
+            return None
+        if self._updater_host_thread is None:
+            self._updater_host_thread = threading.Thread(target=self._poll_updater_host, daemon=True,
+                                                         name="updater-host")
+            self._updater_host_thread.start()
+        with self._updater_host_lock:
+            state = dict(self._updater_host)
+        if state["status"] == "unsupported":
+            return None  # an updater without host facts (older tooling): show nothing rather than an error
+        received = state.pop("received")
+        stale = received is not None and time.monotonic() - received > UPDATER_HOST_STALE_SECONDS
+        return {"agent_id": None, "source": "updater", "stale": stale, **state}
+
+    def _poll_updater_host(self) -> None:
+        while True:
+            try:
+                host = snapshot_view(validate_host_response(self.updater.host()))
+                update = {"status": "ok", "error": None, "host": host, "received": time.monotonic(),
+                          "last_success_at": self._timestamp()}
+            except UpdaterRefused:
+                update = {"status": "unsupported", "error": None, "host": None, "received": None}
+            except (UpdaterUnavailable, ValueError, TypeError) as error:
+                update = {"status": "unavailable", "host": None, "received": None,
+                          "error": {"code": "updater_unavailable", "message": str(error)[:200]}}
+            with self._updater_host_lock:
+                self._updater_host.update(update)
+            time.sleep(UPDATER_HOST_POLL_SECONDS)
 
     def build_overview_payload(self) -> dict[str, Any]:
         """Component and audio sections from cached data only; nothing here probes hosts or hardware."""
@@ -1636,7 +1682,7 @@ class RussoundHTTPServer:
             sections.append(status_overview.audio_section(agent, extra["audio"]))
         host_levels = [
             view["overall"] for view in (
-                (item.get("host") or {}).get("view") for item in (client.host_snapshot() for client in self._playback_clients))
+                (item.get("host") or {}).get("view") for item in self.build_host_status_payload()["hosts"])
             if isinstance(view, dict) and isinstance(view.get("overall"), str)
         ]
         return {**status_overview.compose(sections, host_levels),

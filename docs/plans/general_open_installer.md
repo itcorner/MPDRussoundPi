@@ -129,6 +129,12 @@ and already has a socket into the web container, serves the same host data
 data when present. Planned after P5 and before part 2, since it also helps
 testing part 2 on the fresh Pi.
 
+**H1 implemented (2026-11-29):** the updater's `host` request returns the
+collector's cached snapshot; the web polls it every 10 s in the background and
+shows it as "This Pi" (`source: updater`) when no agent entry is `ok`. Rollout:
+tools upgrade and an updater restart (new code) plus a web image with the card
+title; an older updater simply adds no entry.
+
 ## Part 2: native activation runner (audio and playback)
 
 The audio side becomes a reviewed native transaction like the Docker one: a
