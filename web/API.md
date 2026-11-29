@@ -576,9 +576,10 @@ socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
   `state` (`changed`, `unchanged`, `not_installed`), `installed`, `target`,
   `installed_version`, `target_version`, `changed_paths`, `moves` (the tooling
   commit moves, also for new audio code) and `own_files_changed`.
-  `GET /api/admin/update` adds `capabilities` (`steps` from `tooling`, `audio`,
+  Both status endpoints add `capabilities` (`steps` from `tooling`, `audio`,
   `images`; `parts`); an updater without them gets `{"steps": ["images"],
-  "parts": false}` and the page shows the image update only. A review of a step
+  "parts": false}` and the page shows the image update only. Guests see the
+  same parts table and steps read-only; every action needs the session. A review of a step
   adds `part` (`tooling` or `audio`) and its facts: `from`, `to`,
   `own_files_changed`, `brings_audio_code`, `changed_paths`, `on_failure`
   (tooling); `mode`, `components`, `outputs`, `kept` (audio); `restore_files`,

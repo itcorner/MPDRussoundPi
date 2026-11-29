@@ -2938,3 +2938,40 @@ input[type="range"] {
     color: var(--muted);
   }
 }
+
+/* Software updates summary: one headline, then channel, last check and Check now in one row. */
+.update-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.update-headline {
+  font-size: 1.1rem;
+}
+
+.update-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.update-meta-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.update-summary p {
+  margin: 0;
+}
+
+/* The global select rule is full width; in the summary row it takes only what it needs. */
+.update-meta .channel-select {
+  width: auto;
+  padding: 0.45rem 0.8rem;
+}
