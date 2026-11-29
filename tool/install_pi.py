@@ -49,27 +49,9 @@ class InstallError(RuntimeError):
     """A step failed; the same command continues after the cause is fixed."""
 
 
-def minimal_config(zones: int, inputs: int) -> dict[str, Any]:
-    """Installer decision D6, until guided setup I4: one controller with plain names."""
-    if not 1 <= zones <= 8 or not 1 <= inputs <= 8:
-        raise InstallError("Choose 1 to 8 zones and inputs")
-    config = {
-        "backend": {"host": "russound-ser2net", "port": 6666, "poll_interval_seconds": 5.0},
-        "controllers": [{"id": 1, "zone_count": zones}],
-        "zones": [{"name": f"Zone {number}", "controller": 1, "zone": number, "keypad_id": 1}
-                  for number in range(1, zones + 1)],
-        "inputs": [{"id": number, "name": f"Input {number}"} for number in range(1, inputs + 1)],
-        "shortcuts": [],
-    }
-    from web.config_types import validate_russound_config
-    validate_russound_config(config)
-    return config
-
-
 class Installer:
     def __init__(self, host: str, *, base: Path = BASE, version: str | None = None, channel: str = "stable",
-                 zones: int = 6,
-                 inputs: int = 6, verbose: bool = False, run: Callable[..., Any] = subprocess.run,
+                 verbose: bool = False, run: Callable[..., Any] = subprocess.run,
                  say: Callable[[str], None] | None = None, audio: bool = True) -> None:
         self.host, self.base, self.audio = host, base, audio
         self.folder = folder(host, base)
@@ -84,7 +66,7 @@ class Installer:
         self.audio_file = self.folder / "audio.json"
         if channel not in ("stable", "dev") or (channel == "dev" and version):
             raise InstallError("Choose the Stable channel (optionally with --version) or the dev channel")
-        self.version, self.channel, self.zones, self.inputs, self.verbose = version, channel, zones, inputs, verbose
+        self.version, self.channel, self.verbose = version, channel, verbose
         self.run = run
         self.say = say or (lambda line: print(f"[{time.strftime('%H:%M:%S')}] {line}", file=sys.stderr, flush=True))
 
@@ -148,11 +130,10 @@ class Installer:
         selection = json.loads(self.selection_file.read_text())
         self.revision = self.controller_revision()
         self.say(f"Installing {selection.get('version') or selection['revision'][:7]}")
-        if not self.config_file.exists():
-            self.config_file.write_text(json.dumps(minimal_config(self.zones, self.inputs), indent=2) + "\n")
-            self.config_file.chmod(0o600)
-            self.say(f"Wrote a minimal web configuration ({self.zones} zones, {self.inputs} inputs); "
-                     "rename zones and inputs later in the browser")
+        # Guided first-time setup (I4): without a configuration the browser opens the setup.
+        # A configuration kept in the host folder (e.g. from an earlier Pi) is installed instead.
+        if self.config_file.exists():
+            self.say("Installing the web configuration from the host folder")
         if self.audio and not self.audio_file.exists():
             add_audio(self.host, self.base)  # a folder from before audio.json existed
             self.say("Wrote the audio specification (audio.json)")
@@ -176,6 +157,8 @@ class Installer:
             self.say(f"Step {number}/{len(steps)}: {name}")
             step()
         self.say(f"Installed. Open https://{self.host}.local and trust the CA once ({self.folder / 'web-ca.crt'}).")
+        if not self.config_file.exists():
+            self.say("Without a configuration the browser starts the guided setup: controllers, zones and inputs.")
         if json.loads(self.selection_file.read_text()).get("kind") == "development-image-candidate":
             # Without a stored choice the updater follows the installed version's channel
             # (tool/deployment_updater.py, channel()), so nothing needs to be selected.
@@ -242,8 +225,9 @@ class Installer:
         if self.committed() is not None:
             self.say("Already deployed; skipped")
             return
-        self.ansible("install-pi-target.yml", f"install_spec_file={self.spec_file}",
-                     f"install_config_file={self.config_file}", f"install_selection_file={self.selection_file}")
+        config = [f"install_config_file={self.config_file}"] if self.config_file.exists() else []
+        self.ansible("install-pi-target.yml", f"install_spec_file={self.spec_file}", *config,
+                     f"install_selection_file={self.selection_file}")
 
     def deploy(self) -> None:
         committed = self.committed()
@@ -269,15 +253,12 @@ def main() -> int:
     parser.add_argument("--version", help="install exactly this release instead of the newest Stable one")
     parser.add_argument("--channel", choices=("stable", "dev"), default="stable",
                         help="dev: the newest develop build, for development and test installations")
-    parser.add_argument("--zones", type=int, default=6, help="zones of the minimal web configuration (default 6)")
-    parser.add_argument("--inputs", type=int, default=6, help="inputs of the minimal web configuration (default 6)")
     parser.add_argument("--verbose", action="store_true", help="detailed progress of the deploys")
     parser.add_argument("--no-audio", action="store_true",
                         help="install without the audio side and playback (a Pi without a sound card)")
     args = parser.parse_args()
     try:
-        Installer(args.host, version=args.version, channel=args.channel, zones=args.zones, inputs=args.inputs,
-                  verbose=args.verbose, audio=not args.no_audio).install()
+        Installer(args.host, version=args.version, channel=args.channel, verbose=args.verbose, audio=not args.no_audio).install()
     except (InstallError, HostError, OSError, ValueError, KeyError) as error:
         print(f"Installation stopped: {error}", file=sys.stderr)
         return 1

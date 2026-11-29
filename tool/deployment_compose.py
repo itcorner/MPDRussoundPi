@@ -484,14 +484,21 @@ class ComposeDeployment:
         if https_parts(web)["mount"]:
             web_tls_ready()
         validate_runtime_files(spec, web.get("environment", {}))
+        self.configuration_present = True
         if spec["gateway"] != "standalone":
-            safe_path(Path(spec["data_dir"]) / "config/russound_config.json")
-            # Validate the actual application configuration, not just its JSON shape.
-            from web.config_types import validate_russound_config
-            configuration = json.loads((Path(spec["data_dir"]) / "config/russound_config.json").read_bytes())
-            validate_russound_config(configuration)
-            if spec["require_controller"] and not configuration.get("zones"):
-                raise ComposeError("Controller acceptance requires explicit configured zone mappings")
+            path = Path(spec["data_dir"]) / "config/russound_config.json"
+            # Guided setup (docs/plans/general_open_guided-first-time-setup.md, I4): without a
+            # configuration the web app opens the setup in the browser. Accepted as exactly that;
+            # an existing file must be a valid configuration, as before.
+            self.configuration_present = path.exists() or path.is_symlink()
+            if self.configuration_present:
+                safe_path(path)
+                # Validate the actual application configuration, not just its JSON shape.
+                from web.config_types import validate_russound_config
+                configuration = json.loads(path.read_bytes())
+                validate_russound_config(configuration)
+                if spec["require_controller"] and not configuration.get("zones"):
+                    raise ComposeError("Controller acceptance requires explicit configured zone mappings")
         all_containers = self.inspect_all()
         own = self.own(all_containers)
         for item in all_containers:
@@ -561,6 +568,8 @@ class ComposeDeployment:
                 "backend": {key: self.config["services"].get("russound-web", {}).get("environment", {}).get(key)
                             for key in ("RUSSOUND_BACKEND_HOST", "RUSSOUND_BACKEND_PORT")},
                 "native_services": "untouched", "existing_data_and_secrets": "preserved",
+                "configuration": "present" if getattr(self, "configuration_present", True)
+                                 else "absent: the web app opens the guided setup in the browser",
                 **({"layout_change": self.layout_change} if self.layout_change else {})}
 
     def stop(self, *, recovery_operation: str | None = None) -> None:
@@ -786,10 +795,14 @@ def runtime_checks(target: RuntimeTarget, images: dict[str, str]) -> dict[str, s
             "print(json.dumps({'http':True,'configured':not r.get('config_required',True),"
             "'backend':r.get('backend_status',{}).get('connected',False),"
             "'playback':p.get('status')=='ok','playback_configured':p.get('configured',False)}))")
+        # Configured exactly when a configuration file exists (guided setup, I4): no file means the
+        # web app waits for the setup in the browser; an existing file must load as configured.
+        data_dir = target.spec.get("data_dir")
+        expect_configured = data_dir is None or (Path(data_dir) / "config/russound_config.json").exists()
         try:
             status = json.loads(target.command(["exec", web["Id"], "python", "-c", script], timeout=20))
-            passed = (status["configured"]
-                      and (status["backend"] or not target.spec["require_controller"])
+            passed = (status["configured"] == expect_configured
+                      and (status["backend"] or not target.spec["require_controller"] or not expect_configured)
                       and (status["playback"] and status["playback_configured"]
                            if target.spec["require_playback"] else not status["playback_configured"])
                       and all(item["State"].get("Health", {}).get("Status") == "healthy" for item in own))

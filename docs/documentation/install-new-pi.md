@@ -101,8 +101,6 @@ It installs the newest **Stable** release. Options:
 - `--version 1.0.0` installs exactly that release (or release candidate);
 - `--channel dev` installs the newest development build, for test
   installations; such a Pi follows the Development channel by itself;
-- `--zones 6 --inputs 6` sets the size of the first web configuration (you
-  rename zones and inputs later in the browser);
 - `--verbose` shows details of the deployment steps;
 - `--no-audio` installs without the audio side and the playback page, for a
   Pi without a USB sound device.
@@ -116,7 +114,7 @@ The installer prints one line per step:
 | 3. mDNS name | Makes `musicpi.local` reliable | seconds |
 | 4. HTTPS | Creates the Pi's own certificate authority and certificate, starts the HTTPS proxy, copies the CA certificate to the Pi's folder | 1 min |
 | 5. Updater | Installs the service behind updates from the Status page and the daily security updates | 1 min |
-| 6. Data and checks | Creates the data folders and the first web configuration, renders the container setup, checks the Pi read-only (including the USB serial adapter) | 1 min |
+| 6. Data and checks | Creates the data folders (without a web configuration: the browser sets it up), renders the container setup, checks the Pi read-only (including the USB serial adapter) | 1 min |
 | 7. First deploy | Shows the plan and **asks you to approve it** (below) | 2–5 min |
 | 8. HTTPS check | Checks the web app through the HTTPS proxy | seconds |
 | 9. Audio and playback | Shows the audio plan and **asks you to approve it** (below): PipeWire for the USB sound device, one MPD per output, the supervisor, the playback agent with its TLS proxy and the stream filter | 2–4 min |
@@ -167,9 +165,14 @@ The installer ends with the address and two commands.
      'sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt'
    ```
 
-3. Open `https://musicpi.local`. On the configuration page, rename the zones
-   and inputs; on the Status page, check the controller connection and the
-   update channel.
+3. Open `https://musicpi.local`. Without a configuration the browser opens the
+   setup: enter the controllers, name the zones and inputs and save. Then check
+   the controller connection and the update channel on the Status page.
+
+   The installer installs no web configuration, so every deploy review shows
+   `configuration: absent` until you save the setup. To reuse a configuration
+   from an earlier Pi, put it into `~/.config/russound/musicpi/russound_config.json`
+   before you start the installer; an existing configuration on the Pi is kept.
 
 Later updates of the app and of the Pi's packages come from the Status page.
 

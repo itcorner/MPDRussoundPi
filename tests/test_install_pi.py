@@ -87,8 +87,7 @@ class InstallPiTests(unittest.TestCase):
             ("deploy-mdns.yml",),
             ("deploy-web-tls.yml", "web_tls_start=true"),
             ("deploy-updater.yml", f"updater_target_spec={spec}", f"updater_audio_spec={audio}"),
-            ("install-pi-target.yml", f"install_spec_file={spec}", f"install_config_file={config}",
-             f"install_selection_file={selection}"),
+            ("install-pi-target.yml", f"install_spec_file={spec}", f"install_selection_file={selection}"),
             "operator-deploy",
             ("deploy-web-tls.yml", "web_tls_start=true"),
             "operator-audio-deploy",
@@ -98,8 +97,8 @@ class InstallPiTests(unittest.TestCase):
             "finish",
         ])
         self.assertEqual(json.loads((self.folder / "target.json").read_text())["require_playback"], True)
-        self.assertEqual(json.loads((self.folder / "russound_config.json").read_text())["controllers"],
-                         [{"id": 1, "zone_count": 6}])
+        self.assertFalse(Path(config).exists(), "no configuration: the browser opens the guided setup")
+        self.assertTrue(any("guided setup" in line for line in self.said))
         self.assertTrue(any("Installed. Open https://musicpi.local" in line for line in self.said))
         password = next(line for line in self.said if "admin password" in line)
         self.assertIn("ssh -t ", password)
@@ -134,15 +133,16 @@ class InstallPiTests(unittest.TestCase):
                 self.installer(pi).install()
             self.assertNotIn("finish", pi.steps, "the marker stays until everything passed")
 
-    def test_explicit_version_and_minimal_config(self):
+    def test_explicit_version_and_a_configuration_kept_in_the_host_folder(self):
+        config = self.folder / "russound_config.json"
+        config.write_text('{"controllers": []}\n')
         pi = FakePi()
-        self.installer(pi, version="1.0.0-rc.1", zones=4, inputs=3).install()
+        self.installer(pi, version="1.0.0-rc.1").install()
         self.assertEqual(pi.steps[0], "resolve 1.0.0-rc.1")
-        config = json.loads((self.folder / "russound_config.json").read_text())
-        self.assertEqual(([zone["name"] for zone in config["zones"]], len(config["inputs"])),
-                         (["Zone 1", "Zone 2", "Zone 3", "Zone 4"], 3))
-        with self.assertRaisesRegex(install_pi.InstallError, "1 to 8"):
-            install_pi.minimal_config(9, 6)
+        target = next(step for step in pi.steps if isinstance(step, tuple) and step[0] == "install-pi-target.yml")
+        self.assertIn(f"install_config_file={config}", target)
+        self.assertEqual(config.read_text(), '{"controllers": []}\n', "used as it is")
+        self.assertFalse(any("guided setup" in line for line in self.said))
 
     def test_dev_channel_installs_the_newest_develop_build(self):
         pi = FakePi()
@@ -194,8 +194,9 @@ class InstallPiTargetPlayTests(unittest.TestCase):
     def test_runs_only_during_an_installation_and_never_overwrites(self):
         guard = self.play["pre_tasks"][-1]
         self.assertEqual(guard["ansible.builtin.assert"]["that"], ["install_marker.stat.exists"])
-        config = self.tasks["Install the web configuration only if none exists yet"]["ansible.builtin.copy"]
-        self.assertIs(config["force"], False)
+        config = self.tasks["Install a given web configuration only if none exists yet"]
+        self.assertIs(config["ansible.builtin.copy"]["force"], False)
+        self.assertEqual(config["when"], "install_config_file | default('') | length > 0", "optional (guided setup)")
         self.assertEqual(self.tasks["Create the private secrets directory"]["ansible.builtin.file"]["mode"], "0700")
         baseline = self.tasks["Render and install the protected Compose baseline"]["ansible.builtin.command"]["argv"]
         self.assertEqual(baseline[1:3], ["-m", "tool.deployment_baseline"])

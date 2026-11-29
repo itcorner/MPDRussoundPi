@@ -20,11 +20,11 @@
           - ansible_play_hosts_all | length == 1
         fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
       tags: always
-    - name: Require the controller's target specification, web configuration and image selection
+    - name: Require the controller's target specification and image selection
       ansible.builtin.assert:
         that:
           - install_spec_file is defined and install_spec_file is match('^/')
-          - install_config_file is defined and install_config_file is match('^/')
+          - install_config_file | default('') | length == 0 or install_config_file is match('^/')
           - install_selection_file is defined and install_selection_file is match('^/')
         fail_msg: "Run this play through tool/install_pi.py, which passes the per-host files."
     - name: Read the target specification on the controller
@@ -57,7 +57,8 @@
         group: "{{ install_spec.gid }}"
         mode: "0700"
 
-    - name: Install the web configuration only if none exists yet
+    # Without one, the web app starts in the guided setup (guided first-time setup, I4).
+    - name: Install a given web configuration only if none exists yet
       ansible.builtin.copy:
         src: "{{ install_config_file }}"
         dest: "{{ install_spec.data_dir }}/config/russound_config.json"
@@ -65,6 +66,7 @@
         group: "{{ install_spec.gid }}"
         mode: "0640"
         force: false
+      when: install_config_file | default('') | length > 0
 
     - name: Copy the target specification and image selection for the baseline tool
       ansible.builtin.copy:
