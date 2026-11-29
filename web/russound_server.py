@@ -629,6 +629,14 @@ class RussoundHTTPServer:
         @app.post("/api/status/updates/check")
         def api_status_updates_check():
             accepted, retry_after = self._updates.request_check()
+            if accepted:
+                # "Check now" also compares the tooling and audio parts (installer A6), within the same
+                # limit; best effort: an updater without parts or none at all changes nothing here.
+                try:
+                    if self.updater.configured():
+                        self.updater.request({"op": "parts_check"})
+                except (UpdaterUnavailable, UpdaterRefused, OSError, ValueError):
+                    pass
             body = {"accepted": accepted, "retry_after_seconds": retry_after, "updates": self._updates.snapshot()}
             response = self._no_store(jsonify(body))
             if accepted:

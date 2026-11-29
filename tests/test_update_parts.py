@@ -3,6 +3,7 @@
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 
 from tool import update_parts as parts
@@ -190,6 +191,30 @@ class UpdaterPartsTests(unittest.TestCase):
         self.assertEqual(result["state"], "failed")
         self.assertIn("Nothing was changed", result["error"])
         self.assertEqual(updater.status()["phase"], "idle")
+
+    def test_the_updater_compares_by_itself_but_never_during_an_operation(self):
+        calls = []
+
+        class Source:
+            target_commit = staticmethod(lambda channel, version: calls.append(channel) or B)
+            installed_tooling = staticmethod(lambda: A)
+            installed_audio = staticmethod(lambda status: A)
+            compare = staticmethod(lambda installed, target, **kwargs: {})
+        updater = self.updater(Source, channel="development")
+        stop = threading.Event()
+        worker = threading.Thread(target=updater.refresh_parts, args=(stop,), kwargs={"first": 0.01, "interval": 0.05})
+        worker.start()
+        deadline = time.time() + 5
+        while len(calls) < 2 and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertGreaterEqual(len(calls), 2, "a first comparison soon, then regularly")
+        updater.state["phase"] = "running"  # an update runs: no comparison meanwhile
+        time.sleep(0.1)
+        counted = len(calls)
+        time.sleep(0.2)
+        stop.set()
+        worker.join(2)
+        self.assertEqual(len(calls), counted)
 
     def test_capabilities_name_the_supported_steps(self):
         value = self.updater(object()).handle({"op": "capabilities"})

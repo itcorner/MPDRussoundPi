@@ -111,6 +111,23 @@ class GuidedWebTests(unittest.TestCase):
         self.admin_status(lambda value: value["phase"] == "succeeded")
         self.assertEqual(self.restarts, [review["operation"]])
 
+    def test_check_now_also_compares_the_parts_for_everyone(self):
+        from unittest.mock import patch
+        with patch.object(self.web._updates, "request_check", return_value=(True, 0)):
+            response = self.client.post("/api/status/updates/check", json={})  # a guest: no session
+        self.assertEqual(response.status_code, 202)
+        body = self.admin_status_public(lambda value: value["parts"]["state"] == "checked")
+        self.assertEqual(body["parts"]["parts"]["tooling"]["moves"], True)
+
+    def admin_status_public(self, until):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            body = self.client.get("/api/status/update-operation").json
+            if until(body):
+                return body
+            time.sleep(0.02)
+        self.fail("the expected state never came")
+
     def test_restores_ask_for_the_password_again(self):
         headers = self.login()
         self.clock[0] += admin_auth.REAUTH_SECONDS + 1
