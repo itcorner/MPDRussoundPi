@@ -244,9 +244,10 @@ class ContainerProfileTests(unittest.TestCase):
                 "russound_web_image": WEB,
             }
             inventory.write_text(yaml.safe_dump({"all": {"hosts": {"preflight": variables}}}))
+            # A bounded run: a hanging local Docker or name lookup fails this test, never the whole job.
             result = subprocess.run(
                 [str(ANSIBLE), "-i", str(inventory), str(ROOT / "ansible/playbooks/deploy-dev.yml")],
-                capture_output=True, text=True, env=compose_environment(),
+                capture_output=True, text=True, env=compose_environment(), timeout=120,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Require a successful first-install target preflight", result.stdout)
@@ -264,9 +265,10 @@ class ContainerProfileTests(unittest.TestCase):
                 "russound_backend_host": "gateway.example", "russound_data_dir": "relative",
                 "russound_web_image": WEB,
             }}}}))
+            # A bounded run: a hanging local Docker or name lookup fails this test, never the whole job.
             result = subprocess.run(
                 [str(ANSIBLE), "-i", str(inventory), str(ROOT / "ansible/playbooks/deploy-dev.yml")],
-                capture_output=True, text=True, env=compose_environment(),
+                capture_output=True, text=True, env=compose_environment(), timeout=120,
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Validate layout and image selection inputs", result.stdout)
