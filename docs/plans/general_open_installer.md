@@ -336,7 +336,7 @@ ownership markers of the generated audio files
   in, before it ever gets an `audio-deploy`; if its files lack the markers, the
   documented migration comes first.
 
-### Design of A6: updates of the audio side from the Status page (draft for review, 2026-11-29)
+### Design of A6: updates of the audio side from the Status page (confirmed 2026-11-29)
 
 **Why:** today an audio update needs the controller: `upgrade-deployment.yml`
 for the tooling, then `audio-deploy` with the backup sent to the controller.
@@ -354,6 +354,27 @@ each with its own review, approval, backup and restore, as today:
 3. **images** as today.
 
 Packages (system updates) stay separate.
+
+#### Part versions: only real changes start a step
+
+Each part has its own version, and a part counts as changed only when its own
+files change between the installed commit and the target commit:
+
+| Part | Its files | Never counted |
+|---|---|---|
+| Tooling | `tool/`, `ansible/`, `compose.dev.yml`, `compose.gateway.yml`, the tooling's requirement files | `tests/`, `docs/`, `.github/`, README and other repository files |
+| Audio and playback | `mpdrussoundpi/` with its requirement files, `pyproject.toml` | as above |
+| Web app and gateway | the images (by digest, as today) | |
+
+- The Pi compares git's tree IDs of those paths (`git rev-parse <commit>:<path>`),
+  so a release that only touches tests, docs or housekeeping offers no tooling or
+  audio step.
+- **Shown version:** on Stable the release in which the part last changed (an
+  untouched part keeps "1.0.0 · unchanged" in a 1.0.1 release); on Development
+  the short commit that last changed its paths.
+- The audio code comes from the tooling commit (Q1): when only audio changed,
+  the tooling commit still moves, and step 1's review says "the tooling itself
+  is unchanged".
 
 #### Release identity of the tooling
 
@@ -402,6 +423,15 @@ Packages (system updates) stay separate.
 - **Restore:** `audio_recover` with that backup; the page offers it after a
   failure, with its own approval.
 
+#### Approval on the page
+
+Every review (all three steps, every restore, and the existing image update
+and restore) ends with a checkbox ("I have read this review. Update … now.")
+and a Confirm button that stays disabled until the box is ticked; the typed
+confirmation word goes away. Reviews still expire after their window, so an old
+tab cannot approve. Mock-up (states, wording, layout):
+[Guided update mock-up](https://claude.ai/artifact/89wEVt7zZj3egKEKF8J26j).
+
 #### Step 3 and the Status page
 
 - **Step 3:** the image update as today.
@@ -417,7 +447,7 @@ Packages (system updates) stay separate.
   old card); from then on the guided update works. The web app asks the
   updater for its `capabilities` and shows only the steps it supports.
 
-#### Questions for the user
+#### Questions for the user (confirmed as recommended, 2026-11-29)
 
 - **Q5. One approval per step (recommended):** each step's review can only be
   computed after the previous one (step 2 runs the new tooling's code), so a
@@ -435,10 +465,10 @@ Packages (system updates) stay separate.
 
 | Package | Content | Done when |
 |---|---|---|
-| A6a | Release identity of the tooling; updater `capabilities` | The check names the target commit for both channels |
+| A6a | Release identity of the tooling, part versions from tree IDs; updater `capabilities` | The check names the target commit and which parts changed, for both channels |
 | A6b | Tooling update and restore by the updater, its self-restart | The fresh Pi updates and restores its tooling from the updater's socket |
 | A6c | Audio update and restore by the updater, backup on the Pi, `audio.json` installed | The fresh Pi updates and restores audio from the socket |
-| A6d | Status page: the guided update card | A development update on the fresh Pi runs all three steps from the browser |
+| A6d | Status page: the guided update card; checkbox approval for every review | A development update on the fresh Pi runs all three steps from the browser |
 | A6e | Guide and acceptance | A release candidate updates the fresh Pi from the Status page alone |
 
 ## Part 3: guided setup
