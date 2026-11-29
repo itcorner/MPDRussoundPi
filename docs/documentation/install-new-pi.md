@@ -190,7 +190,8 @@ that step existed, or to activate again after a recovery. It runs from
 the code of the Pi's tooling commit. It configures PipeWire for the USB audio
 device, writes one MPD instance per output and starts the supervisor. It also
 starts the playback agent with a new token, its TLS proxy on port 8443
-(certificate for the Pi's address), and the filter that lets MPD reach public
+(certificate for the fixed name `mpdrussoundpi-agent` and the Pi's address), and
+the filter that lets MPD reach public
 stream servers only. It puts copies of the token and the proxy certificate into
 the web app's secrets folder; step 8 connects the web app's playback page.
 
@@ -254,8 +255,24 @@ previous copy is kept as `target.json.before-playback`. The updater gets the
 new `target.json` too, so updates from the Status page keep the connection.
 Then the usual deploy review starts with the running images; it names the
 change ("connects the web app to the playback agent musicpi at
-https://192.168.1.105:8443"). Approve it like the first deploy. The web app
+https://mpdrussoundpi-agent:8443"). Approve it like the first deploy. The web app
 restarts once, and the deploy completes only when its playback health is `ok`.
+
+The web app reaches the agent by the fixed name `mpdrussoundpi-agent`: the web
+container maps it to the Pi's Docker address (`extra_hosts:
+mpdrussoundpi-agent:host-gateway`), so a new DHCP lease, plugging in Ethernet or
+another network do not break the playback page. `audio.json` says so with
+`"access": "local"` for the agent.
+
+**A Pi connected by address** (installed before 2026-11-29, `audio.json` without
+`access`): add `"access": "local"` to the agent in `~/.config/russound/musicpi/audio.json`,
+run `audio-deploy` (section 7; the review shows the new proxy certificate for the
+name and the address, `certificate: replace`), then run `tool.connect_playback`
+again. It writes `russound-compose-playback-name.json`, keeps the previous
+`target.json` as `target.json.before-agent-name`, and its review names the switch
+("switches the playback connection of agent musicpi from https://192.168.1.105:8443
+to https://mpdrussoundpi-agent:8443 …"). Until the switch the web app keeps
+working by address, because the new certificate names the address too.
 
 Afterwards the Playback page shows the outputs and their stations. If a step
 stops, fix what the message names and run the same command again; finished

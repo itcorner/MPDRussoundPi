@@ -472,13 +472,31 @@ INTERRUPTION = ("Playback on all outputs stops for about one to two minutes; Rus
 SPEC_FIELDS = {"schema_version", "deployment", "user"}
 AGENT_ID = re.compile(r"[a-z][a-z0-9_-]{0,63}")
 SAFE_PATH = re.compile(r"/[A-Za-z0-9_./-]+")
+# deployment_compose.AGENT_HOST: the web app on the same Pi reaches the proxy by this name.
+AGENT_HOST = "mpdrussoundpi-agent"
+
+
+def agent_access(agent: dict[str, Any]) -> str:
+    """``local``: the web app on this Pi reaches the proxy by ``AGENT_HOST``; ``lan`` (and audio
+    specifications from before the field existed): by ``proxy_host``, the Pi's address."""
+    return str(agent.get("access", "lan"))
+
+
+def proxy_names(agent: dict[str, Any]) -> list[str]:
+    """What the proxy certificate and site name: the fixed name for ``local`` (the address too, so a
+    web app still connected by address keeps working until it switches), the address for ``lan``."""
+    return ([AGENT_HOST] if agent_access(agent) == "local" else []) + [agent["proxy_host"]]
+
+
+def proxy_url(agent: dict[str, Any]) -> str:
+    return f"https://{proxy_names(agent)[0]}:{PROXY_PORT}"
 
 
 def specification(value: Any) -> dict[str, Any]:
     """The audio specification: the deployment record, the audio user and (schema 2) the agent.
 
-    Schema 2 adds ``agent`` (ID and the address the web app reaches the proxy at) and ``web``
-    (Compose project, secrets directory and service IDs, for the token and CA copies).
+    Schema 2 adds ``agent`` (ID, the Pi's address and optionally ``access``, see ``agent_access``)
+    and ``web`` (Compose project, secrets directory and service IDs, for the token and CA copies).
     """
     import ipaddress
     from tool.deployment_state import _USER, identity
@@ -491,7 +509,8 @@ def specification(value: Any) -> dict[str, Any]:
     if version == 2:
         agent, web = value["agent"], value["web"]
         try:
-            if (not isinstance(agent, dict) or set(agent) != {"id", "proxy_host"}
+            if (not isinstance(agent, dict) or set(agent) - {"access"} != {"id", "proxy_host"}
+                    or agent.get("access", "lan") not in ("local", "lan")
                     or not isinstance(agent["id"], str) or not AGENT_ID.fullmatch(agent["id"])
                     or ipaddress.ip_address(agent["proxy_host"]).version != 4
                     or not isinstance(web, dict) or set(web) != {"project", "secrets_dir", "uid", "gid"}
@@ -500,8 +519,8 @@ def specification(value: Any) -> dict[str, Any]:
                     or any(type(web[key]) is not int or web[key] <= 0 for key in ("uid", "gid"))):
                 raise ValueError
         except (ValueError, TypeError):
-            raise AudioError("The agent needs an ID, the proxy's IPv4 address and the web service's "
-                             "project, secrets directory and IDs") from None
+            raise AudioError("The agent needs an ID, the proxy's IPv4 address (access local or lan) and the "
+                             "web service's project, secrets directory and IDs") from None
         identity(web["project"])
     return json.loads(json.dumps(value))
 
@@ -608,9 +627,15 @@ def healthy(body: bytes, agent_id: str) -> bool:
 
 
 def agent_health(url: str, token: str, cafile: Path, agent_id: str) -> bool:
-    """The agent's health through the TLS proxy, with the token and the pinned certificate."""
+    """The agent's health through the TLS proxy, with the token and the pinned certificate.
+
+    The fixed name exists only inside the web container (its extra_hosts entry): on the Pi the
+    check connects to 127.0.0.1 and verifies the certificate for the name.
+    """
     import ssl
     import urllib.request
+    if url == f"https://{AGENT_HOST}:{PROXY_PORT}":
+        return _loopback_health(token, cafile, agent_id)
     try:
         context = ssl.create_default_context(cafile=str(cafile))
         request = urllib.request.Request(url + "/v1/health", headers={"Authorization": "Bearer " + token})
@@ -618,6 +643,23 @@ def agent_health(url: str, token: str, cafile: Path, agent_id: str) -> bool:
         with opener.open(request, timeout=5) as response:
             return response.status == 200 and healthy(response.read(65536), agent_id)
     except OSError:
+        return False
+
+
+def _loopback_health(token: str, cafile: Path, agent_id: str) -> bool:
+    import http.client
+    import socket
+    import ssl
+    try:
+        context = ssl.create_default_context(cafile=str(cafile))
+        with socket.create_connection(("127.0.0.1", PROXY_PORT), timeout=5) as raw:
+            with context.wrap_socket(raw, server_hostname=AGENT_HOST) as tls:
+                tls.sendall((f"GET /v1/health HTTP/1.1\r\nHost: {AGENT_HOST}:{PROXY_PORT}\r\n"
+                             f"Authorization: Bearer {token}\r\nConnection: close\r\n\r\n").encode())
+                response = http.client.HTTPResponse(tls)
+                response.begin()
+                return response.status == 200 and healthy(response.read(65536), agent_id)
+    except (OSError, http.client.HTTPException):
         return False
 
 
@@ -694,8 +736,9 @@ WantedBy=default.target
 """).encode()
 
 
-def caddyfile(host: str, cidrs: list[str], certificate: str, key: str) -> bytes:
+def caddyfile(hosts: str | list[str], cidrs: list[str], certificate: str, key: str) -> bytes:
     """The read and write API of the agent, for the allowed sources only (operations enabled)."""
+    sites = ", ".join(f"https://{host}:{PROXY_PORT}" for host in ([hosts] if isinstance(hosts, str) else hosts))
     return f"""{{
 	admin 127.0.0.1:2020
 	auto_https disable_redirects
@@ -704,7 +747,7 @@ def caddyfile(host: str, cidrs: list[str], certificate: str, key: str) -> bytes:
 	}}
 }}
 
-https://{host}:{PROXY_PORT} {{
+{sites} {{
 	tls {certificate} {key}
 
 	@docker_host remote_ip {' '.join(cidrs)}
@@ -936,18 +979,30 @@ class AudioDeployment:
         certificate, key = (self._system(path) for path in PROXY_FILES[2:])
         if certificate.exists() != key.exists():
             raise AudioError("Only one of the proxy certificate and its key exists; inspect them first")
+        replace = False
         if certificate.exists():
-            self._check_certificate(certificate, key)
+            # A certificate from before the fixed name (address only) is replaced with one for both.
+            replace = self._check_certificate(certificate, key, allow_missing_name=True)
         secrets = self._system(self.web["secrets_dir"])
         if not secrets.is_dir() or secrets.is_symlink() or secrets.stat().st_uid != self.web["uid"]:
             raise AudioError(f"The web service's secrets directory {secrets} is missing or not its own; "
                              "install the web app first")
-        return {"cidrs": self._web_networks() + [self.agent["proxy_host"] + "/32"],
-                "resolvers": self._resolvers(), "certificate": "keep" if certificate.exists() else "create"}
+        # The audio tool's own health check comes from the Pi: by address for lan, over loopback for local.
+        own = "127.0.0.1/32" if agent_access(self.agent) == "local" else self.agent["proxy_host"] + "/32"
+        return {"cidrs": self._web_networks() + [own], "resolvers": self._resolvers(),
+                "certificate": "replace" if replace else "keep" if certificate.exists() else "create"}
 
-    def _check_certificate(self, certificate: Path, key: Path) -> None:
+    def _check_certificate(self, certificate: Path, key: Path, *, allow_missing_name: bool = False) -> bool:
+        """Raises for a certificate that cannot be used; True when only the fixed name is missing
+        (``allow_missing_name``: it is then replaced), False when it is fine as it is."""
         assert self.agent is not None
         host = self.agent["proxy_host"]
+        missing_name = False
+        if agent_access(self.agent) == "local":
+            code, output = self.run(["openssl", "x509", "-in", str(certificate), "-noout", "-checkhost", AGENT_HOST])
+            missing_name = bool(code or "does NOT match" in output)
+            if missing_name and not allow_missing_name:
+                raise AudioError(f"The proxy certificate does not name {AGENT_HOST}")
         for argv, what in (
                 (["openssl", "x509", "-in", str(certificate), "-noout", "-checkip", host], "names another address"),
                 (["openssl", "x509", "-in", str(certificate), "-noout", "-checkend", "2592000"], "expires within 30 days"),
@@ -959,6 +1014,7 @@ class AudioDeployment:
         code_key, private = self.run(["openssl", "rsa", "-in", str(key), "-noout", "-modulus"])
         if code or code_key or public.strip() != private.strip():
             raise AudioError("The existing proxy certificate and key do not match")
+        return missing_name
 
     def _web_networks(self) -> list[str]:
         """The subnets of the web container's networks: the sources the proxy allows."""
@@ -1075,7 +1131,7 @@ class AudioDeployment:
             assert self.web is not None
             plan["agent"] = {
                 "id": self.agent["id"], "listener": f"127.0.0.1:{AGENT_PORT}", "operations": True, "tunein": True,
-                "proxy": f"https://{self.agent['proxy_host']}:{PROXY_PORT}", "allowed_sources": self.facts["cidrs"],
+                "proxy": proxy_url(self.agent), "allowed_sources": self.facts["cidrs"],
                 "certificate": self.facts["certificate"], "egress_resolvers": self.facts["resolvers"],
                 "web_secrets": [f"{self.web['secrets_dir']}/{self.agent['id']}-playback-token",
                                 f"{self.web['secrets_dir']}/{self.agent['id']}-proxy.crt"],
@@ -1278,16 +1334,17 @@ class AudioDeployment:
     def _apply_proxy(self) -> None:
         from tool.deployment_progress import report
         assert self.agent is not None and self.caddy is not None
-        report("Starting the TLS proxy", f"{self.agent['proxy_host']}:{PROXY_PORT}")
+        report("Starting the TLS proxy", proxy_url(self.agent).removeprefix("https://"))
         root, (caddy_uid, caddy_gid) = self.system_owner, self.caddy
         caddyfile_path, unit, certificate, key = (self._system(path) for path in PROXY_FILES)
         ensure_directory(certificate.parent, owner=root, group=caddy_gid, mode=0o750)
         ensure_directory(self._system("/var/lib/caddy/playback-agent"), owner=caddy_uid, group=caddy_gid, mode=0o750)
-        if self.facts["certificate"] == "create":
-            host = self.agent["proxy_host"]
+        if self.facts["certificate"] in ("create", "replace"):
+            names = proxy_names(self.agent)
+            alternative = ",".join(("IP:" if name == self.agent["proxy_host"] else "DNS:") + name for name in names)
             _checked(self.run, ["openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-keyout", str(key),
-                                "-out", str(certificate), "-days", "3650", "-subj", f"/CN={host}",
-                                "-addext", f"subjectAltName=IP:{host}",
+                                "-out", str(certificate), "-days", "3650", "-subj", f"/CN={names[0]}",
+                                "-addext", f"subjectAltName={alternative}",
                                 "-addext", "basicConstraints=critical,CA:TRUE",
                                 "-addext", "keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign",
                                 "-addext", "extendedKeyUsage=serverAuth"], "Creating the proxy certificate")
@@ -1295,7 +1352,7 @@ class AudioDeployment:
                 os.chown(path, root, caddy_gid)
                 os.chmod(path, 0o640)
         self._check_certificate(certificate, key)
-        content = caddyfile(self.agent["proxy_host"], self.facts["cidrs"], PROXY_FILES[2], PROXY_FILES[3])
+        content = caddyfile(proxy_names(self.agent), self.facts["cidrs"], PROXY_FILES[2], PROXY_FILES[3])
         trial = self.asset / "proxy.Caddyfile"
         trial.write_bytes(content)
         _checked(self.run, [CADDY, "validate", "--config", str(trial), "--adapter", "caddyfile"],
@@ -1356,7 +1413,7 @@ class AudioDeployment:
         if self.agent is not None:
             token = (self.home / ".config/mpdrussoundpi-agent/token").read_text().strip() \
                 if (self.home / ".config/mpdrussoundpi-agent/token").exists() else ""
-            url = f"https://{self.agent['proxy_host']}:{PROXY_PORT}"
+            url = proxy_url(self.agent)
             if not self.health(url, token, self._system(PROXY_FILES[2]), self.agent["id"]):
                 failures.append(f"agent health through {url} is not ok")
             code, _ = self.run([NFT, "list", "table", "inet", EGRESS_TABLE])

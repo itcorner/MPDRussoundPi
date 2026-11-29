@@ -68,7 +68,9 @@ class Connection:
         spec = json.loads(self.spec_file.read_text())
         if spec["compose"] == compose and spec["require_playback"] is True:
             return False
-        kept = self.folder / "target.json.before-playback"
+        # Already connected (by address): this is the switch to the agent's fixed name.
+        kept = self.folder / ("target.json.before-agent-name" if spec["require_playback"] is True
+                              else "target.json.before-playback")
         if kept.exists() or kept.is_symlink():
             raise ConnectError(f"{kept} exists from an earlier attempt; compare it with target.json by hand")
         self.spec_file.rename(kept)

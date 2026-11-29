@@ -157,8 +157,10 @@ def init(host: str, address: str, user: str, *, base: Path = BASE, known_hosts_f
 def audio_spec(host: str, address: str, user: str, spec: dict[str, Any]) -> dict[str, Any]:
     """The audio side is its own deployment record; the SSH user is the audio user (reference layout).
 
-    The agent is named after the host; the web app on the same Pi reaches its proxy at the
-    controller address, which must therefore be an IPv4 literal (the certificate names it).
+    The agent is named after the host; the web app on the same Pi reaches its proxy by the fixed
+    name ``mpdrussoundpi-agent`` (``access: local``, independent of the Pi's address). The
+    controller address is kept as ``proxy_host`` and must be an IPv4 literal (the certificate
+    names it too).
     """
     value: dict[str, Any] = {"schema_version": 1, "deployment": f"{spec['deployment']}-audio", "user": user}
     try:
@@ -166,7 +168,7 @@ def audio_spec(host: str, address: str, user: str, spec: dict[str, Any]) -> dict
             return value
     except ValueError:
         return value  # a DNS name: the agent needs the Pi's fixed IPv4 address
-    return {**value, "schema_version": 2, "agent": {"id": host, "proxy_host": address},
+    return {**value, "schema_version": 2, "agent": {"id": host, "proxy_host": address, "access": "local"},
             "web": {"project": spec["project"], "secrets_dir": spec["data_dir"].rstrip("/") + "/secrets",
                     "uid": spec["uid"], "gid": spec["gid"]}}
 

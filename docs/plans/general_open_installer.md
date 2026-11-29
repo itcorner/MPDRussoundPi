@@ -520,9 +520,9 @@ Collected 2026-11-29; each is small and independent unless noted.
 - ~~Name the reason when an update stops before any interruption~~ (done
   2026-11-29: the target's own refusal reaches the Status page).
 - **Progress lines for recovery and native operations**, like the deploy has.
-- ~~Web UI certificate follows the addresses~~ (done 2026-11-29) and **web to
-  agent path by name** (before 1.0.0): designs in the
-  [network relocation idea](general_idea_network-relocation.md) (aspects 9 and 2).
+- ~~Web UI certificate follows the addresses~~ and ~~web to agent path by
+  name~~ (both done 2026-11-29): [network relocation idea](general_idea_network-relocation.md)
+  (aspects 9 and 2).
 - **Q4:** inspect the reference Pi's audio configuration read-only.
 - **Rollback of a committed audio deployment.**
 - **Station logos from URLs** (idea).

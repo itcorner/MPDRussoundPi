@@ -94,6 +94,13 @@ def with_https_layout(config: dict[str, Any], mount: dict[str, Any]) -> dict[str
 PLAYBACK_AGENTS = "RUSSOUND_PLAYBACK_AGENTS"
 PLAYBACK_PROXY_PORT = 8443
 PLAYBACK_LAYOUT_CHANGE = "connects the web app to the playback agent {agent} at {url}"
+# The agent on the same Pi by a fixed name instead of its LAN address (network relocation idea,
+# aspect 2): Docker maps the name to the host's docker0 address, independent of Wi-Fi, Ethernet
+# and DHCP. The name form needs exactly this extra_hosts entry on the web service.
+AGENT_HOST = "mpdrussoundpi-agent"
+AGENT_EXTRA_HOST = AGENT_HOST + ":host-gateway"
+PLAYBACK_NAME_CHANGE = ("switches the playback connection of agent {agent} from {old} to {url} "
+                        "(a fixed name through the Docker host gateway, independent of the Pi's address)")
 
 
 def playback_agents_value(agent_id: str, proxy_host: str) -> str:
@@ -104,7 +111,10 @@ def playback_agents_value(agent_id: str, proxy_host: str) -> str:
 
 
 def playback_connection(value: Any) -> tuple[str, str] | None:
-    """(agent ID, URL) when ``value`` is exactly a playback connection this tooling writes, else None."""
+    """(agent ID, URL) when ``value`` is exactly a playback connection this tooling writes, else None.
+
+    The URL names the proxy by its IPv4 address (installer A5) or by ``AGENT_HOST``.
+    """
     import ipaddress
     try:
         agents = json.loads(value) if isinstance(value, str) else None
@@ -114,12 +124,16 @@ def playback_connection(value: Any) -> tuple[str, str] | None:
         agent_id, url = agent.get("agent_id"), agent.get("url")
         host = url.removeprefix("https://").removesuffix(f":{PLAYBACK_PROXY_PORT}") if isinstance(url, str) else ""
         if (not isinstance(agent_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", agent_id)
-                or ipaddress.ip_address(host).version != 4
+                or (host != AGENT_HOST and ipaddress.ip_address(host).version != 4)
                 or value != playback_agents_value(agent_id, host)):
             return None
         return agent_id, url
     except ValueError:
         return None
+
+
+def by_name(connection: tuple[str, str] | None) -> bool:
+    return connection is not None and connection[1] == f"https://{AGENT_HOST}:{PLAYBACK_PROXY_PORT}"
 
 
 def _sorted_volumes(config: dict[str, Any]) -> dict[str, Any]:
@@ -133,8 +147,9 @@ def _sorted_volumes(config: dict[str, Any]) -> dict[str, Any]:
 def layout_changes(previous: dict[str, Any], current: dict[str, Any]) -> tuple[dict[str, Any], list[str]] | None:
     """The accepted layout additions from ``previous`` to ``current``: the new layout and the review texts.
 
-    Three named, forward-only additions exist: the updater socket mount, the HTTPS layout and the
-    playback connection. None when anything else differs (including removing one of them again).
+    Four named, forward-only additions exist: the updater socket mount, the HTTPS layout, the
+    playback connection, and switching that connection from the agent's address to its fixed
+    name. None when anything else differs (including removing one of them again).
     """
     try:
         web = current["services"]["russound-web"]
@@ -153,10 +168,19 @@ def layout_changes(previous: dict[str, Any], current: dict[str, Any]) -> tuple[d
         texts.append(HTTPS_LAYOUT_CHANGE)
     agents = (web.get("environment") or {}).get(PLAYBACK_AGENTS)
     connection = playback_connection(agents)
-    if not (before.get("environment") or {}).get(PLAYBACK_AGENTS) and connection is not None:
-        trial["services"]["russound-web"]["environment"] = {
-            **(trial["services"]["russound-web"].get("environment") or {}), PLAYBACK_AGENTS: agents}
+    previous_agents = (before.get("environment") or {}).get(PLAYBACK_AGENTS)
+    previous_connection = playback_connection(previous_agents)
+    trial_web = trial["services"]["russound-web"]
+    if not previous_agents and connection is not None:
+        trial_web["environment"] = {**(trial_web.get("environment") or {}), PLAYBACK_AGENTS: agents}
+        if by_name(connection):
+            trial_web["extra_hosts"] = [AGENT_EXTRA_HOST]
         texts.append(PLAYBACK_LAYOUT_CHANGE.format(agent=connection[0], url=connection[1]))
+    elif (previous_connection is not None and not by_name(previous_connection) and by_name(connection)
+          and connection is not None and connection[0] == previous_connection[0]):
+        trial_web["environment"] = {**(trial_web.get("environment") or {}), PLAYBACK_AGENTS: agents}
+        trial_web["extra_hosts"] = [AGENT_EXTRA_HOST]
+        texts.append(PLAYBACK_NAME_CHANGE.format(agent=connection[0], old=previous_connection[1], url=connection[1]))
     if not texts or len(updater) > 1 or len(tls) > 1:
         return None
     return (trial, texts) if _sorted_volumes(trial) == _sorted_volumes(current) else None
@@ -430,6 +454,10 @@ class ComposeDeployment:
         agents = web.get("environment", {}).get("RUSSOUND_PLAYBACK_AGENTS", "")
         if bool(agents) != spec["require_playback"]:
             raise ComposeError("Configured playback requires acceptance; disabled playback must have no agent input")
+        # The only host mapping of the web service: the agent's fixed name, exactly when it is used.
+        if web.get("extra_hosts", []) != ([AGENT_EXTRA_HOST] if by_name(playback_connection(agents)) else []):
+            raise ComposeError("The web service maps exactly the playback agent's name when it connects by name, "
+                               "and nothing else")
         if spec["gateway"] == "dummy":
             dummy = config["services"]["russound-dummy"]
             volumes = dummy.get("volumes", [])
