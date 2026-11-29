@@ -431,6 +431,27 @@ class OperatorContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ComposeError, "playback requires acceptance"):
             self.target()
 
+    def test_the_web_service_maps_exactly_the_agent_name_when_it_connects_by_name(self):
+        from tool.deployment_compose import AGENT_EXTRA_HOST, AGENT_HOST, playback_agents_value
+        self.spec = {**self.spec, "require_playback": True}
+        for value, hosts, accepted in (
+                (playback_agents_value("musicpi", AGENT_HOST), [AGENT_EXTRA_HOST], True),
+                (playback_agents_value("musicpi", AGENT_HOST), None, False),
+                (playback_agents_value("musicpi", "192.168.1.105"), [AGENT_EXTRA_HOST], False),
+                (playback_agents_value("musicpi", AGENT_HOST), [AGENT_EXTRA_HOST, "other:1.2.3.4"], False)):
+            config = copy.deepcopy(self.config)
+            web = config["services"]["russound-web"]
+            web["environment"] = {**web.get("environment", {}), "RUSSOUND_PLAYBACK_AGENTS": value}
+            if hosts is not None:
+                web["extra_hosts"] = hosts
+            self.compose.write_bytes(encoded(config))
+            with self.subTest(value=value, hosts=hosts):
+                if accepted:
+                    self.target()
+                else:
+                    with self.assertRaisesRegex(ComposeError, "maps exactly the playback agent's name"):
+                        self.target()
+
     def test_dummy_requires_verified_local_image_and_isolated_headless_route(self):
         spec = {**self.spec, "gateway": "dummy", "require_controller": True}
         bundle, checksum, _ = fixture_bundle(self.root, "dummy")

@@ -112,6 +112,16 @@ through the LAN address. Directions, not exclusive:
 - Either way the allowlist must follow the real subnet of any non-Docker
   client; for the single-Pi layout the Docker entries are what matter.
 
+**Implemented 2026-11-29** (with two simplifications of the proposal below: the
+certificate names the fixed name *and* the address, so no third step removes the
+address; and the audio tool's own health check connects to `127.0.0.1` with the
+name, so the allowlist holds the Docker ranges plus `127.0.0.1/32` instead of the
+LAN address). Verified beforehand on the fresh card: the web container reaches
+the proxy on the host's Docker address (`172.17.0.1:8443`). New installations
+connect by name at once (`install_host` writes `"access": "local"`); an installed
+Pi switches with `audio-deploy` and `tool.connect_playback` (install guide,
+section 8).
+
 **Proposed direction (2026-11-29): a fixed name through the Docker host gateway.**
 For the single-Pi layout (web app and agent on the same Pi, today's only
 installer layout):

@@ -90,7 +90,7 @@ class InstallHostTests(unittest.TestCase):
         spec = json.loads((folder / "audio.json").read_text())
         self.assertEqual(audio_specification(spec), {
             "schema_version": 2, "deployment": "russound-audio", "user": "musicpi",
-            "agent": {"id": "musicpi", "proxy_host": "192.168.1.105"},
+            "agent": {"id": "musicpi", "proxy_host": "192.168.1.105", "access": "local"},
             "web": {"project": "russound", "secrets_dir": "/srv/russound/secrets", "uid": 1000, "gid": 1000}})
         with self.assertRaisesRegex(install_host.HostError, "already exists"):
             install_host.add_audio("musicpi", self.base)
