@@ -1246,7 +1246,7 @@ function stepState(kinds, pending, upToDateText) {
   if (own && ["failed", "outcome_unknown"].includes(status.phase)) {
     return ["Failed", "problem", true];
   }
-  return pending ? ["To do", "warning", false] : [upToDateText, "ok", false];
+  return pending ? ["Update available", "update", false] : [upToDateText, "ok", false];
 }
 
 function renderGuided(box) {

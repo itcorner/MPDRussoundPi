@@ -1132,7 +1132,7 @@ test("guided update: the parts and steps come first; the web app update waits fo
   table.find((node) => { if (node.className === "guided-version") versions.push(node.getAttribute("data-label")); return false; });
   assert.deepEqual(versions, ["Installed", "Available", "Installed", "Available", "Installed", "Available"],
     "each version carries its label for the stacked phone layout");
-  assert.match(text, /Step 1\s+Tooling\s+To do/);
+  assert.match(text, /Step 1\s+Tooling\s+Update available/);
   assert.equal(view.updatesState.textContent, "Update available");
   assert.ok(button(block, "Review step 1: tooling"));
   assert.equal(button(block, "Update to dev-ccccccc"), null, "step 3 waits");
@@ -1223,7 +1223,7 @@ test("software updates: a guest reads the same table and steps, and a step butto
   const text = block.allText();
   assert.match(text, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+bbbbbbb\s+Changed/);
   assert.match(text, /Audio and playback/);
-  assert.match(text, /Step 1\s+Tooling\s+To do/, "the same steps as the administrator");
+  assert.match(text, /Step 1\s+Tooling\s+Update available/, "the same steps as the administrator");
   assert.equal(button(block, "Update to dev-ccccccc"), null, "the same order: the web app comes last");
   assert.equal((text.match(/dev-ccccccc/g) || []).length, 3, "headline, table and the step 3 note only");
   const step = button(block, "Review step 1: tooling");
