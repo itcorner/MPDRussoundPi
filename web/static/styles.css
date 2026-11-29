@@ -2719,6 +2719,13 @@ input[type="range"] {
   cursor: default;
 }
 
+/* The stream mapping shows its own label over the select (.stream-mapping-value); the select's
+   text stays transparent when locked too, or both texts show on top of each other. */
+.config-locked main .stream-mapping-select select:disabled {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
 /* Password change and the forgotten-password help in the administrator dialog. */
 .admin-dialog-message.is-success {
   color: #6fdcaa;
@@ -3024,6 +3031,14 @@ input[type="range"] {
    first line (headline or review) room. The restore section starts with its intro text. */
 .collapsible-body > .admin-update:first-child {
   padding-top: 0.9rem;
+}
+
+/* Same for the shortcuts (each editor brings its own top padding, but with none the
+   "Add shortcut" button would sit right on the dividing line) and for an empty list's text
+   at the start of a section (e.g. "No events recorded yet." on the Status page). */
+.collapsible-body > #configShortcuts:empty + #addShortcutButton,
+.collapsible-body > .empty-copy:first-child {
+  margin-top: 0.9rem;
 }
 
 /* Guided setup (config_setup.js): the steps show one editor panel at a time. */
