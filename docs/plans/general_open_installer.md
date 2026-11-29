@@ -55,6 +55,7 @@ rolling back a committed audio deployment (recovery covers a failed one).
 | 2026-11-29 | A1–A3 accepted on the fresh card: first `audio-deploy` (all checks passed, the outputs play the seed stations); then the recovery proof: a real update (changed output label) with the USB sound device unplugged failed after the backup reached the controller, and `audio-recover` restored the 12 backed-up files, moved the regenerated ones aside, enabled and started what ran before and released the reservation (committed state still the first install). The moved-aside files were removed afterwards. | Accepted |
 | 2026-11-29 | A4: with an audio specification of schema 2 (`agent`: ID and proxy address; `web`: project, secrets directory and IDs; written by `install_host`) the same transaction installs the egress filter before MPD starts (root-owned filter package, slice, drop-ins, system unit with the resolvers from `/etc/resolv.conf`), the agent (token created once and kept, unit with operations and TuneIn, from the audio candidate's venv, now with the agent dependencies) and its TLS proxy (certificate created once on the Pi for the proxy address and checked like the play did, Caddyfile validated before it is installed, allowed sources: the web container's Docker networks and the Pi itself), and copies the token and the public certificate into the web app's secrets folder. Checks add the agent's health through the proxy (token and pinned certificate), the nftables table and every MPD inside `mpdstreams.slice`. The snapshot and recovery now also record and restore the enablement of the agent, proxy and egress units. | Implemented; tested with the simulated Pi (first install with the agent, unchanged run keeps token and certificate, failed first install recovered without leftovers, refusals); on the fresh Pi the generated Caddyfile passes `caddy validate`, the units pass `systemd-analyze verify` and the certificate checks behave as in the play. The real activation follows the merge. |
 | 2026-11-29 | A5: the playback connection is the third named layout addition (`deployment_compose.layout_changes`): the web service's `RUSSOUND_PLAYBACK_AGENTS` from empty to exactly one agent behind its proxy (`https://<IPv4>:8443`, token and certificate under `/run/secrets`), nothing else changed; changing or removing it is refused. `tool.deployment_playback_connect` (on the Pi) writes the connected Compose input beside the current one and checks the secrets with the runtime validation; `tool.connect_playback` (controller) runs it, points `target.json` to it with `require_playback` (old copy kept), reinstalls the updater's specification and starts the reviewed deploy with the running images. Fixed on the way: with the same images the operator took the "unchanged pin" path and would have skipped a layout addition. | Implemented; tested (layout rules, target and controller steps, rerun, operator gate). On the fresh Pi the real Compose input plus the agent is exactly this addition (read-only check). The real connection follows the A4 activation. |
+| 2026-11-29 | A4 and A5 accepted on the fresh card. The first `audio-deploy` with the agent failed only its own health check: it expected `status: ok`, the agent answers `alive` (agent and proxy worked, HTTP 200 through the proxy); fixed in #177 with a test against the real agent's answer. `audio-recover` restored the A3 state (agent, proxy and egress moved aside, their units disabled), the moved-aside files were removed, and the rerun passed all checks. The output label left over from the recovery proof was restored from the copy taken before it, followed by an update. `tool.connect_playback` connected the web app; the Playback page shows the three outputs. Plain URL stations (radio 88.6) have no logo by design ([idea](general_idea_url-station-logos.md)). | Accepted |
 
 ## Goal for 1.0.0
 
@@ -210,8 +211,9 @@ previous units.
 | A5 | Web connection (layout addition 3, first-install baseline) | Playback page shows the outputs; updates keep the connection |
 | A6 | Updates of the audio side through the Status page | A later release updates audio like the images today |
 
-A6 may move after 1.0.0 if the operator path covers audio updates first; that
-is decided after A5.
+A6 is part of 1.0.0, together with tooling updates from the Status page (decided
+2026-11-29): without them only a controller with the operator can update audio.
+Design below.
 
 ### Design of A1 and A2 (draft for review, 2026-11-29)
 
@@ -333,6 +335,141 @@ ownership markers of the generated audio files
 - **Q4. The reference Pi's audio** is inspected read-only when its card is back
   in, before it ever gets an `audio-deploy`; if its files lack the markers, the
   documented migration comes first.
+
+### Design of A6: updates of the audio side from the Status page (confirmed 2026-11-29)
+
+**Why:** today an audio update needs the controller: `upgrade-deployment.yml`
+for the tooling, then `audio-deploy` with the backup sent to the controller.
+The audio code comes from the tooling commit (Q1), so a new release can only
+bring new audio code together with new tooling. A user without the controller
+setup can update the images from the Status page, but never the tooling or the
+audio side.
+
+**Goal:** one guided update per release on the Status page, in three steps,
+each with its own review, approval, backup and restore, as today:
+
+1. **Tooling** (`/opt/mpdrussoundpi-deploy`) to the release's commit;
+2. **audio side** with the new tooling's `AudioDeployment`; when neither the
+   code nor the configuration changed, it only checks (no interruption);
+3. **images** as today.
+
+Packages (system updates) stay separate.
+
+#### Part versions: only real changes start a step
+
+Each part has its own version, and a part counts as changed only when its own
+files change between the installed commit and the target commit:
+
+| Part | Its files | Never counted |
+|---|---|---|
+| Tooling | `tool/`, `ansible/`, `compose.dev.yml`, `compose.gateway.yml`, the tooling's requirement files | `tests/`, `docs/`, `.github/`, README and other repository files |
+| Audio and playback | `mpdrussoundpi/` with its requirement files, `pyproject.toml` | as above |
+| Web app and gateway | the images (by digest, as today) | |
+
+- The Pi compares git's tree IDs of those paths (`git rev-parse <commit>:<path>`),
+  so a release that only touches tests, docs or housekeeping offers no tooling or
+  audio step.
+- **Shown version:** on Stable the release in which the part last changed (an
+  untouched part keeps "1.0.0 · unchanged" in a 1.0.1 release); on Development
+  the short commit that last changed its paths.
+- The audio code comes from the tooling commit (Q1): when only audio changed,
+  the tooling commit still moves, and step 1's review says "the tooling itself
+  is unchanged".
+
+#### Release identity of the tooling
+
+- **Stable:** the commit the release tag `vX.Y.Z` names, read from GitHub
+  (as the bootstrap and `upgrade-deployment.yml` already fetch). The image
+  revision cannot be used: images are only rebuilt when they change.
+- **Development:** the head of `develop` when the check runs.
+- The check shows "tooling up to date" when the installed commit is the
+  target; otherwise the guided update starts with step 1.
+
+#### Step 1: tooling update by the updater
+
+- New updater operations `tooling_review`, `tooling_approve`,
+  `tooling_cancel` and `tooling_restore` (same pattern as the image operations).
+- **Apply:** the updater runs the existing `upgrade-deployment.yml` locally
+  (`ansible_connection=local`, like the Compose apply). This is one code path:
+  reservation, staged checkout, verification, atomic exchange, pruning
+  (previous two kept).
+- **Review:** current and target commit, release notes link, "no service is
+  interrupted; the updater restarts".
+- **Restore:** exchange back to the retained previous checkout
+  (`deployment_tool_upgrade`), reviewed and approved like the others.
+- **Updater restart:** after a verified switch the updater asks systemd for a
+  delayed restart of itself (`systemd-run --on-active=3 systemctl restart
+  mpdrussoundpi-updater`) and reports `restarting`; the page reconnects and
+  continues with step 2.
+
+#### Step 2: audio update by the updater
+
+- New operations `audio_review`, `audio_approve`, `audio_cancel` and
+  `audio_restore`. The updater runs the audio transaction in a root child
+  process, exactly as it runs the image transaction (the operator's `serve`
+  over pipes instead of SSH).
+- **Backup kept on the Pi**, like image updates (decision 3 of the
+  user-triggered updates: not disaster recovery). The operator path from the
+  controller keeps the off-host backup.
+- **Specification:** `deploy-updater.yml` installs `audio.json` next to the
+  updater's `target.json`; without it the step is skipped ("audio not
+  activated").
+- **Review summary for the page:**
+  - what changes, as components (audio stack, MPD units, agent, proxy,
+    egress), not every file path;
+  - the interruption;
+  - "configuration, calibrated gains, token and certificate are kept";
+  - the full plan stays in the evidence.
+- **Restore:** `audio_recover` with that backup; the page offers it after a
+  failure, with its own approval.
+
+#### Approval on the page
+
+Every review (all three steps, every restore, and the existing image update
+and restore) ends with a checkbox ("I have read this review. Update … now.")
+and a Confirm button that stays disabled until the box is ticked; the typed
+confirmation word goes away. Reviews still expire after their window, so an old
+tab cannot approve. Mock-up (states, wording, layout):
+[Guided update mock-up](https://claude.ai/artifact/89wEVt7zZj3egKEKF8J26j).
+
+#### Step 3 and the Status page
+
+- **Step 3:** the image update as today.
+- **The page:** one card "Update to 1.0.1" with the three steps and their
+  state (up to date, review, running, done, failed). Each review appears
+  after the previous step finished; the progress lines are the ones the
+  operator prints.
+- **On failure:** the guided update stops at that step. Later steps are not
+  offered; the step's Restore button and its reason are shown. Nothing rolls
+  back by itself.
+- **First update after this lands:** the web image contains the new card, so
+  a Pi still on an older web image first updates its images as today (the
+  old card); from then on the guided update works. The web app asks the
+  updater for its `capabilities` and shows only the steps it supports.
+
+#### Questions for the user (confirmed as recommended, 2026-11-29)
+
+- **Q5. One approval per step (recommended):** each step's review can only be
+  computed after the previous one (step 2 runs the new tooling's code), so a
+  single approval would cover changes nobody has seen. The page guides from
+  one step to the next.
+- **Q6. Audio backup on the Pi for Status-page updates (recommended),** like
+  the image updates; the controller path keeps its off-host backup.
+- **Q7. An unchanged audio side is checked without asking (recommended):**
+  nothing changes or stops, so there is nothing to approve; a failed check
+  stops the guided update and is shown.
+- **Q8. Tooling target:** the release tag's commit on Stable, the head of
+  `develop` on Development (recommended).
+
+#### Packages
+
+| Package | Content | Done when |
+|---|---|---|
+| A6a | Release identity of the tooling, part versions from tree IDs; updater `capabilities` | The check names the target commit and which parts changed, for both channels |
+| A6b | Tooling update and restore by the updater, its self-restart | The fresh Pi updates and restores its tooling from the updater's socket |
+| A6c | Audio update and restore by the updater, backup on the Pi, `audio.json` installed | The fresh Pi updates and restores audio from the socket |
+| A6d | Status page: the guided update card; checkbox approval for every review | A development update on the fresh Pi runs all three steps from the browser |
+| A6e | Guide and acceptance | A release candidate updates the fresh Pi from the Status page alone |
 
 ## Part 3: guided setup
 
