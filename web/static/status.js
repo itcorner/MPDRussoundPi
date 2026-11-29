@@ -588,6 +588,7 @@ function renderPartsTable(box, available) {
   const updates = latestUpdates;
   const status = adminUpdateState || {};
   const checked = status.parts && status.parts.state === "checked" ? status.parts.parts || {} : {};
+  const target = status.parts && status.parts.target;
   const table = document.createElement("table");
   table.className = "guided-parts";
   const head = document.createElement("tr");
@@ -599,17 +600,17 @@ function renderPartsTable(box, available) {
   const tooling = checked.tooling;
   if (tooling) {
     guidedRow(table, "Tooling", "Deployment tools and the updater", partVersion(tooling, "installed"),
-      partVersion(tooling, "target"), tooling.moves ? (tooling.own_files_changed ? "Changed" : "New audio code") : "Up to date",
+      availableVersion(tooling, target), tooling.moves ? (tooling.own_files_changed ? "Changed" : "New audio code") : restingLabel(tooling),
       tooling.moves ? "warning" : "ok", tooling.moves ? "No interruption" : "Nothing to do");
   }
   const capabilities = status.capabilities;
   const audio = checked.audio && (!capabilities || (capabilities.steps || []).includes("audio")) ? checked.audio : null;
   if (audio) {
     const [badge, level, note] = audio.state === "changed" ? ["Changed", "warning", "Playback stops for about 1 to 2 minutes"]
-      : audio.state === "unchanged" ? ["Up to date", "ok", "Nothing to do, playback keeps running"]
+      : audio.state === "unchanged" ? [restingLabel(audio), "ok", "Nothing to do, playback keeps running"]
         : ["Not activated", "unknown", "Activate audio from the controller first"];
     guidedRow(table, "Audio and playback", "PipeWire, MPD, supervisor, agent, proxy, stream filter",
-      partVersion(audio, "installed"), partVersion(audio, "target"), badge, level, note);
+      partVersion(audio, "installed"), availableVersion(audio, target), badge, level, note);
   }
   const failed = failedUpdateRetry();
   const offered = updateAvailableVersion();
@@ -1202,6 +1203,21 @@ function maybeCheckParts() {
   }
 }
 
+// A part the newest version does not change: "Up to date" when that version is the installed one,
+// "Unchanged" when a newer version exists that leaves this part as it is (nothing to do either way).
+function restingLabel(part) {
+  return part.installed && part.installed === part.target ? "Up to date" : "Unchanged";
+}
+
+// What is available: for an unchanged part the newest version itself (not the installed one, which
+// the comparison repeats for it), so the row never reads "1.0.0 / 1.0.0 – Unchanged".
+function availableVersion(part, target) {
+  if (part.state === "unchanged" && part.installed !== part.target) {
+    return target && target.version ? shortVersion(target.version) : shortRevision(part.target);
+  }
+  return partVersion(part, "target");
+}
+
 function partVersion(part, which) {
   const version = part[`${which}_version`];
   const commit = part[which];
@@ -1270,12 +1286,13 @@ function renderGuided(box) {
   const available = updateAvailableVersion();
   const steps = document.createElement("ol");
   steps.className = "guided-steps";
-  guidedStep(steps, 1, "Tooling", ...stepState(["tooling", "tooling_restore"], toolingPending(), "Up to date"));
+  const tooling = (parts.parts || {}).tooling;
+  guidedStep(steps, 1, "Tooling", ...stepState(["tooling", "tooling_restore"], toolingPending(),
+    tooling ? restingLabel(tooling) : "Up to date"));
   let number = 2;
   if (audio) {
     guidedStep(steps, number, "Audio and playback", ...stepState(["audio", "audio_restore"], audioPending(),
-      // "unchanged": the audio files are the same in the newest version, like an up-to-date tooling.
-      audio.state === "not_installed" ? "Not activated" : "Up to date"));
+      audio.state === "not_installed" ? "Not activated" : restingLabel(audio)));
     number += 1;
   }
   guidedStep(steps, number, "Web app and gateway", ...stepState(["update", "restore"], Boolean(available), "Up to date"));
