@@ -1157,8 +1157,12 @@ function guidedRow(table, name, scope, installed, available, badge, level, note)
   const badgeCell = document.createElement("td");
   badgeCell.append(textElement("span", `status-pill host-level host-level-${level}`, badge),
     textElement("div", "status-meta", note));
-  row.append(nameCell, textElement("td", "guided-version", installed), textElement("td", "guided-version", available),
-    badgeCell);
+  // On phones the cells stack and the versions carry their own labels (styles.css).
+  const installedCell = textElement("td", "guided-version", installed);
+  installedCell.setAttribute("data-label", "Installed");
+  const availableCell = textElement("td", "guided-version", available);
+  availableCell.setAttribute("data-label", "Available");
+  row.append(nameCell, installedCell, availableCell, badgeCell);
   table.appendChild(row);
 }
 
@@ -1208,6 +1212,7 @@ function renderGuided(box) {
   const table = document.createElement("table");
   table.className = "guided-parts";
   const head = document.createElement("tr");
+  head.className = "guided-head";
   for (const label of ["Part", "Installed", "Available", "What this means"]) {
     head.appendChild(textElement("th", "", label));
   }

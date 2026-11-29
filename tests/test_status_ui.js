@@ -1118,6 +1118,12 @@ test("guided update: the parts and steps come first; the web app update waits fo
   assert.match(text, /Audio and playback .* Changed\s+Playback stops for about 1 to 2 minutes/);
   assert.match(text, /Web app and gateway .* Changed/);
   assert.match(text, /Tests, documentation and repository housekeeping never start an update/);
+  const table = block.guidedBox.find((node) => node.tagName === "TABLE");
+  assert.equal(table.children[0].className, "guided-head", "hidden on phones; the cells stack (styles.css)");
+  const versions = [];
+  table.find((node) => { if (node.className === "guided-version") versions.push(node.getAttribute("data-label")); return false; });
+  assert.deepEqual(versions, ["Installed", "Available", "Installed", "Available", "Installed", "Available"],
+    "each version carries its label for the stacked phone layout");
   assert.match(text, /Step 1\s+Tooling\s+To do/);
   assert.equal(view.updatesState.textContent, "Update available");
   assert.ok(button(block, "Review step 1: tooling"));
