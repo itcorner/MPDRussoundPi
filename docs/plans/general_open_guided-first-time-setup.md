@@ -868,7 +868,8 @@ guided setup moved to `/setup` (the configuration page in setup mode). Without a
 configuration every page leads there and the menu is hidden until the setup is
 saved; an invalid file is still repaired on `/config` (D2). With a configuration
 `/setup` needs the administrator (the login is offered at once, fields stay locked
-for guests) and `/config` only shows a small "Run the guided setup again" link;
+for guests) and `/config` only shows a small "Run the guided setup again" link, in
+admin mode only (guests do not see it);
 the earlier "Guided setup" banner is gone, so the setup no longer doubles the
 configuration page in everyday use. A new step after the welcome sets the
 **administrator password** while none exists (`POST /api/admin/initial-password`)

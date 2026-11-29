@@ -5,7 +5,7 @@
 // saves through the editor's own save bar. Nothing is stored in the browser (D7). Without a
 // configuration every page leads here and the menu is hidden until the setup is saved; an invalid
 // configuration is repaired on /config instead (D2). With a configuration, /setup needs the
-// administrator, and /config only offers a small link to it.
+// administrator, and /config only offers a small link to it, in admin mode.
 //
 // First step after the welcome: the administrator password, while none exists. Whoever opens the
 // setup first sets it (no setup code; the owner accepted that risk on 2026-11-29).
@@ -521,20 +521,21 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     document.addEventListener("input", () => { if (step === "review") renderReview(); });
     document.addEventListener("change", () => { if (step === "review") renderReview(); });
   } else {
-    // /config: without a configuration the setup page takes over; with one, a small link.
+    // /config: without a configuration the setup page takes over; with one, a small link that
+    // only the administrator sees (in admin mode, or where no password exists, so no lock either).
+    const updateAgain = () => {
+      const state = adminState();
+      const admin = Boolean(state?.known && (state.elevated || !state.configured));
+      again.hidden = !admin || configPayload?.configuration?.load_state !== "valid" ||
+        configPayload.config_writable === false;
+    };
     document.addEventListener("config-loaded", () => {
       if (configPayload?.configuration?.load_state === "missing" && configPayload.config_writable !== false) {
         window.location.replace("/setup");
         return;
       }
-      again.hidden = configPayload?.configuration?.load_state !== "valid" || configPayload.config_writable === false;
+      updateAgain();
     });
-    again.querySelector("a").addEventListener("click", (event) => {
-      const state = adminState();
-      if (state?.configured && !state.elevated && typeof window.adminLogin === "function") {
-        event.preventDefault();
-        window.adminLogin({ reason: "Run the guided setup", onSuccess: () => window.location.assign("/setup") });
-      }
-    });
+    document.addEventListener("admin-mode-changed", updateAgain);
   }
 }

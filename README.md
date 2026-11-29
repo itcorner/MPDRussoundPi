@@ -97,7 +97,7 @@ The [software architecture](docs/documentation/software-architecture.md) describ
 - `web/static/config.html` + `web/static/config.js`
   - Configuration editor for the backend connection, controllers, inputs and stream mapping, zones with their sound settings, and shortcuts.
 - `web/static/config_setup.js`
-  - Guided setup, served at `/setup` with the same page in setup mode: welcome, administrator password (while none exists), connection, controllers, zones, inputs, review and save, one step at a time over the editor's own panels, then the results (saved, gateway reachable, controller responding, playback agent, audio readiness, each with its age). Without a configuration every page leads there and the menu is hidden until it is saved; afterwards the configuration page only shows a small "Run the guided setup again" link, for a signed-in administrator.
+  - Guided setup, served at `/setup` with the same page in setup mode: welcome, administrator password (while none exists), connection, controllers, zones, inputs, review and save, one step at a time over the editor's own panels, then the results (saved, gateway reachable, controller responding, playback agent, audio readiness, each with its age). Without a configuration every page leads there and the menu is hidden until it is saved; afterwards the configuration page only shows a small "Run the guided setup again" link, in admin mode only.
 - `web/static/playback.html` + `web/static/playback.js`
   - Playback page: per-output stream status, station selection, favorites and gain.
 - `web/static/status.html` + `web/static/status.js`
