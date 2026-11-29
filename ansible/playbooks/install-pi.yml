@@ -30,7 +30,12 @@
       - nftables
       - openssl
       - mpd
+      - mpc
       - pipewire
+      - pipewire-pulse
+      - wireplumber
+      - pulseaudio-utils
+      - ffmpeg
       - python3-venv
       - python3-packaging
   pre_tasks:
