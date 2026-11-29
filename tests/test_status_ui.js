@@ -1126,7 +1126,7 @@ test("guided update: the parts and steps come first; the web app update waits fo
   assert.match(text, /Audio and playback .* Changed\s+Playback stops for about 1 to 2 minutes/);
   assert.match(text, /Web app and gateway .* Changed/);
   assert.match(text, /Tests, documentation and repository housekeeping never start an update/);
-  const table = block.infoBox.find((node) => node.tagName === "TABLE");
+  const table = block.detailsBox.find((node) => node.tagName === "TABLE");
   assert.equal(table.children[0].className, "guided-head", "hidden on phones; the cells stack (styles.css)");
   const versions = [];
   table.find((node) => { if (node.className === "guided-version") versions.push(node.getAttribute("data-label")); return false; });
@@ -1146,7 +1146,7 @@ test("guided update: the parts and steps come first; the web app update waits fo
   assert.deepEqual(plain(ran.at(-1)), ["audio-review", {}]);
 
   const audioUnchanged = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, audio: "unchanged" }));
-  assert.match(audioUnchanged.infoBox.allText(), /Unchanged\s+Nothing to do, playback keeps running/);
+  assert.match(audioUnchanged.detailsBox.allText(), /Unchanged\s+Nothing to do, playback keeps running/);
   assert.equal(button(audioUnchanged, "Review step 2: audio and playback"), null, "nothing to approve");
   assert.ok(button(audioUnchanged, "Update to dev-ccccccc"), "step 3 is the normal image update");
 });
@@ -1156,7 +1156,7 @@ test("guided update: only audio code changed, an old updater, and the tooling re
   const ran = [];
   vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
   const audioOnly = renderUpdates(view, availableUpdates, guidedStatus({ own: false }));
-  assert.match(audioOnly.infoBox.allText(), /New audio code/);
+  assert.match(audioOnly.detailsBox.allText(), /New audio code/);
   const old = renderUpdates(view, availableUpdates, { configured: true, phase: "idle", busy: false,
     capabilities: { steps: ["images"], parts: false } });
   assert.equal(old.guidedBox.hidden, true, "an updater without the steps shows the page as before");
@@ -1233,4 +1233,22 @@ test("software updates: a guest reads the same table and steps, and a step butto
   assert.deepEqual(ran, []);
   vm.runInContext("maybeCheckParts();", view.context);
   assert.deepEqual(ran, [], "a guest never asks the updater to compare");
+});
+
+test("software updates: the steps are the overview; the parts table waits behind a collapsed Details", () => {
+  const view = renderStatusView(signedIn);
+  const block = renderUpdates(view, availableUpdates, guidedStatus());
+  const order = block.children.map((child) => child === block.infoBox ? "summary" : child === block.guidedBox ? "steps"
+    : child === block.detailsBox ? "details" : child === block.installBox ? "install" : "?");
+  assert.deepEqual(order, ["summary", "steps", "install", "details"]);
+  assert.equal(block.detailsBox.tagName, "DETAILS");
+  assert.notEqual(block.detailsBox.open, true, "collapsed by default");
+  assert.match(block.detailsBox.allText(), /Details\s+Part\s+Installed\s+Available/);
+  assert.match(block.detailsBox.allText(), /A part gets a new version only when its own files change/);
+  assert.doesNotMatch(block.infoBox.allText(), /Deployment tools and the updater/, "the summary holds no table");
+  block.detailsBox.open = true;
+  renderUpdates(view, availableUpdates, guidedStatus());
+  assert.equal(block.detailsBox.open, true, "a refresh keeps it open");
+  renderUpdates(view, availableUpdates, { ...guidedStatus(), ...pendingReview });
+  assert.equal(block.detailsBox.hidden, true, "a review is the only thing shown");
 });

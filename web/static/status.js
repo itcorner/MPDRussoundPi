@@ -580,7 +580,6 @@ function renderUpdateInfo(box) {
     summary.appendChild(textElement("p", className, text));
   }
   box.appendChild(summary);
-  renderPartsTable(box, available);
 }
 
 // Every part with its installed and available version: tooling and audio once the updater has
@@ -1326,16 +1325,28 @@ function renderSoftwareUpdates() {
     adminUpdate.infoBox = document.createElement("div");
     adminUpdate.guidedBox = document.createElement("div");
     adminUpdate.guidedBox.className = "guided-update";
+    // The parts table sits in a collapsed "Details" section at the end, after the steps and their button. Built once, so a
+    // refresh replaces only its content and keeps it open or closed as the reader left it.
+    adminUpdate.detailsBox = document.createElement("details");
+    adminUpdate.detailsBox.className = "update-details";
+    adminUpdate.detailsBody = document.createElement("div");
+    adminUpdate.detailsBox.append(textElement("summary", "update-details-summary", "Details"), adminUpdate.detailsBody);
     adminUpdate.installBox = document.createElement("div");
-    adminUpdate.append(adminUpdate.infoBox, adminUpdate.guidedBox, adminUpdate.installBox);
+    adminUpdate.append(adminUpdate.infoBox, adminUpdate.guidedBox, adminUpdate.installBox, adminUpdate.detailsBox);
   }
   renderUpdateInfo(adminUpdate.infoBox);
   renderGuided(adminUpdate.guidedBox);
+  adminUpdate.detailsBody.replaceChildren();
+  if (latestUpdates) {
+    const result = latestUpdates.result || null;
+    renderPartsTable(adminUpdate.detailsBody, result && result.available ? result.available : null);
+  }
   renderInstall(adminUpdate.installBox);
   renderRestore();
   // While a review (or the password prompt that may follow) is open, it is the only thing
   // shown: the version overview and "Check now" return after cancel or completion.
   adminUpdate.infoBox.hidden = Boolean(adminUpdate.installBox.reviewCard);
+  adminUpdate.detailsBox.hidden = !latestUpdates || Boolean(adminUpdate.installBox.reviewCard);
   adminUpdate.guidedBox.hidden = adminUpdate.guidedBox.hidden || Boolean(adminUpdate.installBox.reviewCard);
 }
 
