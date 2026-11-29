@@ -1,8 +1,11 @@
 """Administrator login for privileged actions (stage 1 of the web-triggered update plan).
 
 One shared administrator password, stored only as an scrypt hash in a file in the
-secrets mount (``RUSSOUND_ADMIN_PASSWORD_FILE``). It is set, rotated or reset only
-locally (``python -m web.admin_auth set`` or ``hash``), never over HTTP. Changing
+secrets mount (``RUSSOUND_ADMIN_PASSWORD_FILE``). It is reset locally
+(``python -m web.admin_auth set`` or ``hash``). Over HTTP it can only be changed by a
+signed-in administrator, or set once by the guided first-time setup while no password
+exists at all (``set_initial_password``; whoever opens the setup first sets it, an
+accepted risk of the first run, decided 2026-11-29). Changing
 the file revokes every session and clears the lockout, because both are bound to
 the hash's generation.
 
@@ -322,8 +325,19 @@ class AdminAuth:
         result, retry = self._verify(current_password, client, "password_change")
         if result != "ok":
             return result, retry
-        encoded = hash_password(new_password)
+        if not self._write_override(hash_password(new_password)):
+            return "not_changeable", 0
+        with self._lock:
+            current.generation = self._generation() or ""
+            current.authenticated_at = self._clock()
+            self._prune(self._clock())
+        self._audit("password_changed_short" if len(new_password) < MIN_PASSWORD_LENGTH else "password_changed",
+                    client, current.reference)
+        return "ok", 0
+
+    def _write_override(self, encoded: str) -> bool:
         target = self._override_file
+        assert target is not None
         temporary = target.with_name(f".{target.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
         try:
             descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -332,19 +346,41 @@ class AdminAuth:
                 output.flush()
                 os.fsync(output.fileno())
             os.replace(temporary, target)
+            return True
         except OSError:
-            logging.getLogger(__name__).warning("Could not write the changed administrator password")
-            return "not_changeable", 0
+            logging.getLogger(__name__).warning("Could not write the administrator password")
+            return False
         finally:
             if temporary.exists():
                 temporary.unlink()
+
+    def set_initial_password(self, new_password: object, client: str, *,
+                             allow_short: bool = False) -> tuple[str, str | None]:
+        """The first password, from the guided setup: only while none exists at all.
+
+        Results: ok (with a new session, as after a login), configured, weak, not_changeable.
+        The check and the write happen under the lock, so two first visitors cannot both set one.
+        """
+        minimum = MIN_SHORT_PASSWORD_LENGTH if allow_short else MIN_PASSWORD_LENGTH
+        if not isinstance(new_password, str) or not minimum <= len(new_password) <= MAX_PASSWORD_LENGTH:
+            return "weak", None
+        if self._override_file is None:
+            return "not_changeable", None
+        encoded = hash_password(new_password)
         with self._lock:
-            current.generation = self._generation() or ""
-            current.authenticated_at = self._clock()
-            self._prune(self._clock())
-        self._audit("password_changed_short" if len(new_password) < MIN_PASSWORD_LENGTH else "password_changed",
-                    client, current.reference)
-        return "ok", 0
+            if self.configured():
+                return "configured", None
+            if not self._write_override(encoded):
+                return "not_changeable", None
+            now = self._clock()
+            session_id = secrets.token_urlsafe(32)
+            reference = _short(session_id)
+            self._sessions[_short_key(session_id)] = Session(now, now, now, self._generation() or "",
+                                                             secrets.token_urlsafe(32), reference)
+            self._prune(now)
+        self._audit("initial_password_set_short" if len(new_password) < MIN_PASSWORD_LENGTH
+                    else "initial_password_set", client, reference)
+        return "ok", session_id
 
     def reauthenticate(self, session_id: str | None, password: object, client: str) -> tuple[str, int]:
         current = self.session(session_id)

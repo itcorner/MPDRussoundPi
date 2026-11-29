@@ -291,6 +291,21 @@ class HttpsOnlyLoginTests(Fixture):
         self.assertEqual(right.status_code, 403, "not even the right password over plain HTTP")
         self.assertFalse(self.audit_file.exists() and "login_failed" in self.audit_file.read_text())
 
+    def test_the_first_password_follows_the_same_rule(self):
+        self.password_file.unlink()  # a new installation
+        override = self.root / admin_auth.OVERRIDE_FILE_NAME
+        server = RussoundHTTPServer(None, None, trusted_proxy_count=1, require_https_login=True,
+                                    admin=AdminAuth(self.password_file, override_file=override))
+        self.addCleanup(server.server_close)
+        client = server.app.test_client()
+        plain = client.post("/api/admin/initial-password", json={"password": "a brand new passphrase"})
+        self.assertEqual((plain.status_code, plain.json["error"]["code"]), (403, "https_required"))
+        self.assertFalse(override.exists())
+        secure = client.post("/api/admin/initial-password", json={"password": "a brand new passphrase"},
+                             headers=self.HTTPS)
+        self.assertEqual(secure.status_code, 200)
+        self.assertIn("Secure", secure.headers["Set-Cookie"])
+
     def test_https_login_sets_a_secure_cookie(self):
         response = self.client.post("/api/admin/login", json={"password": PASSWORD}, headers=self.HTTPS)
         self.assertEqual(response.status_code, 200)
@@ -423,6 +438,59 @@ class PasswordChangeTests(Fixture):
         self.assertEqual(done.status_code, 200)
         self.assertTrue(done.json["authenticated"], "still signed in afterwards")
         self.assertEqual(done.headers["Cache-Control"], "no-store")
+
+
+class InitialPasswordTests(Fixture):
+    """The guided setup sets the first password: once, only while none exists (decided 2026-11-29)."""
+
+    NEW = "a brand new passphrase"
+
+    def setUp(self):
+        super().setUp()
+        self.password_file.unlink()  # a new installation: no password anywhere
+        self.override = self.root / "data" / admin_auth.OVERRIDE_FILE_NAME
+        self.override.parent.mkdir()
+
+    def auth(self):
+        return AdminAuth(self.password_file, self.lockout_file, clock=lambda: self.clock[0],
+                         audit_file=self.audit_file, override_file=self.override)
+
+    def test_sets_once_signs_in_and_never_replaces_a_password(self):
+        auth = self.auth()
+        self.assertFalse(auth.configured())
+        self.assertEqual(auth.set_initial_password("short", "a"), ("weak", None))
+        self.assertEqual(auth.set_initial_password("4711", "a"), ("weak", None))
+        result, session = auth.set_initial_password(self.NEW, "a")
+        self.assertEqual(result, "ok")
+        self.assertTrue(auth.configured())
+        self.assertEqual(oct(self.override.stat().st_mode & 0o777), "0o600")
+        self.assertTrue(auth.describe(session)["authenticated"], "signed in as after a login")
+        self.assertEqual(auth.set_initial_password("another passphrase", "b"), ("configured", None))
+        self.assertEqual(auth.login(self.NEW, "a")[0], "ok")
+        self.assertIn("initial_password_set", self.audit_file.read_text())
+        self.assertNotIn(self.NEW, self.audit_file.read_text())
+
+    def test_a_deployment_password_or_a_missing_override_location_refuses(self):
+        self.password_file.write_text(hash_password(PASSWORD, **FAST) + "\n")
+        self.assertEqual(self.auth().set_initial_password(self.NEW, "a"), ("configured", None))
+        self.password_file.unlink()
+        self.assertEqual(AdminAuth(self.password_file).set_initial_password(self.NEW, "a"), ("not_changeable", None))
+        self.assertEqual(self.auth().set_initial_password("4711", "a", allow_short=True)[0], "ok")
+
+    def test_endpoint_sets_the_cookie_and_refuses_afterwards(self):
+        server = RussoundHTTPServer(None, None, admin=self.auth())
+        self.addCleanup(server.server_close)
+        client = server.app.test_client()
+        weak = client.post("/api/admin/initial-password", json={"password": "short"})
+        self.assertEqual((weak.status_code, weak.json["error"]["code"]), (400, "weak"))
+        done = client.post("/api/admin/initial-password", json={"password": self.NEW})
+        self.assertEqual(done.status_code, 200)
+        self.assertTrue(done.json["authenticated"])
+        self.assertIn("HttpOnly", done.headers["Set-Cookie"])
+        self.assertTrue(client.get("/api/admin/session").json["authenticated"])
+        again = client.post("/api/admin/initial-password", json={"password": "another passphrase"})
+        self.assertEqual((again.status_code, again.json["error"]["code"]), (409, "configured"))
+        self.assertEqual(client.get("/setup").status_code, 200)
 
 
 class ProtectedConfigTests(Fixture):

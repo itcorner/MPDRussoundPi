@@ -151,23 +151,30 @@ https://…:8443". Afterwards the Playback page lists the outputs.
 
 ## 6. After the installation
 
-The installer ends with the address and two commands.
+The installer ends with the address and the command to reset the admin password later.
 
 1. **Trust the Pi's certificate authority** on each device you use, once. Open
    `http://musicpi.local/ca/` and follow the instructions, or install
    `~/.config/russound/musicpi/web-ca.crt`. Compare the fingerprint the page
    shows with the one from step 4 of the installer. Without it, browsers warn
    about the certificate.
-2. **Set the admin password** (it asks twice):
+2. **Open `https://musicpi.local` right away.** Without a configuration every
+   page leads to the guided setup (`/setup`, without the menu until it is saved).
+   Its first step sets the **administrator password**: whoever opens the setup
+   first sets it, so do not leave a new installation waiting on a shared
+   network. Then enter the controllers, name the zones and inputs, review and
+   save. The last step shows what the Pi observed since saving: gateway,
+   controller, playback agent and audio readiness, each with its age.
+3. Check the update channel on the Status page. To run the setup again later,
+   sign in and use **Run the guided setup again** at the bottom of the
+   configuration page.
+
+   To reset a forgotten admin password (it asks twice):
 
    ```sh
    ssh -t -o UserKnownHostsFile=$HOME/.config/russound/musicpi/known_hosts musicpi@192.168.1.105 \
      'sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt'
    ```
-
-3. Open `https://musicpi.local`. Without a configuration the browser opens the
-   setup: enter the controllers, name the zones and inputs and save. Then check
-   the controller connection and the update channel on the Status page.
 
    The installer installs no web configuration, so every deploy review shows
    `configuration: absent` until you save the setup. To reuse a configuration

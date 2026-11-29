@@ -14,11 +14,18 @@ const model = (overrides = {}) => ({
 });
 
 test("the steps end with the review; nothing before it saves", () => {
-  assert.deepEqual(SETUP_STEPS.map((step) => step.id), ["welcome", "connection", "controllers", "zones", "inputs", "review"]);
+  assert.deepEqual(SETUP_STEPS.map((step) => step.id), ["welcome", "password", "connection", "controllers", "zones", "inputs", "review"]);
 });
 
 test("each step checks only its own values", () => {
   assert.equal(validateSetupStep("welcome", model({ controllers: [] })), "");
+  const password = (first, second = first, allowShort = false) => model({ password: { first, second, allowShort } });
+  assert.equal(validateSetupStep("password", password("correct horse battery")), "");
+  assert.match(validateSetupStep("password", password("short")), /at least 12 characters/);
+  assert.match(validateSetupStep("password", password("4711")), /accept a short password/);
+  assert.equal(validateSetupStep("password", password("4711", "4711", true)), "");
+  assert.match(validateSetupStep("password", password("123", "123", true)), /at least 4/);
+  assert.match(validateSetupStep("password", password("correct horse battery", "correct horse batterY")), /differ/);
   assert.equal(validateSetupStep("connection", model()), "");
   assert.match(validateSetupStep("connection", model({ fields: { ...fields, host: " " } })), /address of the gateway/);
   assert.match(validateSetupStep("connection", model({ fields: { ...fields, port: 70000 } })), /TCP port/);

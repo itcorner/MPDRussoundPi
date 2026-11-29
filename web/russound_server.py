@@ -325,6 +325,11 @@ class RussoundHTTPServer:
         def config_page():
             return send_from_directory(WEB_STATIC, "config.html")
 
+        # The guided setup: the configuration page in setup mode (config_setup.js).
+        @app.get("/setup")
+        def setup_page():
+            return send_from_directory(WEB_STATIC, "config.html")
+
         @app.get("/api/rooms")
         def api_rooms():
             return jsonify(self._rooms_view(self._read_state_payload()))
@@ -515,6 +520,29 @@ class RussoundHTTPServer:
                 response.status_code = 403
                 return response
             return self._admin_failure(result, retry)
+
+        @app.post("/api/admin/initial-password")
+        def api_admin_initial_password():
+            # The guided setup's first step: only while no administrator password exists.
+            if self._https_required():
+                return self._https_refusal()
+            body = self._read_json_body()
+            result, session_id = self.admin.set_initial_password(
+                body.get("password"), self._request_ip(), allow_short=body.get("allow_short") is True)
+            if result == "ok" and session_id is not None:
+                response = self._no_store(jsonify({**self.admin.describe(session_id), **self._transport()}))
+                response.set_cookie(admin_auth.COOKIE_NAME, session_id, max_age=admin_auth.ABSOLUTE_SECONDS,
+                                    path="/api/", httponly=True, samesite="Strict", secure=request.is_secure)
+                return response
+            message = {
+                "weak": f"Use between {admin_auth.MIN_PASSWORD_LENGTH} and {admin_auth.MAX_PASSWORD_LENGTH} characters, "
+                        f"or {admin_auth.MIN_SHORT_PASSWORD_LENGTH} or more after accepting the risk of a short password.",
+                "configured": "An administrator password already exists. Sign in instead.",
+                "not_changeable": "The password cannot be set from the page on this installation.",
+            }[result]
+            response = self._no_store(jsonify({"api_version": 1, "error": {"code": result, "message": message}}))
+            response.status_code = {"weak": 400, "configured": 409, "not_changeable": 409}[result]
+            return response
 
         @app.post("/api/admin/reauthenticate")
         def api_admin_reauthenticate():
