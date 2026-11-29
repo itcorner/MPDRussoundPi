@@ -606,7 +606,7 @@ function renderPartsTable(box, available) {
   const audio = checked.audio && (!capabilities || (capabilities.steps || []).includes("audio")) ? checked.audio : null;
   if (audio) {
     const [badge, level, note] = audio.state === "changed" ? ["Changed", "warning", "Playback stops for about 1 to 2 minutes"]
-      : audio.state === "unchanged" ? ["Unchanged", "ok", "Nothing to do, playback keeps running"]
+      : audio.state === "unchanged" ? ["Up to date", "ok", "Nothing to do, playback keeps running"]
         : ["Not activated", "unknown", "Activate audio from the controller first"];
     guidedRow(table, "Audio and playback", "PipeWire, MPD, supervisor, agent, proxy, stream filter",
       partVersion(audio, "installed"), partVersion(audio, "target"), badge, level, note);
@@ -1274,7 +1274,8 @@ function renderGuided(box) {
   let number = 2;
   if (audio) {
     guidedStep(steps, number, "Audio and playback", ...stepState(["audio", "audio_restore"], audioPending(),
-      audio.state === "not_installed" ? "Not activated" : "Unchanged"));
+      // "unchanged": the audio files are the same in the newest version, like an up-to-date tooling.
+      audio.state === "not_installed" ? "Not activated" : "Up to date"));
     number += 1;
   }
   guidedStep(steps, number, "Web app and gateway", ...stepState(["update", "restore"], Boolean(available), "Up to date"));
