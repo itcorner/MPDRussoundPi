@@ -345,6 +345,9 @@ class InstallTests(Fixture):
         (self.evidence / (operation + ".system.exit.tmp")).write_text("0\n")
         (self.evidence / (operation + ".system.exit.tmp")).rename(self.evidence / (operation + ".system.exit"))
         self.wait_for(again, "installed")
+        # The first instance kept watching too; under load its own "installed" could land after the
+        # state written below (seen in CI with parallel test modules). Let it finish first.
+        self.wait_for(self.system, "installed")
         self.host.unit_active = False
         state = json.loads((self.root / "system.json").read_text())
         state.update(phase="installing", operation="00000000-0000-0000-0000-000000000000", unit=module.UNIT_PREFIX + "0")
