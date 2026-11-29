@@ -182,7 +182,8 @@ class FileBackup:
     def capture(cls, parent: Path, operation: str, sources: dict[str, Path], *,
                 verify_quiescent: Callable[[], None], owner_uid: int | None = None,
                 source_owner_uid: int | None = None, phase_checks_only: bool = False,
-                byte_limit: int | None = None) -> "FileBackup":
+                byte_limit: int | None = None,
+                source_owners: dict[str, int] | None = None) -> "FileBackup":
         """Snapshot only after the caller has stopped all relevant writers.
 
         The guard must raise when quiescence is uncertain. It is called before,
@@ -190,6 +191,8 @@ class FileBackup:
         Callers that fence writers for the entire transaction can opt into
         phase checks while retaining all per-entry source and integrity checks.
         No automatic retry or cleanup is performed on interruption.
+        ``source_owners`` names a different owner per root (for example the audio user's files
+        and root's system files in one audio backup); every other root uses ``source_owner_uid``.
         """
         byte_limit = MAX_BYTES if byte_limit is None else byte_limit
         if not 0 <= byte_limit <= MAX_BYTES:
@@ -199,6 +202,12 @@ class FileBackup:
         if (type(source_owner) is not int or source_owner < 0
                 or (source_owner != owner and os.geteuid() != 0)):
             raise BackupError("Capturing a different service owner requires explicit root privilege")
+        overrides = dict(source_owners or {})
+        if (set(overrides) - set(sources)
+                or any(type(value) is not int or value < 0 for value in overrides.values())
+                or any(value != owner and os.geteuid() != 0 for value in overrides.values())):
+            raise BackupError("Per-source owners must name selected roots; other owners require root privilege")
+        owners = {name: overrides.get(name, source_owner) for name in sources}
         try:
             operation_id(operation)
             if not sources or len(sources) > 64:
@@ -224,12 +233,12 @@ class FileBackup:
             entry_guard = None if phase_checks_only else verify_quiescent
             with checked_directory(parent / operation, owner) as backup:
                 for name, path in sources.items():
-                    with checked_directory(path.parent, source_owner, private=False) as source:
-                        cls._capture_entry(source, path.name, name, backup, source_owner,
+                    with checked_directory(path.parent, owners[name], private=False) as source:
+                        cls._capture_entry(source, path.name, name, backup, owners[name],
                                            entries, observed, total, byte_limit, entry_guard)
                 if phase_checks_only:
                     quiescent(verify_quiescent)
-                cls._verify_sources(sources, entries, observed, source_owner, entry_guard)
+                cls._verify_sources(sources, entries, observed, owners, entry_guard)
                 quiescent(verify_quiescent)
                 manifest: dict[str, Any] = {
                     "schema_version": 1, "kind": "deployment-file-backup", "operation": operation,
@@ -306,7 +315,7 @@ class FileBackup:
 
     @staticmethod
     def _verify_sources(sources: dict[str, Path], entries: list[dict[str, Any]],
-                        observed: dict[str, dict[str, int]], owner: int,
+                        observed: dict[str, dict[str, int]], owners: dict[str, int],
                         guard: Callable[[], None] | None) -> None:
         children: dict[str, set[str]] = {}
         for entry in entries:
@@ -317,6 +326,7 @@ class FileBackup:
                 quiescent(guard)
             parts = PurePosixPath(entry["path"]).parts
             path = sources[parts[0]].joinpath(*parts[1:])
+            owner = owners[parts[0]]
             with checked_directory(path.parent, owner, private=False) as parent:
                 fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
                 try:

@@ -5,8 +5,18 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tool import deployment_audio as audio
+from tool import deployment_backup
+
+
+def without_xattrs(test):
+    """Backups inspect Linux extended attributes; on other systems report none, like the backup tests."""
+    if not hasattr(os, "listxattr"):
+        metadata = patch.object(deployment_backup.os, "listxattr", return_value=[], create=True)
+        metadata.start()
+        test.addCleanup(metadata.stop)
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "mpdrussoundpi/russound/config.json"
@@ -16,8 +26,9 @@ class AudioSnapshotTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
-        self.home = Path(directory.name) / "home"
-        self.system = Path(directory.name) / "root"
+        base = Path(directory.name).resolve()  # /var is a symlink on macOS; backups refuse symlinked ancestors
+        self.home = base / "home"
+        self.system = base / "root"
         self.home.mkdir()
         self.system.mkdir()
         self.config = self.home / ".config/mpdrussoundpi/config.json"
@@ -100,6 +111,86 @@ class AudioSnapshotTests(unittest.TestCase):
         self.write(self.home / ".config/pipewire/pipewire.conf.d/remapped-sinks.conf", audio.AUDIOSETUP_HEADER)
         second = self.take()
         self.assertNotEqual(first["files"], second["files"], "the review digest binds these facts")
+
+
+class AudioBackupTests(AudioSnapshotTests):
+    """A2b: one backup of every existing managed path, only while the writers are stopped."""
+
+    def setUp(self):
+        super().setUp()
+        without_xattrs(self)
+
+    def installed(self):
+        self.write(self.config, SEED.read_text(), 0o600)
+        self.write(self.home / ".local/state/mpdrussoundpi/playback.json", '{"favorites": []}', 0o600)
+        self.write(self.home / ".config/systemd/user/mpd_stereo_front.service", audio.MARKER + "[Unit]\n")
+        self.write(self.home / ".config/mpdrussoundpi-agent/token", "secret-token\n", 0o600)
+        self.write(self.system / "etc/systemd/system/mpdrussoundpi-playback-agent-proxy.service", "[Unit]\n")
+        self.write(self.system / "var/lib/systemd/linger/musicpi", "")
+        self.parent = self.home.parent / "backups"
+        self.parent.mkdir(mode=0o700)
+
+    def capture(self, **kwargs):
+        value = self.take(**kwargs)
+        return value, audio.capture_backup(value, self.parent, "11111111-2222-4333-8444-555555555555",
+                                           run=self.run_fake(**kwargs), system_root=self.system,
+                                           system_owner=os.getuid())
+
+    def test_backs_up_user_and_system_paths_and_records_what_to_recreate(self):
+        self.installed()
+        value, (backup, record) = self.capture(user_states="inactive", system_states="active")
+        self.assertEqual(backup.verify()["kind"], "verified-file-backup")
+        backed = set(record["sources"].values())
+        self.assertIn(str(self.config), backed)
+        self.assertIn(str(self.home / ".config/mpdrussoundpi-agent"), backed, "the agent's token tree")
+        self.assertIn(str(self.system / "etc/systemd/system/mpdrussoundpi-playback-agent-proxy.service"), backed)
+        self.assertNotIn(str(self.home / ".config/mpd/mpd_stereo_rear.conf"), backed)
+        self.assertIn(str(self.home / ".config/mpd/mpd_stereo_rear.conf"), record["absent"])
+        self.assertEqual(record["active"]["system"], ["mpdrussoundpi-egress.service",
+                                                       "mpdrussoundpi-playback-agent-proxy.service"])
+        self.assertEqual(record["manifest_sha256"], backup.manifest_sha256)
+        restored = self.home.parent / "restored"
+        backup.restore_new(restored, verify_quiescent=lambda: None)
+        self.assertEqual({path.name for path in restored.iterdir()}, set(record["sources"]))
+        token = next(name for name, path in record["sources"].items() if path.endswith("mpdrussoundpi-agent"))
+        self.assertEqual((restored / token / "token").read_text(), "secret-token\n")
+
+    def test_refuses_while_writers_run_unowned_files_or_nothing_to_back_up(self):
+        self.installed()
+        with self.assertRaisesRegex(audio.AudioError, "writers are still running"):
+            self.capture(user_states="active")
+        self.assertEqual(list(self.parent.iterdir()), [], "nothing captured while writers run")
+        self.write(self.home / ".config/systemd/user/mpd_stereo_rear.service", "[Unit]\n")
+        with self.assertRaisesRegex(audio.AudioError, "not ours to back up"):
+            self.capture(user_states="inactive")
+        first = AudioSnapshotTests.take(self)
+        with self.assertRaisesRegex(audio.AudioError, "not ours"):
+            audio.capture_backup(first, self.parent, "11111111-2222-4333-8444-555555555556",
+                                 run=self.run_fake(user_states="inactive"), system_root=self.system)
+
+    def test_a_first_install_has_nothing_to_back_up(self):
+        self.parent = self.home.parent / "backups"
+        self.parent.mkdir(mode=0o700)
+        with self.assertRaisesRegex(audio.AudioError, "Nothing to back up"):
+            self.capture()
+
+
+class PerSourceOwnerTests(unittest.TestCase):
+    def test_other_owners_need_root_and_must_name_selected_roots(self):
+        from tool.deployment_backup import BackupError, FileBackup
+        without_xattrs(self)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "a").write_text("a")
+            parent = root / "backups"
+            parent.mkdir(mode=0o700)
+            backup = FileBackup.capture(parent, "11111111-2222-4333-8444-555555555555", {"one": root / "a"},
+                                        verify_quiescent=lambda: None, source_owners={"one": os.getuid()})
+            self.assertEqual(backup.verify()["entries"], 1)
+            for owners in ({"other": os.getuid()}, {"one": os.getuid() + 1}, {"one": -1}):
+                with self.subTest(owners=owners), self.assertRaises(BackupError):
+                    FileBackup.capture(parent, "11111111-2222-4333-8444-555555555556", {"one": root / "a"},
+                                       verify_quiescent=lambda: None, source_owners=owners)
 
 
 if __name__ == "__main__":

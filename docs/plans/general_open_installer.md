@@ -21,6 +21,7 @@ confirmed by the user on 2026-11-28 as recommended.
 | 2026-11-29 | First run completed (dev `b85f1c8`, tooling `1cdd712`): containers healthy, controller over USB connected, Development channel by itself. The admin password command failed: the SSH user is not in the docker group and `-it` needs `ssh -t`; the installer's message, the README and the login dialog's reset hint now use `ssh -t` and `sudo docker` | Implemented |
 | 2026-11-29 | P5: guide [Install a new Raspberry Pi](../documentation/install-new-pi.md), written from the first run; linked from the README | Implemented |
 | 2026-11-29 | A2a: `tool/deployment_audio.py`: the exact inventory of an audio activation (from the generators and plays), a read-only snapshot (facts and hashes, ownership markers, user and system unit states), refusal reasons, the absence list and the previously active units | Implemented; on the fresh Pi the snapshot reads as a clean first install (20 paths absent, no problems) |
+| 2026-11-29 | A2b: `FileBackup.capture` takes per-source owners; `deployment_audio.capture_backup` backs up every existing managed path in one backup (audio user's files with its UID, system files as root) only while MPD, its controls and the agent are stopped, and records the sources, the absence list and the previously active units | Implemented; checked for real on the fresh Pi in a throwaway tree under `/tmp` (two owners, as root, Linux xattrs): capture and verification pass. Restoring such a backup is A2c's job and is checked there. |
 
 ## Goal for 1.0.0
 
