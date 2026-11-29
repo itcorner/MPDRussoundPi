@@ -20,6 +20,7 @@ confirmed by the user on 2026-11-28 as recommended.
 | 2026-11-29 | First run on the fresh card: passwordless sudo now explained before anything needs it (facts gathered without sudo); the image's updates needed a reboot, which the installer now does by itself and continues (installer runs only) | Implemented |
 | 2026-11-29 | First run completed (dev `b85f1c8`, tooling `1cdd712`): containers healthy, controller over USB connected, Development channel by itself. The admin password command failed: the SSH user is not in the docker group and `-it` needs `ssh -t`; the installer's message, the README and the login dialog's reset hint now use `ssh -t` and `sudo docker` | Implemented |
 | 2026-11-29 | P5: guide [Install a new Raspberry Pi](../documentation/install-new-pi.md), written from the first run; linked from the README | Implemented |
+| 2026-11-29 | A2a: `tool/deployment_audio.py`: the exact inventory of an audio activation (from the generators and plays), a read-only snapshot (facts and hashes, ownership markers, user and system unit states), refusal reasons, the absence list and the previously active units | Implemented; on the fresh Pi the snapshot reads as a clean first install (20 paths absent, no problems) |
 
 ## Goal for 1.0.0
 
