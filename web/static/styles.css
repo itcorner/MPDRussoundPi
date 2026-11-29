@@ -2899,3 +2899,79 @@ input[type="range"] {
 .guided-step .status-pill {
   align-self: flex-start;
 }
+
+/* Phones: each part stacks instead of scrolling sideways. */
+@media (max-width: 600px) {
+  .guided-parts,
+  .guided-parts tbody,
+  .guided-parts td {
+    display: block;
+  }
+
+  .guided-parts .guided-head {
+    display: none;
+  }
+
+  .guided-parts tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 10px 0;
+    border-top: 1px solid rgba(140, 160, 184, 0.2);
+  }
+
+  .guided-parts td {
+    border-top: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .guided-parts td:first-child,
+  .guided-parts td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .guided-version::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+}
+
+/* Software updates summary: one headline, then channel, last check and Check now in one row. */
+.update-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.update-headline {
+  font-size: 1.1rem;
+}
+
+.update-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.update-meta-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.update-summary p {
+  margin: 0;
+}
+
+/* The global select rule is full width; in the summary row it takes only what it needs. */
+.update-meta .channel-select {
+  width: auto;
+  padding: 0.45rem 0.8rem;
+}

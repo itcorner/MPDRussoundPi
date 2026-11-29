@@ -532,7 +532,13 @@ class RussoundHTTPServer:
         # Installing updates through the updater service (single-host Docker only).
         @app.get("/api/status/update-operation")
         def api_status_update_operation():
-            return self._updater_response(lambda: self.updater.status(include_review=False))
+            # The guided update's steps are shown to everyone (read-only); actions need the session.
+            def produce() -> dict[str, Any]:
+                body = self.updater.status(include_review=False)
+                if body.get("configured") is not False:
+                    body["capabilities"] = self.updater.capabilities()
+                return body
+            return self._updater_response(produce)
 
         @app.get("/api/admin/update")
         def api_admin_update():

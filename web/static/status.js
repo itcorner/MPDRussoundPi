@@ -490,6 +490,25 @@ function dockerHubLink(available) {
   return link;
 }
 
+// The summary everyone sees: what the newest state is in one headline, then channel, last check and
+// Check now in one row, then the parts table (installer A6). The table carries the versions, so
+// nothing here repeats them.
+function updateHeadline(updates, available) {
+  const failed = failedUpdateRetry();
+  if (failed) {
+    return `The update to ${shortVersion(failed.version)} failed`;
+  }
+  if (toolingPending() || audioPending() || updates.state === "update_available") {
+    const version = available ? shortVersion(available.version) : "A new version";
+    const published = available ? ageText(available.published_at) : "";
+    return `${available ? `Version ${version}` : version} is available${published ? ` (published ${published})` : ""}`;
+  }
+  return { up_to_date: "Everything is up to date", waiting_for_release: "Waiting for a release",
+    no_release: "No release published yet", pending: "Not checked yet", checking: "Checking…",
+    check_failed: "The last check failed", unsupported: "Updates are not checked here",
+    disabled: "Update checks are turned off" }[updates.state] || "Unknown";
+}
+
 function renderUpdateInfo(box) {
   // Replacing the channel list closes it while it is open. While it has the focus this part
   // stays as it is; the next refresh after the focus moves on redraws it.
@@ -503,76 +522,116 @@ function renderUpdateInfo(box) {
     box.appendChild(textElement("p", "status-meta", "Loading…"));
     return;
   }
-  const list = document.createElement("dl");
-  list.className = "host-rows";
-  const add = (label, value) => {
-    const dd = typeof value === "string" ? textElement("dd", "", value) : value;
-    list.append(textElement("dt", "", label), dd);
-  };
-  if (updates.installed) {
-    add("Installed", shortVersion(updates.installed.version));
-  }
+  const result = updates.result || null;
+  const available = result && result.available ? result.available : null;
+  const summary = document.createElement("div");
+  summary.className = "update-summary";
+  summary.appendChild(textElement("strong", "update-headline", updateHeadline(updates, available)
+    + (updates.stale ? " (last known result)" : "")));
+  const meta = document.createElement("div");
+  meta.className = "update-meta";
   const channel = selectedChannel();
   if (channel) {
+    const item = document.createElement("div");
+    item.className = "update-meta-item";
+    item.appendChild(textElement("span", "status-meta", "Channel"));
     if (adminCsrfToken && adminUpdateState && !adminUpdateState.busy) {
       const selector = channelSelector(channel);
       box.channelSelect = selector.select;
-      add("Channel", selector);
+      item.appendChild(selector.select);
     } else {
-      add("Channel", channelText[channel]);
+      item.appendChild(textElement("span", "", channelText[channel]));
     }
+    meta.appendChild(item);
   }
-  const result = updates.result || null;
-  const available = result && result.available ? result.available : null;
-  if (available) {
-    const published = ageText(available.published_at);
-    const dd = textElement("dd", "update-inline",
-      shortVersion(available.version) + (published ? ` (published ${published})` : ""));
-    const link = updateAvailableVersion() ? dockerHubLink(available) : null;
-    if (link) {
-      dd.append(" ", link);
-    }
-    add("Newest published", dd);
-  }
-  const state = failedUpdateRetry() ? "Update failed" : updateStateText[updates.state] || "Unknown";
-  add("Status", state + (updates.stale ? " (last known result)" : ""));
   if (updates.state !== "unsupported" && updates.state !== "disabled") {
-    // Label, age and button form one group: on wide screens a row of the list (the age in a
-    // fixed-width slot, so the button never moves); on phones the button sits to the right of
-    // label and age together, like a merged cell.
     const manual = updates.manual_check || {};
-    const group = document.createElement("div");
-    group.className = "update-check-group";
-    const cells = document.createElement("div");
-    cells.className = "update-check-cells";
-    const action = document.createElement("div");
-    action.className = "update-check-action";
-    action.appendChild(updateButton("Check now", requestUpdateCheck,
-      { disabled: !manual.available || updateCheckInFlight }));
+    const check = document.createElement("div");
+    check.className = "update-meta-item update-check";
+    check.append(textElement("span", "status-meta", "Last check"),
+      textElement("span", "update-check-age", updates.checked_at ? ageText(updates.checked_at) || "unknown" : "not yet"),
+      updateButton("Check now", requestUpdateCheck, { disabled: !manual.available || updateCheckInFlight }));
     if (!manual.available && manual.retry_after_seconds > 0) {
-      action.appendChild(textElement("span", "status-meta", `again in ${manual.retry_after_seconds} s`));
+      check.appendChild(textElement("span", "status-meta", `again in ${manual.retry_after_seconds} s`));
     }
-    cells.append(textElement("dd", "update-check-age",
-      updates.checked_at ? ageText(updates.checked_at) || "unknown" : "not yet"), action);
-    group.append(textElement("dt", "", "Last check"), cells);
-    list.appendChild(group);
+    meta.appendChild(check);
   } else if (updates.checked_at) {
-    add("Last check", ageText(updates.checked_at) || "unknown");
+    const item = document.createElement("div");
+    item.className = "update-meta-item";
+    item.append(textElement("span", "status-meta", "Last check"), textElement("span", "", ageText(updates.checked_at) || "unknown"));
+    meta.appendChild(item);
   }
+  summary.appendChild(meta);
+  const notes = [];
   if (updates.check_failed && updates.error) {
-    add("Check failed", updates.error);
+    notes.push(["admin-message", `Check failed: ${updates.error}`]);
   }
   if (updates.reason) {
-    add("Note", updates.reason);
+    notes.push(["status-meta", updates.reason]);
   }
   if (updates.state === "no_release") {
-    add("Note", "No stable release has been published yet; the first release will be offered here.");
+    notes.push(["status-meta", "No stable release has been published yet; the first release will be offered here."]);
   }
   if (updates.state === "waiting_for_release" && available) {
-    add("Note", `You run a development build that ${shortVersion(available.version)} does not include yet; `
-      + "the next release that includes it will be offered.");
+    notes.push(["status-meta", `You run a development build that ${shortVersion(available.version)} does not include yet; `
+      + "the next release that includes it will be offered."]);
   }
-  box.appendChild(list);
+  for (const [className, text] of notes) {
+    summary.appendChild(textElement("p", className, text));
+  }
+  box.appendChild(summary);
+  renderPartsTable(box, available);
+}
+
+// Every part with its installed and available version: tooling and audio once the updater has
+// compared them, the web app and gateway always (from the image check). Read-only for everyone.
+function renderPartsTable(box, available) {
+  const updates = latestUpdates;
+  const status = adminUpdateState || {};
+  const checked = status.parts && status.parts.state === "checked" ? status.parts.parts || {} : {};
+  const table = document.createElement("table");
+  table.className = "guided-parts";
+  const head = document.createElement("tr");
+  head.className = "guided-head";
+  for (const label of ["Part", "Installed", "Available", "What this means"]) {
+    head.appendChild(textElement("th", "", label));
+  }
+  table.appendChild(head);
+  const tooling = checked.tooling;
+  if (tooling) {
+    guidedRow(table, "Tooling", "Deployment tools and the updater", partVersion(tooling, "installed"),
+      partVersion(tooling, "target"), tooling.moves ? (tooling.own_files_changed ? "Changed" : "New audio code") : "Up to date",
+      tooling.moves ? "warning" : "ok", tooling.moves ? "No interruption" : "Nothing to do");
+  }
+  const capabilities = status.capabilities;
+  const audio = checked.audio && (!capabilities || (capabilities.steps || []).includes("audio")) ? checked.audio : null;
+  if (audio) {
+    const [badge, level, note] = audio.state === "changed" ? ["Changed", "warning", "Playback stops for about 1 to 2 minutes"]
+      : audio.state === "unchanged" ? ["Unchanged", "ok", "Nothing to do, playback keeps running"]
+        : ["Not activated", "unknown", "Activate audio from the controller first"];
+    guidedRow(table, "Audio and playback", "PipeWire, MPD, supervisor, agent, proxy, stream filter",
+      partVersion(audio, "installed"), partVersion(audio, "target"), badge, level, note);
+  }
+  const failed = failedUpdateRetry();
+  const offered = updateAvailableVersion();
+  const installed = updates && updates.installed ? shortVersion(updates.installed.version) : "–";
+  const newest = available ? shortVersion(available.version) : installed;
+  const [badge, level, note] = failed ? ["Update failed", "problem", "Retry it below, or restore the backup"]
+    : offered ? ["Changed", "warning", "The web app restarts for about a minute"] : ["Up to date", "ok", "Nothing to do"];
+  const row = guidedRow(table, "Web app and gateway", "Docker images web and ser2net", installed, newest, badge, level, note);
+  const link = offered ? dockerHubLink(offered) : null;
+  if (link) {
+    // In the note, not beside the version: on a phone the version column has no room for it.
+    row.note.append(" · ", link);
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "guided-table-wrap";
+  wrap.appendChild(table);
+  box.appendChild(wrap);
+  if (tooling || audio) {
+    box.appendChild(textElement("p", "status-meta", "A part gets a new version only when its own files change. Tests, "
+      + "documentation and repository housekeeping never start an update."));
+  }
 }
 
 // The updater's choice; without an updater, the channel of the running build.
@@ -585,7 +644,7 @@ function selectedChannel() {
 }
 
 function channelSelector(current) {
-  const value = document.createElement("dd");
+  const value = document.createElement("span");
   value.className = "update-inline";
   const select = document.createElement("select");
   select.className = "channel-select admin-action";
@@ -1107,10 +1166,10 @@ function reloadForNewBuild(build) {
 // newest version changes, and its steps in order (tooling, audio and playback, web app).
 let partsCheckedFor = null;
 
+// Everyone sees the steps; their buttons are privileged (a guest signs in first, like the update button).
 function guidedCapabilities() {
   const capabilities = adminUpdateState && adminUpdateState.capabilities;
-  return adminCsrfToken && capabilities && capabilities.parts && (capabilities.steps || []).includes("tooling")
-    ? capabilities : null;
+  return capabilities && capabilities.parts && (capabilities.steps || []).includes("tooling") ? capabilities : null;
 }
 
 function checkedParts() {
@@ -1132,8 +1191,8 @@ function audioPending() {
 // Ask the updater again after each finished step and whenever it has not compared yet.
 function maybeCheckParts() {
   const status = adminUpdateState;
-  if (!guidedCapabilities() || !status || status.busy) {
-    return;
+  if (!adminCsrfToken || !guidedCapabilities() || !status || status.busy) {
+    return;  // asking the updater to compare needs the administrator session
   }
   const parts = status.parts || {};
   const key = parts.state === "unchecked" ? `unchecked/${status.updated_at || ""}`
@@ -1155,11 +1214,17 @@ function guidedRow(table, name, scope, installed, available, badge, level, note)
   const nameCell = document.createElement("td");
   nameCell.append(textElement("strong", "", name), textElement("div", "status-meta", scope));
   const badgeCell = document.createElement("td");
-  badgeCell.append(textElement("span", `status-pill host-level host-level-${level}`, badge),
-    textElement("div", "status-meta", note));
-  row.append(nameCell, textElement("td", "guided-version", installed), textElement("td", "guided-version", available),
-    badgeCell);
+  const noteElement = textElement("div", "status-meta", note);
+  badgeCell.append(textElement("span", `status-pill host-level host-level-${level}`, badge), noteElement);
+  // On phones the cells stack and the versions carry their own labels (styles.css).
+  const installedCell = textElement("td", "guided-version", installed);
+  installedCell.setAttribute("data-label", "Installed");
+  const availableCell = textElement("td", "guided-version", available);
+  availableCell.setAttribute("data-label", "Available");
+  row.append(nameCell, installedCell, availableCell, badgeCell);
   table.appendChild(row);
+  row.note = noteElement;
+  return row;
 }
 
 function guidedStep(list, number, name, state, level, active) {
@@ -1202,50 +1267,18 @@ function renderGuided(box) {
     box.appendChild(textElement("p", "status-meta", "Checking which parts the newest version changes…"));
     return;
   }
-  const tooling = (parts.parts || {}).tooling;
   const audio = capabilities.steps.includes("audio") ? (parts.parts || {}).audio : null;
   const available = updateAvailableVersion();
-  const table = document.createElement("table");
-  table.className = "guided-parts";
-  const head = document.createElement("tr");
-  for (const label of ["Part", "Installed", "Available", "What this means"]) {
-    head.appendChild(textElement("th", "", label));
-  }
-  table.appendChild(head);
-  if (tooling) {
-    guidedRow(table, "Tooling", "Deployment tools and the updater", partVersion(tooling, "installed"),
-      partVersion(tooling, "target"), tooling.moves ? (tooling.own_files_changed ? "Changed" : "New audio code") : "Up to date",
-      tooling.moves ? "warning" : "ok", tooling.moves ? "No interruption" : "Nothing to do");
-  }
-  if (audio) {
-    const [badge, level, note] = audio.state === "changed" ? ["Changed", "warning", "Playback stops for about 1 to 2 minutes"]
-      : audio.state === "unchanged" ? ["Unchanged", "ok", "Nothing to do, playback keeps running"]
-        : ["Not activated", "unknown", "Activate audio from the controller first"];
-    guidedRow(table, "Audio and playback", "PipeWire, MPD, supervisor, agent, proxy, stream filter",
-      partVersion(audio, "installed"), partVersion(audio, "target"), badge, level, note);
-  }
-  const installed = latestUpdates && latestUpdates.installed ? shortVersion(latestUpdates.installed.version) : "–";
-  guidedRow(table, "Web app and gateway", "Docker images web and ser2net", installed,
-    available ? shortVersion(available.version) : installed, available ? "Changed" : "Up to date",
-    available ? "warning" : "ok", available ? "The web app restarts for about a minute" : "Nothing to do");
-  const wrap = document.createElement("div");
-  wrap.className = "guided-table-wrap";
-  wrap.appendChild(table);
-  box.append(wrap, textElement("p", "status-meta", "A part gets a new version only when its own files change. Tests, "
-    + "documentation and repository housekeeping never start an update."));
   const steps = document.createElement("ol");
   steps.className = "guided-steps";
-  const toolingStep = stepState(["tooling", "tooling_restore"], toolingPending(), "Up to date");
-  guidedStep(steps, 1, "Tooling", ...toolingStep);
+  guidedStep(steps, 1, "Tooling", ...stepState(["tooling", "tooling_restore"], toolingPending(), "Up to date"));
   let number = 2;
   if (audio) {
-    const audioStep = stepState(["audio", "audio_restore"], audioPending(),
-      audio.state === "not_installed" ? "Not activated" : "Unchanged");
-    guidedStep(steps, number, "Audio and playback", ...audioStep);
+    guidedStep(steps, number, "Audio and playback", ...stepState(["audio", "audio_restore"], audioPending(),
+      audio.state === "not_installed" ? "Not activated" : "Unchanged"));
     number += 1;
   }
-  const imagesStep = stepState(["update", "restore"], Boolean(available), "Up to date");
-  guidedStep(steps, number, "Web app and gateway", ...imagesStep);
+  guidedStep(steps, number, "Web app and gateway", ...stepState(["update", "restore"], Boolean(available), "Up to date"));
   box.appendChild(steps);
   const reviewPending = ["awaiting_approval", "restore_awaiting_approval"].includes(status.phase);
   if (status.busy || reviewPending) {

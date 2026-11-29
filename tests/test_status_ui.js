@@ -495,8 +495,10 @@ test("software updates: privileged buttons are amber for everyone and a guest si
   const ran = [];
   vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
   const anonymous = renderUpdates(view, availableUpdates, { configured: true, phase: "idle", busy: false }, null);
-  assert.match(anonymous.allText(), /Installed dev-aaaaaaa/);
-  assert.match(anonymous.allText(), /Newest published dev-ccccccc \(published just now\)/);
+  assert.match(anonymous.allText(), /Version dev-ccccccc is available \(published just now\)/, "one headline");
+  assert.match(anonymous.allText(), /Web app and gateway\s+Docker images web and ser2net\s+dev-aaaaaaa\s+dev-ccccccc/,
+    "the versions are in the parts table, also for a guest");
+  assert.doesNotMatch(anonymous.allText(), /Newest published|Installed dev-/, "nothing repeats the table");
   assert.deepEqual(buttons(anonymous), ["Check now", "Update to dev-ccccccc"]);
   const install = button(anonymous, "Update to dev-ccccccc");
   assert.match(install.className, /admin-action/, "the amber shield style");
@@ -551,14 +553,14 @@ test("software updates: the channel is shown to everyone and changed by the admi
     result: { state: "waiting_for_release", available: { version: "0.9.0", revision: "c".repeat(7), published_at: null } } },
   { ...status, channel: "stable" }, null);
   assert.match(waiting.allText(), /Channel Stable releases/);
-  assert.match(waiting.allText(), /Status Waiting for a release/);
+  assert.match(waiting.allText(), /Waiting for a release/);
   assert.match(waiting.allText(), /development build that 0\.9\.0 does not include yet/);
   assert.deepEqual(buttons(waiting), ["Check now"], "nothing is offered");
   assert.equal(view.updatesState.textContent, "Waiting for a release");
 
   const none = renderUpdates(view, { ...availableUpdates, state: "no_release", check_failed: false, error: null,
     result: { state: "no_release", available: null } }, { ...status, channel: "stable" }, null);
-  assert.match(none.allText(), /Status No release published yet/);
+  assert.match(none.allText(), /No release published yet/);
   assert.match(none.allText(), /No stable release has been published yet; the first release will be offered here\./);
   assert.doesNotMatch(none.allText(), /Check failed|Newest published/);
   assert.deepEqual(buttons(none), ["Check now"], "nothing is offered");
@@ -668,19 +670,19 @@ test("software updates: the public file is used only when it is well formed", ()
   assert.equal(convert({ ...good, progress: { ...good.progress, step: 9 } }).progress, null);
 });
 
-test("software updates: Check now sits in one group with the label and the age of the last check", () => {
+test("software updates: channel, last check and Check now sit in one row under the headline", () => {
   const view = renderStatusView(signedIn);
   const block = renderUpdates(view, availableUpdates, { configured: true, phase: "idle", busy: false });
-  const group = block.find((node) => node.className === "update-check-group");
+  const group = block.find((node) => node.className === "update-meta-item update-check");
   assert.ok(group, "label, age and button form one group");
   assert.match(group.allText(), /Last check/);
   assert.equal(group.find((node) => node.className === "update-check-age").textContent, "just now");
   assert.ok(button(group, "Check now"));
-  const newest = block.find((node) => node.tagName === "DD" && /dev-ccccccc/.test(node.textContent));
-  assert.ok(newest.find((node) => node.tagName === "A" && node.textContent === "Docker Hub"), "the link sits with the version");
+  const row = block.find((node) => node.tagName === "TR" && /Web app and gateway/.test(node.allText()));
+  assert.ok(row.find((node) => node.tagName === "A" && node.textContent === "Docker Hub"), "the link sits in the web app row");
   const failedCheck = renderUpdates(view, { ...availableUpdates, check_failed: true, error: "Docker Hub did not answer." },
     { configured: true, phase: "idle", busy: false });
-  assert.match(failedCheck.allText(), /Check failed Docker Hub did not answer\./, "an error gets its own line");
+  assert.match(failedCheck.allText(), /Check failed: Docker Hub did not answer\./, "an error gets its own line");
 });
 
 test("software updates: the review keeps its ticked checkbox across refreshes and hides the version overview", () => {
@@ -774,7 +776,8 @@ test("a failed update whose candidate is still running is offered as a retry, no
   const recorded = { ...failedUpdate, installed_revision: "a".repeat(40) };
   const failed = renderUpdates(view, runningCandidate, recorded);
   assert.deepEqual(buttons(failed), ["Check now", "Retry update to dev-ccccccc"]);
-  assert.match(failed.allText(), /Status\s*Update failed/);
+  assert.match(failed.allText(), /The update to dev-ccccccc failed/);
+  assert.match(failed.allText(), /Web app and gateway .* Update failed/);
   assert.doesNotMatch(failed.allText(), /Up to date/);
   assert.match(failed.allText(), /Docker Hub/);
   assert.equal(view.updatesState.textContent, "Update failed");
@@ -1113,11 +1116,17 @@ test("guided update: the parts and steps come first; the web app update waits fo
   const ran = [];
   vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
   const block = renderUpdates(view, availableUpdates, guidedStatus());
-  const text = block.guidedBox.allText();
+  const text = block.allText();
   assert.match(text, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+bbbbbbb\s+Changed\s+No interruption/);
   assert.match(text, /Audio and playback .* Changed\s+Playback stops for about 1 to 2 minutes/);
   assert.match(text, /Web app and gateway .* Changed/);
   assert.match(text, /Tests, documentation and repository housekeeping never start an update/);
+  const table = block.infoBox.find((node) => node.tagName === "TABLE");
+  assert.equal(table.children[0].className, "guided-head", "hidden on phones; the cells stack (styles.css)");
+  const versions = [];
+  table.find((node) => { if (node.className === "guided-version") versions.push(node.getAttribute("data-label")); return false; });
+  assert.deepEqual(versions, ["Installed", "Available", "Installed", "Available", "Installed", "Available"],
+    "each version carries its label for the stacked phone layout");
   assert.match(text, /Step 1\s+Tooling\s+To do/);
   assert.equal(view.updatesState.textContent, "Update available");
   assert.ok(button(block, "Review step 1: tooling"));
@@ -1127,12 +1136,12 @@ test("guided update: the parts and steps come first; the web app update waits fo
   assert.deepEqual(plain(ran.at(-1)), ["tooling-review", {}]);
 
   const afterTooling = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false }));
-  assert.match(afterTooling.guidedBox.allText(), /Step 1\s+Tooling\s+Up to date/);
+  assert.match(afterTooling.allText(), /Step 1\s+Tooling\s+Up to date/);
   button(afterTooling, "Review step 2: audio and playback").fire("click");
   assert.deepEqual(plain(ran.at(-1)), ["audio-review", {}]);
 
   const audioUnchanged = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, audio: "unchanged" }));
-  assert.match(audioUnchanged.guidedBox.allText(), /Unchanged\s+Nothing to do, playback keeps running/);
+  assert.match(audioUnchanged.infoBox.allText(), /Unchanged\s+Nothing to do, playback keeps running/);
   assert.equal(button(audioUnchanged, "Review step 2: audio and playback"), null, "nothing to approve");
   assert.ok(button(audioUnchanged, "Update to dev-ccccccc"), "step 3 is the normal image update");
 });
@@ -1142,13 +1151,13 @@ test("guided update: only audio code changed, an old updater, and the tooling re
   const ran = [];
   vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
   const audioOnly = renderUpdates(view, availableUpdates, guidedStatus({ own: false }));
-  assert.match(audioOnly.guidedBox.allText(), /New audio code/);
+  assert.match(audioOnly.infoBox.allText(), /New audio code/);
   const old = renderUpdates(view, availableUpdates, { configured: true, phase: "idle", busy: false,
     capabilities: { steps: ["images"], parts: false } });
   assert.equal(old.guidedBox.hidden, true, "an updater without the steps shows the page as before");
   assert.ok(button(old, "Update to dev-ccccccc"));
   const noAudio = renderUpdates(view, availableUpdates, guidedStatus({ steps: ["tooling", "images"] }));
-  assert.doesNotMatch(noAudio.guidedBox.allText(), /Audio and playback/);
+  assert.doesNotMatch(noAudio.allText(), /Audio and playback/);
   const done = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, extra: {
     kind: "tooling", phase: "succeeded", operation: "op-t", tooling: { installed: B40, restore_to: A40 } } }));
   assert.match(done.installBox.allText(), /The tooling was updated\. The updater restarts/);
@@ -1199,4 +1208,24 @@ test("guided update: a failed audio step restores through its own recovery, and 
   vm.runInContext(`adminUpdateState = ${JSON.stringify(guidedStatus({ extra: { kind: "audio", phase: "succeeded",
     operation: "op-a2" } }))}; maybeCheckParts();`, view.context);
   assert.deepEqual(plain(ran.at(-1)), ["parts-check", {}], "again after a finished step");
+});
+
+test("software updates: a guest reads the same table and steps, and a step button asks to sign in", () => {
+  const view = renderStatusView(guest);
+  const ran = [];
+  vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
+  const block = renderUpdates(view, availableUpdates, guidedStatus(), null);
+  const text = block.allText();
+  assert.match(text, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+bbbbbbb\s+Changed/);
+  assert.match(text, /Audio and playback/);
+  assert.match(text, /Step 1\s+Tooling\s+To do/, "the same steps as the administrator");
+  assert.equal(button(block, "Update to dev-ccccccc"), null, "the same order: the web app comes last");
+  assert.equal((text.match(/dev-ccccccc/g) || []).length, 3, "headline, table and the step 3 note only");
+  const step = button(block, "Review step 1: tooling");
+  assert.match(step.className, /admin-action/);
+  step.fire("click");
+  assert.equal(view.login.length, 1, "a guest's click opens the login dialog");
+  assert.deepEqual(ran, []);
+  vm.runInContext("maybeCheckParts();", view.context);
+  assert.deepEqual(ran, [], "a guest never asks the updater to compare");
 });
