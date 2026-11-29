@@ -2980,3 +2980,42 @@ input[type="range"] {
 .update-meta .status-meta {
   margin: 0;
 }
+
+/* One text size in the summary row: labels, values and the channel list. */
+.update-meta {
+  font-size: 0.92rem;
+}
+
+.update-meta .status-meta,
+.update-meta .channel-select {
+  font-size: inherit;
+}
+
+/* The parts table behind "Details", collapsed by default; the steps are the overview. */
+.update-details {
+  margin-top: 12px;
+}
+
+.update-details-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 2.25rem;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.92rem;
+  list-style: none;
+}
+
+.update-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.update-details-summary::before {
+  content: "▾";
+  transition: transform 180ms ease;
+}
+
+.update-details:not([open]) .update-details-summary::before {
+  transform: rotate(-90deg);
+}
