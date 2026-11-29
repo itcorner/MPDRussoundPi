@@ -5,6 +5,7 @@ Everything the controller keeps for one Pi lives in ``~/.config/russound/<host>/
     inventory.yaml   the Ansible inventory with only this host and its pinned host key
     known_hosts      the pinned SSH host key (never updated implicitly)
     target.json      the target specification for the operator
+    audio.json       the audio specification for ``audio-deploy`` (deployment record and audio user)
     web-ca.crt       the Pi's public web CA copy (written by deploy-web-tls.yml)
     evidence/        private operator evidence
 
@@ -13,6 +14,7 @@ replaced; ``init`` refuses a folder that already exists.
 
     python -m tool.install_host init --host musicpi --address 192.168.1.105 --user musicpi
     python -m tool.install_host show --host musicpi
+    python -m tool.install_host audio --host musicpi   # adds audio.json to an older folder
 
 The host key is pinned on first contact: ``init`` scans it, shows its fingerprint and asks
 the operator to confirm on the terminal (compare it on the Pi's console where possible), or
@@ -146,8 +148,29 @@ def init(host: str, address: str, user: str, *, base: Path = BASE, known_hosts_f
     write_private(directory / "inventory.yaml",
                   yaml.safe_dump(inventory(host, address, user, directory), sort_keys=False).encode())
     write_private(directory / "target.json", (json.dumps(spec, indent=2) + "\n").encode())
+    write_private(directory / "audio.json",
+                  (json.dumps(audio_spec(user, spec["deployment"]), indent=2) + "\n").encode())
     (directory / "evidence").mkdir(mode=0o700)
     return directory
+
+
+def audio_spec(user: str, deployment: str) -> dict[str, Any]:
+    """The audio side is its own deployment record; the SSH user is the audio user (reference layout)."""
+    return {"schema_version": 1, "deployment": f"{deployment}-audio", "user": user}
+
+
+def add_audio(host: str, base: Path = BASE) -> Path:
+    """Write audio.json into an existing folder from its inventory and target; never replace it."""
+    directory = folder(host, base)
+    if not directory.is_dir():
+        raise HostError(f"No files for {host}; run 'init' first")
+    user = yaml.safe_load((directory / "inventory.yaml").read_text())["all"]["hosts"][host]["ansible_user"]
+    deployment = json.loads((directory / "target.json").read_text())["deployment"]
+    path = directory / "audio.json"
+    if path.exists() or path.is_symlink():
+        raise HostError(f"{path} already exists; the installer never replaces a Pi's files")
+    write_private(path, (json.dumps(audio_spec(user, deployment), indent=2) + "\n").encode())
+    return path
 
 
 def show(host: str, base: Path = BASE) -> dict[str, str]:
@@ -155,7 +178,7 @@ def show(host: str, base: Path = BASE) -> dict[str, str]:
     if not directory.is_dir():
         raise HostError(f"No files for {host}; run 'init' first")
     return {name: str(directory / name)
-            for name in ("inventory.yaml", "known_hosts", "target.json", "web-ca.crt", "evidence")}
+            for name in ("inventory.yaml", "known_hosts", "target.json", "audio.json", "web-ca.crt", "evidence")}
 
 
 def main() -> int:
@@ -172,6 +195,8 @@ def main() -> int:
     create.add_argument("--serial-gid", type=int, help="group owning the serial device (default 20, dialout)")
     listing = sub.add_parser("show", help="print the file paths of a Pi")
     listing.add_argument("--host", required=True)
+    adding = sub.add_parser("audio", help="add audio.json to a folder created before it existed")
+    adding.add_argument("--host", required=True)
     args = parser.parse_args()
     try:
         if args.action == "init":
@@ -181,6 +206,8 @@ def main() -> int:
             directory = init(args.host, args.address, args.user, known_hosts_from=args.known_hosts_from,
                              spec_changes=changes)
             print(json.dumps({"host": args.host, "folder": str(directory)}))
+        elif args.action == "audio":
+            print(json.dumps({"host": args.host, "audio": str(add_audio(args.host))}))
         else:
             print(json.dumps(show(args.host), indent=2))
     except (HostError, OSError) as error:

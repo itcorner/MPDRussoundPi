@@ -24,6 +24,32 @@ confirmed by the user on 2026-11-28 as recommended.
 | 2026-11-29 | A2b: `FileBackup.capture` takes per-source owners; `deployment_audio.capture_backup` backs up every existing managed path in one backup (audio user's files with its UID, system files as root) only while MPD, its controls and the agent are stopped, and records the sources, the absence list and the previously active units | Implemented; checked for real on the fresh Pi in a throwaway tree under `/tmp` (two owners, as root, Linux xattrs): capture and verification pass. Restoring such a backup is A2c's job and is checked there. |
 | 2026-11-29 | A2c: `deployment_audio.recover` (stop every managed unit, restore the backup into a private staging tree, move the current files aside to `<name>.failed-<recovery>` and rename the backed-up copies into place, move aside what the activation created, reload the managers, start the units that ran before and check them; nothing deleted, nothing retried) and `recovery_record` (also for a first install without a backup) | Implemented; checked for real on the fresh Pi in a throwaway tree with both owners (systemctl replaced): the changed user unit and proxy unit came back identical in content, owner and mode, the created file was moved aside, the previously active unit started again. After a recovery, a moved-aside `50-egress.conf.failed-…` makes the ownership check refuse the next activation until it is inspected and removed, on purpose. |
 
+| 2026-11-29 | A1 and A3: operator actions `audio-deploy` and `audio-recover` (target side `deployment_audio.AudioDeployment` and `audio_recover`). Preflight (tooling at the revision, configuration valid, ownership markers, distribution MPD inactive, PipeWire enabled for users, MPD ports free, backup space); a review bound to the snapshot, the units and their enablement; the candidate staged from the tooling commit as the audio user; the host reservation; MPD, its controls and the agent stopped; the backup sent off-host and verified; then lingering, the seed configuration (reference profile, only when absent), `audio-setup`, `mpd-setup`, `mpd-supervisor --initialize`, the meta control, MPD restarted, `mpd-supervisor --once` (routes and gains) and the supervisor; checks: every unit active and each MPD answering on its port. The same revision and configuration only check. `install_host` writes `audio.json`; guide section 7. | Implemented; tested with a simulated Pi (first install, unchanged, failed update recovered from the backup, failure before the backup recovered without one, refusals). On the fresh Pi: the clone as the audio user needs the tooling's own `tool/tooling-safe.gitconfig` (git 2.47 ignores `-c safe.directory` for another user's repository). The first real activation is the next step. |
+
+Adjustments to the A1/A2 design found while building A1 and A3:
+
+- **Enablement:** `mpd-setup` and the transaction enable the meta control and the
+  supervisor (symlinks in `default.target.wants`). The snapshot records
+  `is-enabled`; a recovery disables what the activation enabled (before moving the
+  unit files aside) and enables what was enabled before.
+- **The backup describes itself:** the recovery record, the specification and the
+  review are backed up with the files (`audio-record`), so a first install also
+  has an off-host backup and `audio-recover` needs only the backup and its
+  identity.
+- **Recovery without a backup** is allowed only when the transaction stopped
+  before its backup boundary (no file changed): it starts the units that ran.
+- **The playback agent**, if it ran, is stopped for the backup and started again
+  after the supervisor; it stays otherwise untouched until A4.
+- **A failed staging** (for example no network for `pip`) happens before the
+  reservation and before anything stops; the partial candidate is moved aside to
+  `<revision>.failed-<operation>` because a venv cannot be moved into place later.
+- **Prerequisites stay in the setup:** group `audio`, the distribution MPD
+  disabled and PipeWire enabled for users come from `install-pi.yml`; the
+  transaction checks them and names the playbook.
+
+Open after A1 and A3: the installer runs `audio-deploy` itself (with A5);
+rolling back a committed audio deployment (recovery covers a failed one).
+
 ## Goal for 1.0.0
 
 A user with a Raspberry Pi, a supported USB audio device and a Russound

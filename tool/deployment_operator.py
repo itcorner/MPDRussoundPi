@@ -23,6 +23,7 @@ from tool.deployment_inputs import read_file, write_file
 from tool.deployment_load import bundle_streams, select_bundle
 from tool.deployment_local import LOCAL_CANDIDATE
 from tool.deployment_images import MAX_METADATA
+from tool.deployment_audio import AudioError
 from tool.deployment_native_source import NativeError
 from tool.deployment_progress import Printer, enable as enable_progress, parse as parse_progress, report, size_text
 from tool.deployment_recovery import recover, recovery_assets, resume_original
@@ -32,7 +33,7 @@ from tool.deployment_transfer import ssh_arguments
 
 TOOLS = Path("/opt/mpdrussoundpi-deploy")
 STORAGE = Path("/var/lib/mpdrussoundpi-operations")
-DEPLOY_ACTIONS = ("deploy", "native-deploy", "handover-deploy")
+DEPLOY_ACTIONS = ("deploy", "native-deploy", "handover-deploy", "audio-deploy")
 DEFAULT_CONTROLLER_TIMEOUT = 3600
 MAX_CONTROLLER_TIMEOUT = 5 * 3600
 CLEANUP_NOTE = ("After a verified-complete update, this project's Docker images that neither the new "
@@ -105,6 +106,42 @@ def serve(channel: Channel, storage: dict[str, Path]) -> None:
                 raise ChannelError("Independent native backup verification was not acknowledged")
             target_native.quiescent()
         channel.send(target_native.execute(lambda review: approve_remote(channel, review), native_offhost))
+        return
+    if request.get("action") == "audio-deploy":
+        from tool.deployment_audio import AudioDeployment, recovery_assets as audio_assets
+        if set(request) != {"action", "spec", "revision", "operation"}:
+            raise ChannelError("Invalid audio deployment request")
+        target_audio = AudioDeployment(request["spec"], request["revision"], storage, operation=request["operation"])
+
+        def audio_offhost(backup: FileBackup) -> None:
+            audio_assets(backup.path, backup.operation, backup.manifest_sha256)
+            send_backup(channel, backup.path, backup.operation, backup.manifest_sha256)
+            if channel.receive() != {"event": "backup-verified", "operation": backup.operation,
+                                     "manifest_sha256": backup.manifest_sha256}:
+                raise ChannelError("Independent audio backup verification was not acknowledged")
+            target_audio.quiescent()
+        channel.send(target_audio.execute(lambda review: approve_remote(channel, review), audio_offhost))
+        return
+    if request.get("action") == "audio-recover":
+        from tool.deployment_audio import audio_recover
+        if (set(request) != {"action", "deployment", "operation", "backup"}
+                or type(request["backup"]) is not bool):
+            raise ChannelError("Invalid audio recovery request")
+        identity(request["deployment"])
+        operation_id(request["operation"])
+        audio_backup: Path | None = None
+        audio_checksum: str | None = None
+        if request["backup"]:
+            header = channel.receive()
+            if header.get("operation") != request["operation"]:
+                raise ChannelError("Recovery operation and backup differ")
+            incoming = storage["incoming"] / str(uuid4())
+            incoming.mkdir(mode=0o700)
+            audio_backup, audio_checksum = receive_backup(channel, incoming, header, restore_root=storage["restores"])
+            if audio_backup.name != request["operation"]:
+                raise ChannelError("Recovery operation and backup differ")
+        channel.send(audio_recover(storage, request["deployment"], request["operation"], audio_backup,
+                                   audio_checksum, lambda review: approve_remote(channel, review)))
         return
     if request.get("action") == "native-resume-original":
         from tool.deployment_native import resume_original as native_resume
@@ -253,6 +290,9 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
     if native:
         from tool.deployment_native import recovery_assets as native_assets
         backup_validator = native_assets
+    if request["action"].startswith("audio-"):
+        from tool.deployment_audio import recovery_assets as audio_assets
+        backup_validator = audio_assets
     channel.send(request)
     if request["action"] in ("recover", "native-recover", "handover-recover-backup",
                              "handover-recover-activated", "handover-recover-uncertain-load"):
@@ -263,6 +303,12 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
             portable_backup(recovery, operation, recovery_checksum)
         else:
             backup_validator(recovery, operation, recovery_checksum)
+        progress("Sending the backup to the target", None)
+        send_backup(channel, recovery, operation, recovery_checksum)
+    if request["action"] == "audio-recover" and request["backup"]:
+        if recovery is None or recovery_checksum is None:
+            raise ChannelError("Recovery requires the private independently held backup and identity")
+        backup_validator(recovery, operation, recovery_checksum)
         progress("Sending the backup to the target", None)
         send_backup(channel, recovery, operation, recovery_checksum)
     reviewed = None
@@ -291,6 +337,19 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                     or event["plan"]["scope"]["playback_agents"] != [
                         item["agent_id"] for item in request["spec"]["playback_agents"]]):
                 raise ChannelError("Target reviewed a different native deployment scope")
+            if request["action"] == "audio-deploy" and (
+                    event["plan"].get("kind") != "audio-activation-review"
+                    or event["plan"].get("deployment") != request["spec"]["deployment"]
+                    or event["plan"].get("user") != request["spec"]["user"]
+                    or (request["revision"] is not None and event["plan"].get("revision") != request["revision"])
+                    or event["plan"].get("automatic_rollback") is not False):
+                raise ChannelError("Target reviewed a different audio deployment scope")
+            if request["action"] == "audio-recover" and (
+                    event["plan"].get("kind") != "audio-recovery-review"
+                    or event["plan"].get("backup_manifest_sha256") != (recovery_checksum if request["backup"] else None)
+                    or event["plan"].get("delete_nothing") is not True
+                    or event.get("digest") != "sha256:" + hashlib.sha256(encoded(event["plan"])).hexdigest()):
+                raise ChannelError("Target reviewed a different audio recovery")
             if request["action"] == "handover-deploy":
                 from tool.deployment_pi_handover import prepare
                 if not is_mapping(request["selection"]):
@@ -507,7 +566,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("deploy", "recover", "resume-original", "serve",
                                           "native-deploy", "native-recover", "native-resume-original",
-                                          "handover-deploy",
+                                          "handover-deploy", "audio-deploy", "audio-recover",
                                           "handover-resume-original", "handover-recover-backup",
                                           "handover-recover-activated", "handover-recover-uncertain-load"))
     parser.add_argument("--host")
@@ -524,6 +583,8 @@ def main() -> int:
     parser.add_argument("--deployment")
     parser.add_argument("--playback-subnet", help="Dedicated RFC1918 /28 or /29 for the Pi handover bridge")
     parser.add_argument("--operation")
+    parser.add_argument("--revision", help="audio-deploy: expected tooling commit on the Pi (default: whatever it is; "
+                                           "the review shows it)")
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--backup-sha256")
     parser.add_argument("--verbose", action="store_true",
@@ -590,6 +651,18 @@ def main() -> int:
                 native_candidate(selection)
                 request = {"action": args.action, "spec": spec, "selection": selection,
                            "operation": str(uuid4()), "update": args.update}
+            elif args.action == "audio-deploy":
+                if args.spec is None or args.selection is not None or args.bundle is not None:
+                    parser.error("audio-deploy requires --spec (the audio specification) and nothing else")
+                from tool.deployment_audio import specification as audio_specification
+                request = {"action": args.action, "spec": audio_specification(json.loads(private_read(args.spec))),
+                           "revision": args.revision, "operation": str(uuid4())}
+            elif args.action == "audio-recover":
+                if not all((args.deployment, args.operation)) or (args.backup is None) != (args.backup_sha256 is None):
+                    parser.error("audio-recover requires --deployment and --operation, and --backup with "
+                                 "--backup-sha256 once the backup reached this computer")
+                request = {"action": args.action, "deployment": args.deployment, "operation": args.operation,
+                           "backup": args.backup is not None}
             elif args.action == "deploy":
                 if args.spec is None:
                     parser.error("deploy requires --spec")
@@ -617,7 +690,7 @@ def main() -> int:
                 request = {"action": args.action, "deployment": args.deployment, "operation": args.operation}
             print(json.dumps(remote(args, request, timeout_seconds=timeout)))
         return 0
-    except (ComposeError, ChannelError, StateError, NativeError) as error:
+    except (ComposeError, ChannelError, StateError, NativeError, AudioError) as error:
         print(str(error) + ". Retain private evidence and inspect target state before retrying.", file=sys.stderr)
         return 1
     except (OSError, ValueError, subprocess.SubprocessError):

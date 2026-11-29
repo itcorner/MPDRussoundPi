@@ -155,6 +155,50 @@ The installer ends with the address and two commands.
 
 Later updates of the app and of the Pi's packages come from the Status page.
 
+## 7. Activate audio (development)
+
+The installer does not activate audio yet; this step does it by hand. It
+configures PipeWire for the USB audio device, writes one MPD instance per
+output and starts the supervisor, from the code of the Pi's tooling commit. The
+playback agent and the web app's playback page follow in a later step.
+
+Before the first activation you may edit the audio configuration: without
+`~/.config/mpdrussoundpi/config.json` on the Pi, the activation writes the
+reference profile (USB sound device, three stereo outputs). An existing file is
+never overwritten.
+
+```sh
+D=$HOME/.config/russound/musicpi
+.venv/bin/python -m tool.install_host audio --host musicpi   # only if $D/audio.json is missing
+.venv/bin/python -m tool.deployment_operator audio-deploy --host 192.168.1.105 --user musicpi \
+  --known-hosts $D/known_hosts --evidence $D/evidence --spec $D/audio.json --verbose
+```
+
+The review lists every file it creates or regenerates, the units it stops and
+starts, the tooling commit and the interruption. Type `approve <operation>` to
+continue. A backup of everything it changes reaches this computer and is
+verified before anything is written. Afterwards each MPD instance answers and
+the routes and gains are as configured.
+
+Pis installed before the audio packages joined the installer need them first:
+`sudo apt-get install mpc pipewire-pulse wireplumber pulseaudio-utils ffmpeg`.
+
+**If the activation fails**, nothing is undone by itself. The message names
+what did not work, and the Pi stays reserved until you recover it:
+
+```sh
+OP=<operation from the review>
+# The backup reached this computer (evidence/$OP and evidence/$OP.backup-identity.json exist):
+.venv/bin/python -m tool.deployment_operator audio-recover --host 192.168.1.105 --user musicpi \
+  --known-hosts $D/known_hosts --evidence $D/evidence --deployment russound-audio --operation $OP \
+  --backup $D/evidence/$OP --backup-sha256 $(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['manifest_sha256'])" $D/evidence/$OP.backup-identity.json)
+# It stopped before the backup (no files were changed): the same command without --backup and --backup-sha256.
+```
+
+The recovery shows its own review. It puts the backed-up files back, moves the
+files the activation created aside to `<name>.failed-<recovery>` (nothing is
+deleted) and starts the units that ran before.
+
 ## If the installer stops
 
 Fix what the message names and **run the same command again**; it continues
