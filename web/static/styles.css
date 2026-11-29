@@ -2807,3 +2807,95 @@ input[type="range"] {
   color: var(--text);
   font-size: 0.85rem;
 }
+
+/* Review confirmation: a checkbox and a Confirm button (installer A6). */
+.admin-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-confirm-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--admin-tint);
+}
+
+.admin-confirm-restore {
+  background: rgba(241, 92, 123, 0.14);
+}
+
+.admin-confirm-box {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  flex: none;
+}
+
+/* The guided update (installer A6): parts, then the steps in order. */
+.guided-update {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.guided-table-wrap {
+  overflow-x: auto;
+}
+
+.guided-parts {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.guided-parts th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 6px 10px 6px 0;
+}
+
+.guided-parts td {
+  border-top: 1px solid rgba(140, 160, 184, 0.2);
+  padding: 10px 10px 10px 0;
+  vertical-align: top;
+}
+
+.guided-version {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.guided-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 10px;
+}
+
+.guided-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid rgba(140, 160, 184, 0.25);
+}
+
+.guided-step-active {
+  background: var(--panel-accent);
+  border-color: var(--accent);
+}
+
+.guided-step .status-pill {
+  align-self: flex-start;
+}
