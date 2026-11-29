@@ -127,6 +127,29 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(values["Controls"], "Manual control enabled: transport, gain")
         self.assertEqual(section["level"], "ok")
 
+    def test_sections_carry_machine_readable_facts(self):
+        # Read by the guided setup's results (config_setup.js); they repeat what the rows say.
+        config = {"controllers": [{"id": 1, "zone_count": 6}], "zones": []}
+        backend = {"mode": {"value": "tcp", "source": "environment"}, "host": {"value": "gw"}, "port": {"value": 6666}}
+        gateway = overview.gateway_section(config=config, effective_backend=backend, kind="responding",
+                                           observed_age="3 s ago", observed_at="2026-10-14T18:59:57+00:00")
+        self.assertEqual(gateway["facts"], {"link": "responding", "observed_at": "2026-10-14T18:59:57+00:00"})
+        unknown = overview.gateway_section(config=config, effective_backend=backend, kind="unknown",
+                                           observed_age=None, observed_at="2026-10-14T18:59:57+00:00")
+        self.assertEqual(unknown["facts"], {"link": "unknown", "observed_at": None})
+        self.assertEqual(overview.gateway_section(config=None, effective_backend={}, kind="unknown",
+                                                  observed_age=None)["facts"]["link"], "unconfigured")
+        self.assertEqual(overview.agent_section(agent(), {"certificate": {}, "read_features": []}, NOW)["facts"],
+                         {"status": "ok", "last_success_at": "2026-10-14T18:50:00Z", "stale": False})
+        self.assertEqual(overview.agent_section(agent("unavailable"), {"certificate": {}, "read_features": []},
+                                                NOW)["facts"]["status"], "unavailable")
+        self.assertEqual(overview.missing_agent_section()["facts"], {"status": "not_configured"})
+        data = audio_status.validate_audio_response(audio_response())
+        audio = overview.audio_section(agent(), {"status": "ok", "data": data})["facts"]
+        self.assertTrue(audio["reported"])
+        self.assertFalse(overview.audio_section(agent(), {"status": "unsupported", "data": None})["facts"]["reported"])
+        self.assertEqual(overview.audio_section(agent("unavailable"), {})["facts"]["level"], "problem")
+
     def test_gateway_states(self):
         backend = {"mode": {"value": "tcp", "source": "environment"}, "host": {"value": "192.0.2.9", "source": "saved"}, "port": {"value": 9621, "source": "default"}}
         config = {"controllers": [{"id": 1, "zone_count": 6}], "zones": [{"controller": 1, "enabled": True}, {"controller": 1, "enabled": False}]}

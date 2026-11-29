@@ -52,7 +52,10 @@ function setupStepText(step, context) {
     case "review":
       return ["Check the summary. Save stores the configuration; it does not switch anything on."];
     case "done":
-      return ["The configuration is saved. The Rooms page now shows your zones; the Status page shows the controller connection."];
+      return [
+        "The configuration is saved. Below is what the Pi has observed since then; it updates by itself.",
+        "Reported readiness does not prove that sound is audible: play a source in a room to check.",
+      ];
     default:
       return [];
   }
@@ -142,8 +145,82 @@ function setupReview(model, baseline) {
   return { sections, impact };
 }
 
+// Results after saving (I6): saved, gateway reachable, controller responding, playback agent and
+// audio readiness, each from the Status page's cached observations (/api/status/overview) with
+// its age. Only an observation made after the save counts; unknown, stale or skipped is no pass.
+const RESULT_STATES = { pass: "OK", fail: "Problem", pending: "Waiting", unknown: "Not known", skipped: "Skipped" };
+
+function secondsBetween(earlier, later) {
+  return Math.max(0, Math.round((later - earlier) / 1000));
+}
+
+function ageText(seconds) {
+  return seconds < 4 ? "just now" : seconds < 120 ? `${seconds} s ago` : `${Math.floor(seconds / 60)} min ago`;
+}
+
+function setupResults(overview, savedAt) {
+  const now = Date.parse(overview?.generated_at || "");
+  const results = [{ id: "saved", label: "Configuration saved", state: "pass",
+    detail: Number.isFinite(now) && Number.isFinite(savedAt) ? `Saved ${ageText(secondsBetween(savedAt, now))}` : "Saved" }];
+  if (!overview || !Array.isArray(overview.sections) || !Number.isFinite(now)) {
+    for (const [id, label] of [["gateway", "Gateway reachable"], ["controller", "Controller responding"],
+      ["agent", "Playback agent"], ["audio", "Audio readiness"]]) {
+      results.push({ id, label, state: "unknown", detail: "The status of the Pi is not available right now." });
+    }
+    return results;
+  }
+  const section = (prefix) => overview.sections.find((item) => item.id === prefix || item.id.startsWith(`${prefix}:`));
+  const gateway = section("gateway")?.facts || {};
+  const observed = Date.parse(gateway.observed_at || "");
+  // Seconds precision on both sides: an observation in the save's own second may predate it.
+  const fresh = Number.isFinite(observed) && Number.isFinite(savedAt) && observed > Math.floor(savedAt / 1000) * 1000;
+  const checked = fresh ? ` (checked ${ageText(secondsBetween(observed, now))})` : "";
+  if (!fresh || !["responding", "silent", "unreachable"].includes(gateway.link)) {
+    const waiting = "Waiting for the first check after saving.";
+    results.push({ id: "gateway", label: "Gateway reachable", state: "pending", detail: waiting });
+    results.push({ id: "controller", label: "Controller responding", state: "pending", detail: waiting });
+  } else if (gateway.link === "unreachable") {
+    results.push({ id: "gateway", label: "Gateway reachable", state: "fail", detail: `The gateway does not accept the connection${checked}.` });
+    results.push({ id: "controller", label: "Controller responding", state: "unknown", detail: "Cannot be checked while the gateway is unreachable." });
+  } else {
+    results.push({ id: "gateway", label: "Gateway reachable", state: "pass", detail: `Connected${checked}.` });
+    results.push(gateway.link === "responding"
+      ? { id: "controller", label: "Controller responding", state: "pass", detail: `The controller answers the status reads${checked}.` }
+      : { id: "controller", label: "Controller responding", state: "fail", detail: `The gateway is reachable, but the controller does not answer${checked}. Check its power and the serial cable.` });
+  }
+  const agent = section("agent")?.facts || {};
+  const audio = section("audio")?.facts || {};
+  if (agent.status === "not_configured") {
+    const skipped = "No playback agent is configured on this installation.";
+    results.push({ id: "agent", label: "Playback agent", state: "skipped", detail: skipped });
+    results.push({ id: "audio", label: "Audio readiness", state: "skipped", detail: skipped });
+    return results;
+  }
+  const reported = Date.parse(agent.last_success_at || "");
+  const lastReport = Number.isFinite(reported) ? ` (last report ${ageText(secondsBetween(reported, now))})` : "";
+  if (agent.status === "ok" && agent.stale) {
+    results.push({ id: "agent", label: "Playback agent", state: "unknown", detail: `Connected, but its playback data is stale${lastReport}.` });
+  } else if (agent.status === "ok") {
+    results.push({ id: "agent", label: "Playback agent", state: "pass", detail: `Connected${lastReport}.` });
+  } else if (agent.status === "unavailable") {
+    results.push({ id: "agent", label: "Playback agent", state: "fail", detail: `Unreachable${lastReport}. See the Status page.` });
+  } else {
+    results.push({ id: "agent", label: "Playback agent", state: "unknown", detail: "Not reported." });
+  }
+  if (agent.status !== "ok") {
+    results.push({ id: "audio", label: "Audio readiness", state: "unknown", detail: "Not reported while the playback agent is unavailable." });
+  } else if (!audio.reported) {
+    results.push({ id: "audio", label: "Audio readiness", state: "unknown", detail: "The agent has not reported its audio hardware." });
+  } else if (audio.level === "ok") {
+    results.push({ id: "audio", label: "Audio readiness", state: "pass", detail: `Sound card and ${audio.outputs} outputs reported ready.` });
+  } else {
+    results.push({ id: "audio", label: "Audio readiness", state: "fail", detail: "The agent reports audio problems; see the Status page." });
+  }
+  return results;
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { SETUP_STEPS, setupStepText, validateSetupStep, setupReview };
+  module.exports = { SETUP_STEPS, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults };
 }
 
 if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
@@ -158,6 +235,11 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   const leave = document.getElementById("setupLeave");
   const entry = document.getElementById("setupEntry");
   const start = document.getElementById("setupStart");
+  const resultList = document.getElementById("setupResults");
+  const RESULT_POLL_MS = 5000;
+  let resultTimer = null;
+  let savedAt = null;       // the save in the Pi's clock (from the first overview after it)
+  let savedClientAt = null;
   let step = null;          // null: the full editor
   let opened = false;       // the setup opened by itself once per page load
   let baseline = null;      // the saved configuration when the setup started
@@ -219,6 +301,44 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     review.replaceChildren(...nodes);
   }
 
+  function renderResults(results) {
+    resultList.replaceChildren(...results.map((result) => {
+      const item = document.createElement("li");
+      item.className = "setup-result";
+      item.dataset.state = result.state;
+      const badge = document.createElement("span");
+      badge.className = "setup-result-state";
+      badge.textContent = RESULT_STATES[result.state];
+      const label = document.createElement("strong");
+      label.textContent = result.label;
+      const detail = document.createElement("span");
+      detail.className = "setup-result-detail";
+      detail.textContent = result.detail;
+      item.append(badge, label, detail);
+      return item;
+    }));
+  }
+
+  // One poll while the results show, at the configuration page's own pace; stopped when closed.
+  async function pollResults() {
+    window.clearTimeout(resultTimer);
+    if (step !== "done") return;
+    let overview = null;
+    try {
+      const response = await apiFetch("/api/status/overview");
+      if (response.ok) overview = await response.json();
+    } catch {
+      overview = null;
+    }
+    if (step !== "done") return;
+    const serverNow = Date.parse(overview?.generated_at || "");
+    if (savedAt === null && Number.isFinite(serverNow)) {
+      savedAt = savedClientAt + (serverNow - Date.now());  // the save in the Pi's clock
+    }
+    renderResults(setupResults(overview, savedAt ?? NaN));
+    resultTimer = window.setTimeout(pollResults, RESULT_POLL_MS);
+  }
+
   function render(focus = true) {
     const active = step !== null;
     guide.hidden = !active;
@@ -242,6 +362,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     paragraphs(text, setupStepText(step, context()));
     error.hidden = true;
     review.hidden = step !== "review";
+    resultList.hidden = step !== "done";
     if (step === "review") renderReview();
     back.hidden = index <= 0;
     next.hidden = step === "review";
@@ -284,6 +405,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   next.addEventListener("click", () => {
     if (step === "done") {
       step = null;
+      window.clearTimeout(resultTimer);
       render(false);
       return;
     }
@@ -307,7 +429,11 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   document.addEventListener("config-saved", () => {
     if (step !== null) {
       step = "done";
+      savedClientAt = Date.now();
+      savedAt = null;
+      renderResults(setupResults(null, NaN).slice(0, 1));
       render();
+      pollResults();
     } else {
       render(false);
     }

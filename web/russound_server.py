@@ -1695,8 +1695,9 @@ class RussoundHTTPServer:
         payload = self._read_state_payload()
         config = payload.get("config") if isinstance(payload.get("config"), dict) else None
         observed = self.controller.backend_health_observed_at()
-        observed_age = None
+        observed_age = observed_at = None
         if observed is not None:
+            observed_at = datetime.fromtimestamp(observed, timezone.utc).isoformat(timespec="seconds")
             seconds = max(0, int(time.time() - observed))
             observed_age = "just now" if seconds < 4 else f"{seconds} s ago" if seconds < 120 else f"{seconds // 60} min ago"
         with self._event_clients_lock:
@@ -1712,7 +1713,8 @@ class RussoundHTTPServer:
             status_overview.gateway_section(
                 config=config,
                 effective_backend=backend_endpoint_metadata(coerce_russound_config(config)) if config else {},
-                kind=backend_status_kind(payload.get("backend_status")), observed_age=observed_age),
+                kind=backend_status_kind(payload.get("backend_status")), observed_age=observed_age,
+                observed_at=observed_at),
         ]
         if not self._playback_clients:
             sections.append(status_overview.missing_agent_section())
