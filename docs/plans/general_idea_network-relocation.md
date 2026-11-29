@@ -1,7 +1,9 @@
 # Idea: moving the installation to another network
 
-Status: **idea, not scheduled or authorized for implementation; no design
-chosen** (2026-11-21). This page inventories everything in the current
+Status: **idea, not scheduled or authorized for implementation** (2026-11-21).
+Proposed designs for the web UI certificate and the web to agent path were added
+on 2026-11-29 ([aspect 9](#9-web-ui-certificate-follows-the-addresses-proposed-2026-11-29)
+and [aspect 2](#2-proxy-site-certificate-and-allowlist-items-2-to-4)); not implemented. This page inventories everything in the current
 installation that depends on the network it was deployed on, describes what
 breaks when the network changes and collects directions to fix it. Facts marked
 *verified* were read from the reference Pi on 2026-11-21 (read-only, no
@@ -26,6 +28,14 @@ This idea starts after the Pi is online and asks what else has to follow.
 
 ## What is tied to the network (verified 2026-11-21)
 
+Update 2026-11-29 (fresh test card, same address): S5 has happened there.
+Since 2026-11-28 `eth0` is connected at `192.168.1.97/24` and holds the default
+route; `wlan0` keeps `192.168.1.105`, which the installer recorded as the
+controller and agent address. The proxy allowlist on that card is
+`172.18.0.0/16 192.168.1.105/32` (Compose network `russound_default`, web
+container `172.18.0.3`, gateway `172.18.0.1`; `docker0` is `172.17.0.1`), and
+Caddy listens on `*:8443`. Docker 29.10.1.
+
 Reference Pi: `wlan0` at `192.168.1.105/24` from DHCP (lease 86400 s), gateway
 and DNS server `192.168.1.1`, search domain `home.itcorner.net`.
 
@@ -41,6 +51,7 @@ and DNS server `192.168.1.1`, search domain `home.itcorner.net`.
 | 8 | Operator tooling | `ansible/inventory.yaml` (`ansible_host: 192.168.1.105`), `known_hosts` entries, documentation examples, reviewed target specs | Address `192.168.1.105`, user `musicpi` | Address change: every controller command needs the new address |
 | 9 | Access boundary | Web port published on `0.0.0.0:8000`; `RUSSOUND_ALLOWED_HOSTS` unset | Any Host header accepted; no login | Moving to a guest or public network widens who can reach an unauthenticated UI |
 | 10 | Russound gateway | `RUSSOUND_BACKEND_HOST=russound-ser2net` on the Compose network | ser2net on the same Pi, serial adapter local | Not affected in this layout; an external or split-host gateway has its own address |
+| 11 | Web UI certificate (HTTPS proxy on 443) | `tool/web_tls.py ensure --ip=…`, called by `deploy-web-tls.yml` and its daily renewal timer; the addresses come from `web_tls_ip_addresses`, default `[ansible_host]`, and are written into the timer's unit at deploy time | Fresh card (2026-11-29): SAN `DNS:musicpi`, `DNS:musicpi.local`, `IP:192.168.1.105` (`wlan0`); `eth0` at `192.168.1.97` is missing | Any new or changed address: opening `https://<that address>` shows a certificate warning until the play runs again with new values. `musicpi.local` keeps working on every interface |
 
 Adjacent finding (not caused by relocation): the live proxy certificate was
 created 2026-10-16 and expires **2027-10-16**, although the proxy playbook
@@ -100,6 +111,37 @@ through the LAN address. Directions, not exclusive:
   to survive and the name to resolve on the Pi.
 - Either way the allowlist must follow the real subnet of any non-Docker
   client; for the single-Pi layout the Docker entries are what matter.
+
+**Proposed direction (2026-11-29): a fixed name through the Docker host gateway.**
+For the single-Pi layout (web app and agent on the same Pi, today's only
+installer layout):
+
+1. The web container gets `extra_hosts: ["mpdrussoundpi-agent:host-gateway"]`.
+   Docker resolves `host-gateway` to the host's `docker0` address
+   (`172.17.0.1`), independent of the LAN, the interfaces and DHCP. The Compose
+   policy already allows `extra_hosts` (`tool/deployment_compose.py`).
+2. `RUSSOUND_PLAYBACK_AGENTS` uses `https://mpdrussoundpi-agent:8443` instead of
+   the LAN address (`playback_agents_value`), so the value never changes with the
+   network.
+3. The proxy certificate names `DNS:mpdrussoundpi-agent` instead of
+   `IP:<LAN address>`; the Caddy site matches that name. Caddy already listens on
+   all addresses, so the container reaches it on `172.17.0.1`; its source
+   address stays in the Compose network range that the allowlist contains.
+4. The allowlist keeps only the Docker ranges in this layout (the
+   `<LAN address>/32` entry exists for the audio tool's own health check, which
+   can connect to `127.0.0.1` with the name as SNI instead).
+5. The audio spec records the access mode: `local` (this design, the
+   installer's default) or `lan` with `proxy_host` for a split layout where
+   another machine runs the web app. Only `lan` keeps an address in the
+   certificate and needs the reviewed re-pointing operation above.
+
+Migration of an installed Pi, without an interruption of playback beyond the
+web deploy: an audio step issues a certificate with both the name and the old
+address and lets the Caddy site answer both; the playback connection step
+deploys the web app with the new value and `extra_hosts` (a layout change the
+operator reviews, as A5 did); a later audio step drops the address. Open:
+whether `host-gateway` resolves inside the container on every supported Docker
+version (verified only by version here) and how the split layout is tested.
 - **Certificate lifetime** belongs here too (see the adjacent finding).
 
 ### 3. Egress filter and DNS (item 5)
@@ -195,6 +237,35 @@ is whether any of it may fail quietly in the meantime. A hotspot also adds its
 own subnet (for example the one that Comitup documents, `10.41.0.0/24`), which
 must stay clear of the Docker ranges.
 
+### 9. Web UI certificate follows the addresses (proposed 2026-11-29)
+
+Item 11. The certificate authority stays the same for the life of the
+installation, so a new server certificate needs no new trust on any device;
+re-issuing is invisible to users. The CA's name constraints permit the private
+ranges only (`10/8`, `172.16/12`, `192.168/16`), which covers new DHCP addresses
+on home networks. Proposed design:
+
+1. **Detect the addresses on the Pi.** `web_tls.py ensure` reads the current
+   addresses itself on every run: private IPv4 addresses of real interfaces
+   (`eth*`, `wlan*`, `end*`), not Docker bridges (`docker0`, `br-*`, `veth*`).
+   The addresses written by the play become a fallback, not the only source.
+2. **Check often.** The renewal timer runs every 5 minutes instead of daily (an
+   unchanged run only compares and exits). Optional: a NetworkManager dispatcher
+   hook starts the check as soon as a connection comes up or its address
+   changes; the timer alone is enough.
+3. **Add, never remove at once.** A new certificate is issued when a current
+   address is *missing* from it. An address that disappears (Wi-Fi drop) stays
+   until the regular renewal 60 days before expiry, so a flapping connection
+   does not re-issue twice and restart the proxy each time.
+4. **Reload, not restart.** After a new certificate the proxy reloads it
+   (`caddy reload` or `systemctl reload`) instead of `--restart-unit`, so open
+   connections are not cut. To verify that a reload picks up the new files.
+5. **Status page.** It lists the addresses the certificate covers (from
+   `public/status.json`), so a missing one is visible.
+
+The same detection could later feed the egress resolver (aspect 3) and the
+collision check against Docker ranges (aspect 4).
+
 ## Scenario impact (what each change breaks, per the inventory)
 
 | Item | S1 new IP | S2 router replaced | S3 relocation | S4 hotspot / guest | S5 interface change |
@@ -208,6 +279,7 @@ must stay clear of the Docker ranges.
 | 8 operator tooling | breaks | breaks | breaks | breaks | breaks |
 | 9 access boundary | ok | ok | review | review | ok |
 | 10 Russound gateway (local) | ok | ok | ok | ok | ok |
+| 11 web UI certificate | warns on the new address | warns | warns | warns | warns on the new interface (seen 2026-11-29) |
 
 "Breaks" means a configured value no longer matches reality. How far each case
 has been proven in practice is still to verify.
