@@ -12,6 +12,10 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
   On the stable channel a release is offered only when it is newer than the
   installed release, or contains the installed development build
   (docs/plans/general_new_release-channels.md); otherwise ``waiting_for_release``.
+- ``host``: read-only facts about this host (network, CPU, memory, temperature,
+  power, disk, clock) from the playback agent's collector
+  (``mpdrussoundpi.russound.lib.hostinfo``), so the Status page shows them also
+  without a playback agent (installer plan, H1). Cached; a request never probes.
 - ``channel``: choose ``stable`` or ``development`` for the next check (stored in
   ``channel.json``; without a choice, the channel of the installed version).
 - ``approve``: confirm exactly the pending review (operation id and digest) within
@@ -230,6 +234,7 @@ class Updater:
         self._target = target or (lambda: StateStore().status())
         self._target_schemas = target_schemas or self._target_schemas_registry
         self.channel_path = channel_path or state_path.parent / "channel.json"
+        self.host: Any = None  # a HostCollector, started by main()
         self._contains = contains
         self.public_path = public_path
         self._public_failed = False
@@ -475,6 +480,10 @@ class Updater:
             return self.restore(request.get("operation"), _actor(request.get("actor")))
         if operation == "channel":
             return self.set_channel(request.get("channel"), _actor(request.get("actor")))
+        if operation == "host":
+            if self.host is None:
+                raise UpdaterError("Host information is not collected on this host")
+            return self.host.snapshot()
         raise UpdaterError("Unknown request")
 
     # ----------------------------------------------------------------- channel
@@ -865,6 +874,14 @@ def main(argv: list[str] | None = None) -> int:
     updater.system = SystemUpdates(evidence, ROOT / "system.json", deployment_clear=updater.deployment_clear,
                                    other_busy=updater.busy, gate=gate)
     updater.system.start_background()
+    try:
+        # The same collector as the playback agent; it never reports host name, MAC or Wi-Fi name.
+        from mpdrussoundpi.russound.lib.hostinfo import HostCollector
+        updater.host = HostCollector()
+        updater.host.start()
+    except Exception:  # noqa: BLE001 - host facts are optional; updates must keep working
+        logger.warning("Host information is not available", exc_info=True)
+        updater.host = None
     with UpdaterServer(socket_path, updater, config["client_gid"]) as server:
         logger.info("Updater listening on %s for deployment %s", socket_path, spec["deployment"])
         server.serve_forever()

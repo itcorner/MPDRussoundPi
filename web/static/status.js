@@ -188,9 +188,11 @@ function renderHosts(payload) {
   hostList.replaceChildren();
   for (const host of hosts) {
     const view = host.host ? host.host.view : null;
+    // Without a playback agent the updater reports this Pi (installer plan, H1).
+    const fromUpdater = host.source === "updater";
     hostList.appendChild(overviewCard({
-      id: `host:${host.agent_id}`,
-      title: `Audio host (${host.agent_id})`,
+      id: fromUpdater ? "host:this-pi" : `host:${host.agent_id}`,
+      title: fromUpdater ? "This Pi" : `Audio host (${host.agent_id})`,
       level: view ? view.overall : "unknown",
       summary: view && view.summary.length ? view.summary.join(" · ") : "",
       note: hostFreshness(host),

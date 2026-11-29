@@ -272,6 +272,10 @@ class UpdaterClient:
             raise UpdaterRefused(_text(response.get("error")) or "The updater refused the request.")
         return response
 
+    def host(self) -> dict[str, Any]:
+        """Raw host facts from the updater; the caller validates them (web/host_status.py)."""
+        return self.request({"op": "host"})
+
     def status(self, *, include_review: bool) -> dict[str, Any]:
         if not self.configured():
             return {"api_version": 1, "configured": False, "phase": "idle"}
