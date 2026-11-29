@@ -88,7 +88,8 @@ Steps, each idempotent and reported:
 2. **Packages:** pinned Docker apt repository (key fingerprint checked,
    deb822 source), then a fixed list with `--no-install-recommends`
    (`docker-ce docker-ce-cli containerd.io docker-compose-plugin git caddy
-   nftables openssl mpd pipewire python3-venv python3-packaging`); the system
+   nftables openssl mpd mpc pipewire pipewire-pulse wireplumber pulseaudio-utils
+   ffmpeg python3-venv python3-packaging`; the audio packages added for part 2, Q3); the system
    `mpd` service stays disabled. Full upgrade first; a needed reboot happens
    automatically during an installer run (changed by the user on 2026-11-29 after
    the first run stopped there: a new card has nothing running yet), and the play
@@ -281,7 +282,7 @@ ownership markers of the generated audio files
   2. Only then an update of the reference Pi, after a read-only inspection of
      its audio files: markers present, units unmodified.
 
-#### Questions for the user
+#### Questions for the user (confirmed as recommended, 2026-11-29)
 
 - **Q1. Audio and agent code from the tooling commit (recommended)**, so one
   commit describes everything on the Pi (as the installer already does for the

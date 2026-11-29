@@ -70,7 +70,8 @@ class InstallPiPlayTests(unittest.TestCase):
     def test_fixed_package_list_without_recommends(self):
         self.assertEqual(self.play["vars"]["install_pi_packages"], [
             "docker-ce", "docker-ce-cli", "containerd.io", "docker-compose-plugin", "git", "caddy", "nftables",
-            "openssl", "mpd", "pipewire", "python3-venv", "python3-packaging"])
+            "openssl", "mpd", "mpc", "pipewire", "pipewire-pulse", "wireplumber", "pulseaudio-utils", "ffmpeg",
+            "python3-venv", "python3-packaging"])
         for name in ("Install all pending updates of the image", "Install the fixed package list without recommended extras"):
             argv = self.task(name)["ansible.builtin.command"]["argv"]
             self.assertIn("--no-install-recommends", argv if isinstance(argv, list) else str(argv), name)
