@@ -215,7 +215,7 @@ them until an explicit, compatible disclosure and authorization decision is
 made. Share effective configuration metadata with
 [inline overrides](./web_done_effective-config-overrides.md), and share image
 identity and release-channel information with
-[update status](./general_open_update-status-and-restarts.md).
+[update status](./general_done_update-status-and-restarts.md).
 The complementary [guided diagnostics](./general_idea_guided-diagnostics.md)
 should reuse these facts instead of adding independent probes.
 
@@ -344,5 +344,5 @@ Related ideas and plans: [network relocation](./general_idea_network-relocation.
 (needs address, DNS and clock facts from the same collectors),
 [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md),
 [agent containerization](./mpd_new_agent-containerization.md)
-and [user-triggered image updates](./general_open_user-triggered-image-updates.md).
+and [user-triggered image updates](./general_done_user-triggered-image-updates.md).
 This overview is read-only and does not authorize or implement updates.

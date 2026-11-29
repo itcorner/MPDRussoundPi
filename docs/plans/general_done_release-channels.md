@@ -1,10 +1,16 @@
 # Release channels: stable and development
 
-**Status:** new (2026-11-27). Proposed on 2026-11-27; the user asked to work out
+**Status:** done (2026-11-29). Publication, the channel selection and the first
+releases exist (`v0.9.0-rc.1` to `rc.4`, `v0.9.0`, `v0.9.1-rc.1`, `v0.9.1`). The
+channel acceptance (stage 5) was never recorded on the reference Pi; it moved to
+the [1.0.0 acceptance](./general_open_installer.md#acceptance-for-100), and its
+schema refusal to stage 4 of the [schema version plan](./general_open_persisted-data-schema-version.md).
+
+History: proposed on 2026-11-27; the user asked to work out
 the channel selection and its implications before implementing it, and
 confirmed decisions 1 to 3 the same day. Builds on
 [Schema version for persisted data](./general_open_persisted-data-schema-version.md)
-and on stage 6 of the [CI/CD plan](./general_open_cicd-docker-release.md), which
+and on stage 6 of the [CI/CD plan](./general_done_cicd-docker-release.md), which
 prepared the release publication.
 
 ## Decisions (confirmed by the user on 2026-11-27)
@@ -142,7 +148,7 @@ incompatible target before anything is stopped.
 
 - [x] **0. Decisions** (confirmed 2026-11-27): first version, switching
   behaviour, channels, defaults.
-- [ ] **1. Release publication** (CI/CD stage 6): serialized, non-regressing
+- [x] **1. Release publication** (enabled 2026-11-27, `RELEASE_PUBLICATION_ENABLED`; first candidate `v0.9.0-rc.1`): serialized, non-regressing
   alias publication, environment approval for release tags, the release PR
   `develop` → `main` with a merge commit, and the release notes.
   *Wired 2026-11-27, switched off* (see the notes below); open until the
@@ -154,10 +160,10 @@ incompatible target before anything is stopped.
   stable.
 - [x] **3. Web: channel display and selector** (implemented 2026-11-27), update check by stored channel,
   version display ("0.9.0" or "Development build f91c774, after 0.9.0").
-- [ ] **4. First release candidate** `0.9.0-rc.1` (after explicit approval of the
+- [x] **4. First release candidate** (done: `v0.9.0-rc.1` to `rc.4`, then `v0.9.0`; `v0.9.1` followed) `0.9.0-rc.1` (after explicit approval of the
   tag): publication, installation on the reference Pi by the operator, the
   acceptance, then the stable tag `0.9.0` (separate approval).
-- [ ] **5. Channel acceptance on the reference Pi**: switch development →
+- [ ] **5. Channel acceptance** (moved 2026-11-29 to the 1.0.0 acceptance on the fresh card; the schema refusal to the schema version plan, stage 4): switch development →
   stable (waits), stable → development (update offered), and the schema refusal
   with a test build.
 
@@ -217,8 +223,8 @@ incompatible target before anything is stopped.
 
 ## Related
 
-- [CI/CD pipeline and Docker image release path](./general_open_cicd-docker-release.md):
+- [CI/CD pipeline and Docker image release path](./general_done_cicd-docker-release.md):
   publication rules and stage 6.
 - [Schema version for persisted data](./general_open_persisted-data-schema-version.md).
-- [User-triggered image updates](./general_open_user-triggered-image-updates.md):
+- [User-triggered image updates](./general_done_user-triggered-image-updates.md):
   the updater and the review.

@@ -2,7 +2,7 @@
 
 **Status:** open (2026-11-27). Stages 1 to 3 implemented on 2026-11-27, not yet
 rolled out; stage 4 (the rehearsal on the Pi) is open. Proposed on 2026-11-27 together with
-[Release channels](./general_new_release-channels.md), which depends on it.
+[Release channels](./general_done_release-channels.md), which depends on it.
 Decision B (below) confirmed by the user on 2026-11-27: an application that
 finds newer data keeps running read-only for that file instead of refusing to
 start.
@@ -15,9 +15,9 @@ switch between the development and the stable channel can put an application
 version in front of data written by another version. Today nothing can tell
 whether that version understands the data:
 
-- the [image update plan](./general_open_user-triggered-image-updates.md#cross-version-restore-deferred)
+- the [image update plan](./general_done_user-triggered-image-updates.md#cross-version-restore-deferred)
   deferred its cross-version restore rehearsal for exactly this reason;
-- the [CI/CD plan](./general_open_cicd-docker-release.md) requires rollback and
+- the [CI/CD plan](./general_done_cicd-docker-release.md) requires rollback and
   "persistent configuration/state compatibility" before the release path;
 - a switch from the development to the stable channel usually goes to an
   *older* version (see the release channel plan), which may not read data that
@@ -136,8 +136,8 @@ The playback agent on the Pi is native, has its own API version
 
 ## Related
 
-- [Release channels](./general_new_release-channels.md): channel switches rely
+- [Release channels](./general_done_release-channels.md): channel switches rely
   on the compatibility check.
-- [User-triggered image updates](./general_open_user-triggered-image-updates.md#cross-version-restore-deferred).
+- [User-triggered image updates](./general_done_user-triggered-image-updates.md#cross-version-restore-deferred).
 - [Safe configuration changes](./web_open_safe-configuration-changes.md): the
   configuration writers.

@@ -4,9 +4,9 @@
 2026-11-26; stages 1 to 4 implemented on 2026-11-26 (`tool/system_updates.py`,
 the "Pi system" section of the Status page, the automatic security updates in
 `deploy-updater.yml`), not yet rolled out. Takes the Pi package part and the reboot
-action out of [Update status and controlled restarts](./general_open_update-status-and-restarts.md)
+action out of [Update status and controlled restarts](./general_done_update-status-and-restarts.md)
 and builds them like the
-[user-triggered image updates](./general_open_user-triggered-image-updates.md):
+[user-triggered image updates](./general_done_user-triggered-image-updates.md):
 the administrator updates the Pi from the Status page, without OS access.
 
 ## Why
@@ -236,10 +236,10 @@ security fixes should not wait for someone to remember.
 
 ## Related
 
-- [Update status and controlled restarts](./general_open_update-status-and-restarts.md):
+- [Update status and controlled restarts](./general_done_update-status-and-restarts.md):
   the broader idea (service restarts, other hosts); its Pi package and reboot
   items move here.
-- [User-triggered image updates](./general_open_user-triggered-image-updates.md):
+- [User-triggered image updates](./general_done_user-triggered-image-updates.md):
   the updater service, the review and approval flow and the reconnection.
 - [Container deployment](../documentation/container-deployment.md): the updater
   and the deployment state.

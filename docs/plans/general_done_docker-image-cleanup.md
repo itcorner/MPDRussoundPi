@@ -1,7 +1,7 @@
 # Clean up old Docker images after a successful update
 
 **Status:** done (2026-11-25). Planned, decided, implemented (stages 1, 2 and 5) and rolled out with the backlog removed (stage 3), all on 2026-11-22. Accepted on the Pi on 2026-11-25 (stage 4); operation file retention stays a separate decision (see the end). Related to the
-[user-triggered image updates](./general_open_user-triggered-image-updates.md)
+[user-triggered image updates](./general_done_user-triggered-image-updates.md)
 (every web or SSH update adds images) and to
 [publishing only changed images](./general_done_publish-only-changed-images.md)
 (fewer updates, but the growth stays).
@@ -154,7 +154,7 @@ result field.
     `dev-3069110` on 2026-11-25 (operation `924d8003`) then failed as
     intended, and "Restore this backup" restored `a785f6b` from the backup's
     archives with all checks passed (details in
-    [user-triggered image updates](./general_open_user-triggered-image-updates.md));
+    [user-triggered image updates](./general_done_user-triggered-image-updates.md));
   - [x] *SSH operator update*: `8a8a08a` → `72ab8f0` with
     `deployment_operator deploy --update` (operation `a97b8190`), approved by
     the user in the terminal. All required checks passed, and the result

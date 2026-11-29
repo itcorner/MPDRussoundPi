@@ -2,7 +2,7 @@
 
 **Status:** done (2026-11-25). Planned and decided on 2026-11-22. Stages 1 to 4 implemented on 2026-11-24 (after a local preview session): configuration saves need the administrator, the password can be changed on the page. Rolled out on the reference Pi on 2026-11-24 and accepted on 2026-11-25 (stage 5). The
 mockups are in the session that produced this plan; their decisions are recorded
-below. Related to [user-triggered image updates](./general_open_user-triggered-image-updates.md)
+below. Related to [user-triggered image updates](./general_done_user-triggered-image-updates.md)
 (the first user of the administrator account) and
 [safe configuration changes](./web_open_safe-configuration-changes.md).
 
@@ -221,7 +221,7 @@ Changes:
     `a785f6b`. The proper update to `8a8a08a` then succeeded. *Found and
     fixed:* the failed candidate kept running, so the page said "up to date"
     and showed no "Retry" (#117). Details in
-    [user-triggered image updates](./general_open_user-triggered-image-updates.md);
+    [user-triggered image updates](./general_done_user-triggered-image-updates.md);
   - *Network note:* during the test `musicpi.local` briefly stopped resolving
     on the Mac. The Pi answered every query, but the Wi-Fi delivered no mDNS
     multicast to the Mac. The Pi side was hardened at the same time (#115,

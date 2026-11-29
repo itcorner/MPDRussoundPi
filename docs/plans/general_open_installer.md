@@ -501,6 +501,9 @@ On the spare card, from a freshly flashed image:
 - the browser setup configures rooms, inputs and the playback mapping;
 - an update to a later release candidate works from the Status page, including
   the audio side if A6 is in;
+- the channel switch works on the Status page: development → stable waits for a
+  release that contains the installed build, stable → development offers the
+  newest development build (moved from the release channels plan, stage 5);
 - the reference Pi is not touched and keeps updating normally.
 
 Intermediate releases (`0.10.x`) can ship parts as they are accepted; each
@@ -525,6 +528,9 @@ Collected 2026-11-29; each is small and independent unless noted.
   (aspects 9 and 2).
 - **Q4:** inspect the reference Pi's audio configuration read-only.
 - **Rollback of a committed audio deployment.**
+- **Restart a single service without a reboot** and **updates or restarts on
+  other hosts** (split layouts): the two items of the update status plan that no
+  plan took up (moved 2026-11-29).
 - **Station logos from URLs** (idea).
 - **Native arm64 check after publishing**; **Node 24** with the next release
   candidate.

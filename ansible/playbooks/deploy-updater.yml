@@ -1,6 +1,6 @@
 ---
 # Installs the updater service for web-triggered Docker image updates
-# (docs/plans/general_open_user-triggered-image-updates.md) and Pi system updates
+# (docs/plans/general_done_user-triggered-image-updates.md) and Pi system updates
 # (docs/plans/general_open_pi-system-updates.md). Single-host Docker
 # installations only. It installs files, the systemd unit and the automatic
 # Debian security updates; it never deploys, stops or restarts the application

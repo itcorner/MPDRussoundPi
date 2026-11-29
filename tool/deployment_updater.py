@@ -1,6 +1,6 @@
 """Updater service on the Pi: web-triggered Docker image updates through the reviewed tooling.
 
-Stage 2 of docs/plans/general_open_user-triggered-image-updates.md. The service runs
+Stage 2 of docs/plans/general_done_user-triggered-image-updates.md. The service runs
 as root from the trusted tooling checkout (/opt/mpdrussoundpi-deploy). The web
 container reaches it only through a Unix socket in a directory mounted read-only
 into the container; the socket is group-restricted to the container's numeric
@@ -11,7 +11,7 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
   (pinned by digest) and start the reviewed transaction, which waits for approval.
   On the stable channel a release is offered only when it is newer than the
   installed release, or contains the installed development build
-  (docs/plans/general_new_release-channels.md); otherwise ``waiting_for_release``.
+  (docs/plans/general_done_release-channels.md); otherwise ``waiting_for_release``.
 - ``host``: read-only facts about this host (network, CPU, memory, temperature,
   power, disk, clock) from the playback agent's collector
   (``mpdrussoundpi.russound.lib.hostinfo``), so the Status page shows them also
@@ -95,7 +95,7 @@ REVIEW_SECONDS = 120
 MAX_REQUEST = 64 * 1024
 ACTIVE_PHASES = ("resolving", "awaiting_approval", "approved", "running", "restore_awaiting_approval",
                  "restoring")
-# docs/plans/general_new_release-channels.md: what the administrator chooses, and the
+# docs/plans/general_done_release-channels.md: what the administrator chooses, and the
 # image channel the tooling resolves for it.
 CHANNELS = {"stable": "stable", "development": "dev"}
 # Short lines for the review card on the Status page (label: text).

@@ -621,7 +621,7 @@ class RussoundHTTPServer:
         def api_admin_update_restore():
             return self._updater_action("restore", recent=True, operation=self._read_json_body().get("operation"))
 
-        # Stable releases or development builds (docs/plans/general_new_release-channels.md). The
+        # Stable releases or development builds (docs/plans/general_done_release-channels.md). The
         # choice changes no software; the check runs again for the new channel.
         @app.post("/api/admin/update/channel")
         def api_admin_update_channel():

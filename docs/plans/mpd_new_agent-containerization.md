@@ -33,5 +33,5 @@ route recovery, USB disconnect/reconnect, restart ambiguity and egress policy on
 real Pi hardware. Do not assume successful image health certifies audio.
 
 This is a separate prerequisite for adding an agent image to the
-[CI/CD release path](./general_open_cicd-docker-release.md). No native service
+[CI/CD release path](./general_done_cicd-docker-release.md). No native service
 changes or image publication are authorized by this plan.

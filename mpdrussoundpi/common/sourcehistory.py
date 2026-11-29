@@ -1,6 +1,6 @@
 """Whether one published build contains another, from the project's public Git history.
 
-docs/plans/general_new_release-channels.md: an installation on the stable channel
+docs/plans/general_done_release-channels.md: an installation on the stable channel
 that runs a development build is offered a release only when that release contains
 the installed build (its commit is a descendant of the installed build's commit).
 The Pi has no copy of the history, so this asks GitHub's public compare API, read
