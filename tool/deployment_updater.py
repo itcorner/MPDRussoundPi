@@ -23,6 +23,10 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
   (only when a part changed, ``tool.update_parts``) or switch back to the previous one, with
   the same review, approval and window as image updates (``approve`` and ``cancel``), by
   ``tool.tooling_update``; afterwards the updater restarts itself (installer A6b).
+- ``audio_review`` and ``audio_restore``: update the audio side with the tooling's audio transaction
+  (``audio-deploy``) or recover a failed one (``audio-recover``), over the same local pipes as
+  image updates, with the backup kept on this Pi; an unchanged audio side is only checked,
+  without asking (installer A6c, Q7). Needs ``audio_spec`` in the configuration.
 - ``capabilities``: the operations and update steps this updater supports, so the web
   application shows only what works with this Pi's tooling.
 - ``channel``: choose ``stable`` or ``development`` for the next check (stored in
@@ -233,7 +237,8 @@ class Updater:
                  channel_path: Path | None = None,
                  contains: Callable[[str, str], bool] = sourcehistory.contains,
                  public_path: Path | None = None, parts_source: Any = None,
-                 tooling: Any = None, restart_self: Callable[[str], None] | None = None) -> None:
+                 tooling: Any = None, restart_self: Callable[[str], None] | None = None,
+                 audio_spec: dict[str, Any] | None = None) -> None:
         identity(spec["deployment"])
         self.spec = spec
         self.evidence = evidence
@@ -265,6 +270,7 @@ class Updater:
         self._tooling = tooling
         self._restart_self = restart_self or _restart_updater
         self.tooling_info = self._read_tooling()
+        self.audio_spec = audio_spec
         self._publish()
 
     # ------------------------------------------------------------ durable state
@@ -507,6 +513,10 @@ class Updater:
             return self.tooling_review(_actor(request.get("actor")))
         if operation == "tooling_restore":
             return self.tooling_restore(_actor(request.get("actor")))
+        if operation == "audio_review":
+            return self.audio_review(_actor(request.get("actor")))
+        if operation == "audio_restore":
+            return self.audio_restore(request.get("operation"), _actor(request.get("actor")))
         if operation == "capabilities":
             return self.capabilities()
         if operation == "host":
@@ -519,9 +529,43 @@ class Updater:
 
     def capabilities(self) -> dict[str, Any]:
         """What this updater supports; the page offers only these (installer A6, first-update rule)."""
-        return {"api_version": 1, "steps": ["tooling", "images"], "parts": True,
+        audio = ["audio_review", "audio_restore"] if self.audio_spec else []
+        return {"api_version": 1, "steps": ["tooling"] + (["audio"] if self.audio_spec else []) + ["images"],
+                "parts": True,
                 "operations": sorted(["status", "review", "approve", "cancel", "restore", "channel", "host",
-                                      "parts_check", "capabilities", "tooling_review", "tooling_restore"])}
+                                      "parts_check", "capabilities", "tooling_review", "tooling_restore"] + audio)}
+
+    # ------------------------------------------------------------------- audio
+
+    def audio_review(self, actor: dict[str, str]) -> dict[str, Any]:
+        if not self.audio_spec:
+            raise UpdaterError("The audio side is not set up for updates on this Pi")
+        with self.gate, self._lock:
+            operation = self._begin("audio", actor)
+        request = {"action": "audio-deploy", "spec": self.audio_spec, "revision": None, "operation": operation}
+        self._start(lambda: self._execute(request, operation, restoring=False, summary=_audio_summary,
+                                          progress=False, automatic=_audio_unchanged))
+        return {"accepted": True, "operation": operation}
+
+    def audio_restore(self, operation: object, actor: dict[str, str]) -> dict[str, Any]:
+        if not self.audio_spec:
+            raise UpdaterError("The audio side is not set up for updates on this Pi")
+        with self.gate, self._lock:
+            restore = self.state.get("restore")
+            if (self.state.get("kind") != "audio" or self.state["phase"] not in ("failed", "outcome_unknown")
+                    or not isinstance(restore, dict) or operation != restore.get("operation")):
+                raise UpdaterError("No audio restore is available for this operation")
+            operation_id(restore["operation"])
+            self.state.update(phase="resolving", kind="audio_restore", actor=actor, review=None, error=None)
+            self._save()
+        backup = restore.get("manifest_sha256") is not None
+        request = {"action": "audio-recover", "deployment": self.audio_spec["deployment"],
+                   "operation": restore["operation"], "backup": backup}
+        self._start(lambda: self._execute(
+            request, restore["operation"], restoring=True, summary=_audio_restore_summary, progress=False,
+            recovery=self.evidence / restore["operation"] if backup else None,
+            checksum=restore["manifest_sha256"] if backup else None))
+        return {"accepted": True, "operation": restore["operation"]}
 
     # ----------------------------------------------------------------- tooling
 
@@ -767,15 +811,23 @@ class Updater:
                    "update": True}
         self._execute(request, operation, restoring=False)
 
-    def _bridge(self, operation: str, restoring: bool, *, summary: dict[str, Any] | None = None,
-                progress: bool = True) -> Callable[[dict[str, Any]], str | None]:
+    def _bridge(self, operation: str, restoring: bool, *, summary: Any = None, progress: bool = True,
+                automatic: Callable[[dict[str, Any]], bool] | None = None) -> Callable[[dict[str, Any]], str | None]:
         def approve(event: dict[str, Any]) -> str | None:
             plan, digest = event.get("plan") or {}, event.get("digest")
             if plan.get("operation") != operation or not isinstance(digest, str):
                 return None
+            if automatic is not None and automatic(plan):
+                # Nothing stops or changes (installer Q7): checked without asking.
+                with self._lock:
+                    self.state.update(phase="running", review=None, approved_by={"session": "automatic",
+                                      "client": ""}, approved_at=_now_text(self._clock()), progress=None)
+                    self._save()
+                return digest
             expires = self._clock() + REVIEW_SECONDS
+            shown = summary(plan) if callable(summary) else summary
             review = {"operation": operation, "digest": digest, "expires_at": expires,
-                      "summary": summary if summary is not None else self._summary(plan, restoring)}
+                      "summary": shown if shown is not None else self._summary(plan, restoring)}
             with self._lock:
                 self._decision = None
                 self.state.update(phase="restore_awaiting_approval" if restoring else "awaiting_approval",
@@ -817,10 +869,11 @@ class Updater:
         }
 
     def _execute(self, request: dict[str, Any], operation: str, *, restoring: bool,
-                 recovery: Path | None = None, checksum: str | None = None) -> None:
-        approve = self._bridge(operation, restoring)
+                 recovery: Path | None = None, checksum: str | None = None, summary: Any = None,
+                 progress: bool = True, automatic: Callable[[dict[str, Any]], bool] | None = None) -> None:
+        approve = self._bridge(operation, restoring, summary=summary, progress=progress, automatic=automatic)
         done = threading.Event()
-        if not restoring:
+        if not restoring and progress:
             threading.Thread(target=self._watch_progress, args=(operation, done), daemon=True,
                              name="updater-progress").start()
         try:
@@ -835,6 +888,10 @@ class Updater:
                 self.state["progress"] = None
                 interrupted = self.state["phase"] in ("running", "restoring")
                 restore = self._backup_identity(operation) if interrupted and not restoring else self.state.get("restore")
+                if interrupted and not restoring and request.get("action") == "audio-deploy" and restore is None:
+                    # Stopped before its backup boundary: an audio recovery without a backup starts what ran.
+                    restore = {"operation": operation, "manifest_sha256": None, "taken_at": None,
+                               "size_bytes": None, "revision": None}
                 self.state.update(
                     phase="failed" if interrupted else "failed_before_interruption", review=None, restore=restore,
                     error=("The restore failed; inspect the deployment state on the Pi." if restoring
@@ -970,6 +1027,32 @@ class Updater:
         return {"accepted": True, "operation": restore["operation"]}
 
 
+AUDIO_KEPT = "Audio configuration, calibrated gains, favorites, the agent's token and certificate"
+
+
+def _audio_unchanged(plan: dict[str, Any]) -> bool:
+    return plan.get("kind") == "audio-activation-review" and plan.get("action") == "verify-unchanged"
+
+
+def _audio_summary(plan: dict[str, Any]) -> dict[str, Any]:
+    """The audio review for the page: parts, interruption and what is kept; the full plan stays in the evidence."""
+    components = plan.get("components") if isinstance(plan.get("components"), dict) else {}
+    changing = [name for name, value in components.items()
+                if isinstance(value, dict) and (value.get("create") or value.get("regenerate"))]
+    return {"action": "update", "part": "audio", "revision": plan.get("revision"), "mode": plan.get("mode"),
+            "components": changing, "outputs": sorted(plan.get("outputs") or {}),
+            "interruption": plan.get("interruption"), "kept": AUDIO_KEPT, "backup": BACKUP_NOTE}
+
+
+def _audio_restore_summary(plan: dict[str, Any]) -> dict[str, Any]:
+    start = plan.get("start") if isinstance(plan.get("start"), dict) else {}
+    return {"action": "restore", "part": "audio", "restore_files": len(plan.get("restore") or []),
+            "move_aside_files": len(plan.get("move_aside") or []),
+            "start": sorted((start.get("user") or []) + (start.get("system") or [])),
+            "interruption": "Playback stops while the files are put back, then what ran before starts again.",
+            "backup": "Nothing is deleted: changed files are kept beside the restored ones."}
+
+
 def _restart_updater(operation: str) -> None:
     """Restart this service a few seconds from now, outside this process (systemd runs it)."""
     subprocess.run(["systemd-run", "--quiet", f"--unit=mpdrussoundpi-updater-restart-{operation[:8]}",
@@ -1024,7 +1107,9 @@ def request(path: Path, value: dict[str, Any], timeout: float = 10.0) -> dict[st
 
 def load_config(path: Path = CONFIG) -> dict[str, Any]:
     config = json.loads(private_read(path))
-    if (not isinstance(config, dict) or set(config) != {"schema_version", "spec", "client_gid"}
+    base = {"schema_version", "spec", "client_gid"}
+    if (not isinstance(config, dict) or set(config) not in (base, base | {"audio_spec"})
+            or not isinstance(config.get("audio_spec", ""), str)
             or config["schema_version"] != 1 or not isinstance(config["spec"], str)
             or type(config["client_gid"]) is not int or not 0 < config["client_gid"] < 2 ** 31):
         raise UpdaterError("Updater configuration must contain schema_version 1, spec and client_gid")
@@ -1048,7 +1133,12 @@ def main(argv: list[str] | None = None) -> int:
     with checked_directory(evidence, 0):
         pass
     gate = threading.Lock()
-    updater = Updater(spec, evidence, ROOT / "state.json", gate=gate, public_path=PUBLIC_STATUS)
+    audio_spec = None
+    if config.get("audio_spec"):
+        from tool.deployment_audio import specification as audio_specification
+        audio_spec = audio_specification(json.loads(private_read(Path(config["audio_spec"]))))
+    updater = Updater(spec, evidence, ROOT / "state.json", gate=gate, public_path=PUBLIC_STATUS,
+                      audio_spec=audio_spec)
     updater.system = SystemUpdates(evidence, ROOT / "system.json", deployment_clear=updater.deployment_clear,
                                    other_busy=updater.busy, gate=gate)
     updater.system.start_background()

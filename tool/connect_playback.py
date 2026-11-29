@@ -91,7 +91,8 @@ class Connection:
             self.say("target.json now requires playback (previous copy: target.json.before-playback)")
         self.say("Giving the updater the new specification")
         self.step([str(BIN / "ansible-playbook"), "-i", str(self.folder / "inventory.yaml"),
-                   str(PLAYS / "deploy-updater.yml"), "-e", f"updater_target_spec={self.spec_file}"],
+                   str(PLAYS / "deploy-updater.yml"), "-e", f"updater_target_spec={self.spec_file}",
+                   "-e", f"updater_audio_spec={self.audio_file}"],
                   "deploy-updater.yml did not complete; fix the cause it names, then run the same command again")
         self.say("Applying the connection as a reviewed update (approve it below)")
         self.step([str(BIN / "python"), "-m", "tool.deployment_operator", "deploy", "--host", self.address,
