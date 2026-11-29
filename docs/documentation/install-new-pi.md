@@ -166,8 +166,8 @@ The installer ends with the address and the command to reset the admin password 
    save. The last step shows what the Pi observed since saving: gateway,
    controller, playback agent and audio readiness, each with its age.
 3. Check the update channel on the Status page. To run the setup again later,
-   sign in and use **Run the guided setup again** at the bottom of the
-   configuration page.
+   sign in (admin mode) and use **Run the guided setup again** at the bottom
+   of the configuration page; guests do not see the link.
 
    To reset a forgotten admin password (it asks twice):
 
