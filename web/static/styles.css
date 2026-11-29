@@ -3033,6 +3033,12 @@ input[type="range"] {
   padding-top: 0.9rem;
 }
 
+/* Same for the shortcuts: each editor brings its own top padding, but with none the
+   "Add shortcut" button would sit right on the dividing line. */
+.collapsible-body > #configShortcuts:empty + #addShortcutButton {
+  margin-top: 0.9rem;
+}
+
 /* Guided setup (config_setup.js): the steps show one editor panel at a time. */
 .setup-guide {
   padding: 1.1rem 1.25rem 1.25rem;

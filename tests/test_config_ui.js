@@ -584,3 +584,10 @@ test("a locked stream mapping keeps its select text transparent under its own la
   assert.match(rule[1], /-webkit-text-fill-color: transparent;/);
   assert.ok(styles.indexOf(rule[0]) > styles.indexOf(".config-locked main select:disabled"), "after the general lock rule");
 });
+
+test("an empty shortcuts list keeps the add button off the dividing line", () => {
+  const styles = fs.readFileSync(path.join(__dirname, "../web/static/styles.css"), "utf8");
+  assert.match(styles, /\.collapsible-body > #configShortcuts:empty \+ #addShortcutButton \{\s*margin-top: 0\.9rem;/);
+  const html = fs.readFileSync(path.join(__dirname, "../web/static/config.html"), "utf8");
+  assert.match(html, /<div id="configShortcuts"><\/div>\s*<button id="addShortcutButton"/, "button right after the list");
+});
