@@ -140,8 +140,12 @@ class CommandTests(Fixture):
         with patch("getpass.getpass", side_effect=[PASSWORD, PASSWORD]), patch.object(admin_auth, "SCRYPT_N", 2 ** 14), \
                 patch("sys.stderr", io.StringIO()):
             self.assertEqual(admin_auth.main(["set", "--file", str(target)]), 0)
-        self.assertEqual(target.stat().st_mode & 0o777, 0o400)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         self.assertTrue(verify_password(PASSWORD, target.read_text()))
+        # The deployment's runtime check (tool/deployment_compose.validate_runtime_files) needs read
+        # and write access for every file under data/, where the documented reset writes this file.
+        from tool.deployment_preflight import mode_access
+        self.assertTrue(mode_access(target.stat(), os.getuid(), {os.getgid()}, 6))
 
     def test_a_pin_needs_the_explicit_opt_in_and_warns(self):
         target = self.root / "pin.scrypt"

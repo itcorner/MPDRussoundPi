@@ -445,7 +445,7 @@ sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin
 ```
 
 To go back to the deployment's password instead, remove that file
-(`docker exec $(docker ps -qf name=russound-web) rm /data/russound-admin.scrypt`).
+(`sudo docker exec $(sudo docker ps -qf name=russound-web) rm /data/russound-admin.scrypt`).
 Setting the deployment's file itself works as before, locally on the host; a new
 file revokes every administrator session and clears the login lockout:
 
