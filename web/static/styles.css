@@ -2975,3 +2975,8 @@ input[type="range"] {
   width: auto;
   padding: 0.45rem 0.8rem;
 }
+
+/* The summary row centres its items; the grey labels' own top margin would push them down. */
+.update-meta .status-meta {
+  margin: 0;
+}

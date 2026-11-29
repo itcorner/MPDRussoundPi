@@ -680,6 +680,11 @@ test("software updates: channel, last check and Check now sit in one row under t
   assert.ok(button(group, "Check now"));
   const row = block.find((node) => node.tagName === "TR" && /Web app and gateway/.test(node.allText()));
   assert.ok(row.find((node) => node.tagName === "A" && node.textContent === "Docker Hub"), "the link sits in the web app row");
+  const waiting = renderUpdates(view, { ...availableUpdates, manual_check: { available: false, retry_after_seconds: 59 } },
+    { configured: true, phase: "idle", busy: false });
+  const wait = button(waiting, "Check again in 59 s");
+  assert.ok(wait, "the wait is in the button: no extra line on a phone");
+  assert.equal(wait.disabled, true);
   const failedCheck = renderUpdates(view, { ...availableUpdates, check_failed: true, error: "Docker Hub did not answer." },
     { configured: true, phase: "idle", busy: false });
   assert.match(failedCheck.allText(), /Check failed: Docker Hub did not answer\./, "an error gets its own line");

@@ -548,12 +548,12 @@ function renderUpdateInfo(box) {
     const manual = updates.manual_check || {};
     const check = document.createElement("div");
     check.className = "update-meta-item update-check";
+    // The wait sits in the button, so the row needs no extra line on a phone.
+    const waiting = !manual.available && manual.retry_after_seconds > 0;
     check.append(textElement("span", "status-meta", "Last check"),
       textElement("span", "update-check-age", updates.checked_at ? ageText(updates.checked_at) || "unknown" : "not yet"),
-      updateButton("Check now", requestUpdateCheck, { disabled: !manual.available || updateCheckInFlight }));
-    if (!manual.available && manual.retry_after_seconds > 0) {
-      check.appendChild(textElement("span", "status-meta", `again in ${manual.retry_after_seconds} s`));
-    }
+      updateButton(waiting ? `Check again in ${manual.retry_after_seconds} s` : "Check now", requestUpdateCheck,
+        { disabled: !manual.available || updateCheckInFlight }));
     meta.appendChild(check);
   } else if (updates.checked_at) {
     const item = document.createElement("div");
