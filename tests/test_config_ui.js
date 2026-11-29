@@ -18,7 +18,11 @@ const setBackendStatus = source.slice(
   source.indexOf("function setBackendConnectionStatus("),
   source.indexOf("function setMessage("),
 );
-const save = source.slice(source.indexOf("async function saveConfig("), source.indexOf("function hasRelevantTarget("));
+const endpointHelper = source.slice(
+  source.indexOf("function effectiveEndpointComplete("),
+  source.indexOf("function renderBackendFields("),
+);
+const save = endpointHelper + source.slice(source.indexOf("async function saveConfig("), source.indexOf("function hasRelevantTarget("));
 const rebuild = source.slice(source.indexOf("function rebuildZoneSlots("), source.indexOf("function collectZoneSlots("));
 
 function renderBackend(payload) {
@@ -206,17 +210,37 @@ test("TCP provenance and editability follow each independent override", () => {
   }
 });
 
-test("first setup with an environment override explains the missing saved endpoint", () => {
+test("first setup with an environment override explains a missing endpoint only when it is incomplete", () => {
+  // The Pi's Compose setup provides the whole endpoint: nothing to explain, nothing to save.
+  const complete = renderBackend({
+    config: { backend: { host: "", port: 6666 } },
+    effective_backend: {
+      mode: { value: "tcp", source: "environment" },
+      host: { value: "russound-ser2net", source: "environment" },
+      port: { value: 6666, source: "environment" },
+    },
+  });
+  assert.equal(complete.elements.backendSourceDetail.textContent, "");
+  const configured = renderBackend({
+    config_required: false,
+    config: { backend: { poll_interval_seconds: 2 } },
+    effective_backend: {
+      mode: { value: "tcp", source: "environment" },
+      host: { value: "russound-ser2net", source: "environment" },
+      port: { value: 6666, source: "environment" },
+    },
+  });
+  assert.equal(configured.elements.backendSourceDetail.textContent, "", "no 'incomplete' warning");
+  assert.equal(complete.elements.backendHost.readOnly, true);
   const { elements } = renderBackend({
     config: { backend: { host: "", port: 6666 } },
     effective_backend: {
       mode: { value: "tcp", source: "environment" },
-      host: { value: "gateway.local", source: "environment" },
-      port: { value: 6666, source: "default" },
+      host: { value: null, source: "default" },
+      port: { value: 7000, source: "environment" },
     },
   });
   assert.match(elements.backendSourceDetail.textContent, /No saved endpoint exists yet/);
-  assert.equal(elements.backendHost.readOnly, true);
 });
 
 test("an inactive partial saved TCP endpoint shows runtime defaults without activating it", () => {
@@ -273,6 +297,8 @@ test("saving unrelated changes omits an unchanged incomplete backend", async () 
     setSaveResult: (...args) => messages.push(args),
     adminToken: () => null,
     applyEditLock() {},
+    document: { dispatchEvent() {} },
+    CustomEvent: class { constructor(type) { this.type = type; } },
     renderEditor() {},
     apiFetch: async (url, options) => {
       request = JSON.parse(options.body);
@@ -331,6 +357,8 @@ test("saving sends the loaded config revision and keeps edits on conflict", asyn
     setSaveResult: (...args) => messages.push(args),
     adminToken: () => null,
     applyEditLock() {},
+    document: { dispatchEvent() {} },
+    CustomEvent: class { constructor(type) { this.type = type; } },
     renderEditor() { rendered = true; },
     apiFetch: async (url, options) => {
       requests.push(options.headers);
@@ -480,4 +508,68 @@ test("guests see the configuration read-only; signing in unlocks only what the l
   Object.assign(state, { configured: true, known: false });
   context.applyEditLock();
   assert.equal(name.disabled, false, "nothing is locked before the session is known");
+});
+
+test("first save on a Pi whose environment provides the endpoint writes no endpoint", async () => {
+  const results = [];
+  let body = null;
+  const effective = {
+    mode: { value: "tcp", source: "environment" },
+    host: { value: "russound-ser2net", source: "environment" },
+    port: { value: 6666, source: "environment" },
+  };
+  const context = {
+    saveInFlight: false,
+    hasUnsavedChanges: true,
+    configPayload: { config_required: true, config: { backend: { host: "", port: 6666 } }, effective_backend: effective },
+    backendMode: { value: "tcp" },
+    // Mirrors collectBackend under a full environment override: only the poll interval.
+    collectBackend: () => ({ poll_interval_seconds: 2 }),
+    collectControllers: () => [{ id: 1, zone_count: 6 }],
+    collectZoneSlots: () => [],
+    collectSourceSlots: () => [],
+    collectShortcuts: () => [],
+    updateSaveButtonState() {},
+    setSaveResult: (text, ok) => results.push([text, ok]),
+    adminToken: () => null,
+    applyEditLock() {},
+    document: { dispatchEvent() {} },
+    CustomEvent: class { constructor(type) { this.type = type; } },
+    renderEditor() {},
+    apiFetch: async (url, options) => { body = JSON.parse(options.body); return { ok: true, status: 200, json: async () => ({}) }; },
+  };
+  vm.createContext(context);
+  vm.runInContext(save, context);
+  await context.saveConfig();
+  assert.deepEqual(results.at(-1), ["Configuration saved.", true]);
+  assert.deepEqual(body.backend, { poll_interval_seconds: 2 });
+  // Later saves (configured, still no endpoint of its own) may change the poll interval.
+  context.configPayload = { config_required: false, config: { backend: { poll_interval_seconds: 2 } }, effective_backend: effective };
+  context.hasUnsavedChanges = true;
+  context.collectBackend = () => ({ poll_interval_seconds: 5 });
+  await context.saveConfig();
+  assert.deepEqual(results.at(-1), ["Configuration saved.", true]);
+  assert.deepEqual(body.backend, { poll_interval_seconds: 5 });
+  context.hasUnsavedChanges = true;
+  context.collectBackend = () => ({ port: 70000, poll_interval_seconds: 2 });
+  await context.saveConfig();
+  assert.deepEqual(results.at(-1), ["Enter a gateway host and a TCP port from 1 to 65535.", false]);
+});
+
+test("a missing configuration's placeholder backend is not collected under an environment override", () => {
+  const context = {
+    configPayload: {
+      config_required: true, config: { backend: { host: "", port: 6666 } },
+      effective_backend: {
+        mode: { value: "tcp", source: "environment" },
+        host: { value: "russound-ser2net", source: "environment" },
+        port: { value: 6666, source: "environment" },
+      },
+    },
+    backendMode: { value: "tcp" }, backendHost: { value: "russound-ser2net" }, backendPort: { value: "6666" },
+    backendDevice: { value: "" }, backendBaud: { value: "19200" }, backendPollInterval: { value: "2" },
+  };
+  vm.createContext(context);
+  vm.runInContext(backendCollection, context);
+  assert.deepEqual({ ...context.collectBackend() }, { poll_interval_seconds: 2 });
 });

@@ -26,6 +26,28 @@ class RussoundControllerTests(unittest.TestCase):
         self.assertTrue(state.system_power)
         self.assertTrue(zone.power)
 
+    def test_initial_setup_without_an_endpoint_only_when_the_environment_provides_it(self):
+        # Guided setup on a Pi: Compose sets RUSSOUND_BACKEND_HOST/PORT; the first save writes
+        # no endpoint (environment values are never persisted), and the result is configured.
+        payload = {
+            "backend": {"poll_interval_seconds": 2},
+            "controllers": [{"id": 1, "zone_count": 6}],
+            "zone_slots": [{"controller": 1, "zone": 1, "name": "Kitchen", "enabled": True, "visible": True}],
+            "source_slots": [{"id": 1, "name": "Radio", "enabled": True}],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            controller = RussoundController(config_path, Path(directory) / "state.json")
+            with patch.dict(os.environ, {"RUSSOUND_BACKEND_PORT": "6666"}), \
+                    self.assertRaisesRegex(ValueError, "host and port are required"):
+                controller.update_config_zones(payload=payload)
+            self.assertFalse(config_path.exists())
+            with patch.dict(os.environ, {"RUSSOUND_BACKEND_HOST": "russound-ser2net", "RUSSOUND_BACKEND_PORT": "6666"}):
+                result = controller.update_config_zones(payload=payload)
+                self.assertEqual(json.loads(config_path.read_text())["backend"], {"poll_interval_seconds": 2})
+                self.assertFalse(result["config_required"])
+                self.assertTrue(result["effective_backend"]["configured"])
+
     def test_shortcut_editor_creates_updates_deletes_and_rejects_invalid_targets(self):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.json"

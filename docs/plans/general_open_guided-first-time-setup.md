@@ -837,6 +837,21 @@ opens the guided setup. The installer writes no minimal configuration any more,
 and the Rooms page fallback points to the Configuration page instead of the
 example file.
 
+**I5 done 2026-11-29:** [config_setup.js](../../web/static/config_setup.js) adds the
+guided mode to the configuration page over the editor's own panels (one live model,
+D1): welcome, connection, controllers, zones, inputs with the optional stream
+mapping, review and save through the existing save bar. A missing configuration
+(load state `missing`) opens it by itself, never an invalid or unreadable one
+(D2); a valid configuration offers **Guided setup**. Next checks only the current
+step; Back, Next and **Show all settings** keep every edit and never save; nothing
+is stored in the browser (D7). The review lists what is saved and, when revisiting,
+removed zones and inputs, a changed connection and affected shortcuts. Found and
+fixed on the way: on a Pi the Compose environment sets `RUSSOUND_BACKEND_HOST`, and
+the editor and the server refused a first save without an endpoint of its own; both
+now accept it when the environment provides the host (nothing from the environment
+is written). Not in I5: server preview, structured field errors and conflict
+comparison (I3 remainder), results with evidence age (I6).
+
 Dependency order is I0 -> I1 -> I2 -> I3. I4 follows I3 for the conservative
 implementation sequence; I5 follows I4; I6 follows I5; I7 integrates all batches.
 This intentionally serial order keeps the initial work easy to review rather than

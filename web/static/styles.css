@@ -3025,3 +3025,163 @@ input[type="range"] {
 .collapsible-body > .admin-update:first-child {
   padding-top: 0.9rem;
 }
+
+/* Guided setup (config_setup.js): the steps show one editor panel at a time. */
+.setup-guide {
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+
+.setup-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: setup-step;
+}
+
+.setup-steps li {
+  counter-increment: setup-step;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.setup-steps li::before {
+  content: counter(setup-step) ". ";
+}
+
+.setup-steps li.is-done::before {
+  content: "✓ ";
+}
+
+.setup-steps li[aria-current="step"] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.setup-heading {
+  margin: 0 0 0.5rem;
+  font-size: 1.2rem;
+}
+
+.setup-heading:focus {
+  outline: none;
+}
+
+.setup-text p {
+  margin: 0 0 0.6rem;
+  line-height: 1.45;
+}
+
+.setup-text .setup-notice {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.setup-error {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.setup-review {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.4rem 0 0.8rem;
+}
+
+.setup-review-group h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.setup-review ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.setup-impact {
+  padding: 0.75rem 1rem 0.75rem 2rem !important;
+  border-radius: 16px;
+  border: 1px solid rgba(91, 185, 255, 0.28);
+  background: rgba(91, 185, 255, 0.12);
+}
+
+.setup-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.setup-nav-button {
+  min-height: 44px;
+  min-width: 6.5rem;
+}
+
+#setupNext {
+  margin-left: auto;
+}
+
+.setup-leave {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.setup-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  border: 1px solid rgba(91, 185, 255, 0.28);
+  border-radius: 16px;
+  color: var(--muted);
+}
+
+body[data-setup-step] [data-setup-panel],
+body[data-setup-step] #shortcutConfigPanel,
+body[data-setup-step] #configEmptyState,
+body[data-setup-step] .config-slot-sound,
+body[data-setup-step] #backendConnectionStatus,
+body[data-setup-step]:not([data-setup-step="review"]) #configSaveBar {
+  display: none !important;
+}
+
+body[data-setup-step="connection"] [data-setup-panel="connection"],
+body[data-setup-step="controllers"] [data-setup-panel="controllers"],
+body[data-setup-step="zones"] [data-setup-panel="zones"],
+body[data-setup-step="inputs"] [data-setup-panel="inputs"] {
+  display: block !important;
+}
+
+body[data-setup-step="zones"] [data-setup-panel="zones"] {
+  display: grid !important;
+}
+
+@media (max-width: 480px) {
+  .setup-guide {
+    padding: 0.9rem;
+  }
+
+  .setup-nav {
+    flex-wrap: wrap;
+  }
+
+  .setup-leave {
+    order: 3;
+    width: 100%;
+    text-align: center;
+  }
+}

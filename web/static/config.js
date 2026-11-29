@@ -126,7 +126,8 @@ function escapeAttribute(value) {
 }
 
 function collectBackend() {
-  const savedBackend = configPayload?.config?.backend || {};
+  // Without a configuration the payload's backend is only a placeholder, never a saved value.
+  const savedBackend = configPayload?.config_required ? {} : configPayload?.config?.backend || {};
   const effective = configPayload?.effective_backend;
   const pollInterval = Number(backendPollInterval.value);
   const incompleteSavedEndpoint = configPayload?.config_required === false &&
@@ -193,6 +194,13 @@ function setBackendSource(field, source) {
   badge.hidden = presentation.label === "Config file";
 }
 
+// The environment (e.g. the Pi's Compose setup) can provide the TCP endpoint: its host, with
+// the port from the environment or the default. The configuration then needs no endpoint of
+// its own and none is written (D4); the server applies the same rule.
+function effectiveEndpointComplete(effective) {
+  return effective?.host?.source === "environment" && Boolean(effective.host.value && effective.port?.value);
+}
+
 function renderBackendFields(payload) {
   const savedBackend = payload.config?.backend || {};
   const effective = payload.effective_backend;
@@ -202,9 +210,9 @@ function renderBackendFields(payload) {
   const environmentMode = modeSource === "environment";
   const savedSerialOverridden = environmentMode && Boolean(savedBackend.device);
   const incompleteSavedEndpoint = payload.config_required === false &&
-    !savedBackend.device && !(savedBackend.host && savedBackend.port);
+    !savedBackend.device && !(savedBackend.host && savedBackend.port) && !effectiveEndpointComplete(effective);
   const missingSavedEndpoint = environmentMode && !savedBackend.device &&
-    !(savedBackend.host && savedBackend.port);
+    !(savedBackend.host && savedBackend.port) && !effectiveEndpointComplete(effective);
   backendMode.value = environmentMode
     ? effective?.mode?.value || "tcp"
     : savedBackend.device ? "serial" : "tcp";
@@ -228,7 +236,9 @@ function renderBackendFields(payload) {
     details.push("The saved endpoint is serial; remove the environment override before editing TCP values.");
   }
   if (missingSavedEndpoint && payload.config_required !== false) {
-    details.push("No saved endpoint exists yet; remove the environment override to complete initial setup.");
+    if (!effectiveEndpointComplete(effective)) {
+      details.push("No saved endpoint exists yet; remove the environment override to complete initial setup.");
+    }
   } else if (missingSavedEndpoint) {
     const missingOverriddenValue = (hostSource === "environment" && !savedBackend.host) ||
       (portSource === "environment" && !savedBackend.port);
@@ -536,7 +546,7 @@ const configSignIn = document.getElementById("configSignIn");
 
 function editorControls() {
   return Array.from(document.querySelectorAll("main input, main select, main textarea, main button"))
-    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note"));
+    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note, .setup-nav"));
 }
 
 function applyEditLock() {
@@ -788,6 +798,7 @@ async function fetchConfigEditor() {
   const payload = await response.json();
   renderEditor(payload);
   applyEditLock();
+  document.dispatchEvent(new CustomEvent("config-loaded"));
   } catch {
     setMessage("Failed to load configuration. Check the connection and retry.", true);
   }
@@ -806,7 +817,9 @@ async function saveConfig() {
   const effective = configPayload?.effective_backend;
   const savedMode = savedBackend.device ? "serial" : "tcp";
   const persistenceMode = effective?.mode?.source === "environment" ? savedMode : backendMode.value;
-  const preserveIncompleteEndpoint = configPayload?.config_required === false &&
+  // An endpoint from the environment needs no saved host or port; values given are still checked.
+  const environmentEndpoint = effective?.mode?.source === "environment" && effectiveEndpointComplete(effective);
+  const preserveIncompleteEndpoint = !environmentEndpoint && configPayload?.config_required === false &&
     !savedBackend.device && !(savedBackend.host && savedBackend.port) &&
     !backend.device && !(backend.host && backend.port) &&
     ["host", "port", "device", "baud"].every((key) => backend[key] === savedBackend[key]);
@@ -817,7 +830,7 @@ async function saveConfig() {
   }
   if (!preserveIncompleteEndpoint && effective?.mode?.source === "environment" &&
       !savedBackend.device && !(savedBackend.host && savedBackend.port) &&
-      (!backend.host || !backend.port)) {
+      (!backend.host || !backend.port) && !effectiveEndpointComplete(effective)) {
     setSaveResult(
       "No saved backend endpoint is available to complete setup. Remove or change the environment override, restart the web service, then save the endpoint in the config file.",
       false,
@@ -828,7 +841,10 @@ async function saveConfig() {
     setSaveResult("Enter a poll interval of at least 1 second.", false);
     return;
   }
-  if (!preserveIncompleteEndpoint && persistenceMode === "tcp" && (!backend.host || !Number.isInteger(backend.port) || backend.port < 1 || backend.port > 65535)) {
+  const portInvalid = !Number.isInteger(backend.port) || backend.port < 1 || backend.port > 65535;
+  if (!preserveIncompleteEndpoint && persistenceMode === "tcp" && (environmentEndpoint
+    ? ("host" in backend && !backend.host) || ("port" in backend && portInvalid)
+    : !backend.host || portInvalid)) {
     setSaveResult("Enter a gateway host and a TCP port from 1 to 65535.", false);
     return;
   }
@@ -880,6 +896,7 @@ async function saveConfig() {
     renderEditor(payload);
     applyEditLock();
     setSaveResult("Configuration saved.", true);
+    document.dispatchEvent(new CustomEvent("config-saved"));
   } catch {
     setSaveResult("Failed to save configuration. Check the connection and retry.", false);
   } finally {

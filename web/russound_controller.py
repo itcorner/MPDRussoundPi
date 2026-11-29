@@ -20,7 +20,8 @@ from typing import Any, cast
 from mpdrussoundpi.common import dataschema
 
 from .config_store import ConfigStore, FileSnapshot, JsonFileStore
-from .config_types import backend_endpoint_metadata, coerce_russound_config, env_str, validate_russound_config
+from .config_types import (BACKEND_HOST_ENV_VAR, backend_endpoint_metadata, coerce_russound_config, env_str,
+                           validate_russound_config)
 from .russound_backend import RussoundBackend
 from .russound_state import RussoundState
 from .zone import Zone
@@ -231,7 +232,10 @@ class RussoundController:
                 raise ValueError("backend must be an object")
             validate_russound_config({"backend": backend})
             _check_api_backend_fields(backend, config.get("backend") or {})
-            if not backend.get("device") and (not isinstance(backend.get("host"), str) or not backend["host"].strip() or "port" not in backend):
+            # The environment (the Pi's Compose setup) may provide the TCP endpoint: then the
+            # file needs none of its own (guided setup; environment values are never written).
+            if (not backend.get("device") and env_str(BACKEND_HOST_ENV_VAR) is None
+                    and (not isinstance(backend.get("host"), str) or not backend["host"].strip() or "port" not in backend)):
                 raise ValueError("Backend host and port are required")
             config["backend"] = {**config.get("backend", {}), **backend}
             if not backend.get("device"):
