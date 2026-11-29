@@ -103,7 +103,9 @@ It installs the newest **Stable** release. Options:
   installations; such a Pi follows the Development channel by itself;
 - `--zones 6 --inputs 6` sets the size of the first web configuration (you
   rename zones and inputs later in the browser);
-- `--verbose` shows details of the deployment step.
+- `--verbose` shows details of the deployment steps;
+- `--no-audio` installs without the audio side and the playback page, for a
+  Pi without a USB sound device.
 
 The installer prints one line per step:
 
@@ -117,7 +119,9 @@ The installer prints one line per step:
 | 6. Data and checks | Creates the data folders and the first web configuration, renders the container setup, checks the Pi read-only (including the USB serial adapter) | 1 min |
 | 7. First deploy | Shows the plan and **asks you to approve it** (below) | 2–5 min |
 | 8. HTTPS check | Checks the web app through the HTTPS proxy | seconds |
-| 9. Finishing | Marks the Pi as installed; the installer refuses it from now on | seconds |
+| 9. Audio and playback | Shows the audio plan and **asks you to approve it** (below): PipeWire for the USB sound device, one MPD per output, the supervisor, the playback agent with its TLS proxy and the stream filter | 2–4 min |
+| 10. Playback page | Connects the web app to the agent: shows the deploy plan with the running images and **asks you to approve it** | 1–2 min |
+| 11. Finishing | Marks the Pi as installed; the installer refuses it from now on | seconds |
 
 ### Approving the first deploy
 
@@ -132,6 +136,20 @@ In step 7 the operator prints the plan as JSON and asks you to type
 Progress lines follow ("Pulling the images…", "Checks passed", "Done").
 Typing anything else cancels without changing the Pi; run the installer again
 to get a new plan.
+
+### Approving the audio side and the playback page
+
+In step 9 the plan has `"kind": "audio-activation-review"` and
+`"mode": "first-install"`. Check the outputs, `"untouched"` (only `docker`
+and `packages`) and, under `"agent"`, the proxy address (your Pi's address on
+port 8443). Without `~/.config/mpdrussoundpi/config.json` on the Pi the reference
+profile is written (USB sound device, three stereo outputs); to use your own,
+create that file on the Pi before step 9. The audio checks must all pass,
+including the agent through the proxy.
+
+In step 10 the plan is a normal deploy with the running images; its
+`"layout_change"` reads "connects the web app to the playback agent … at
+https://…:8443". Afterwards the Playback page lists the outputs.
 
 ## 6. After the installation
 
@@ -155,9 +173,10 @@ The installer ends with the address and two commands.
 
 Later updates of the app and of the Pi's packages come from the Status page.
 
-## 7. Activate audio (development)
+## 7. Activate audio by hand
 
-The installer does not activate audio yet; this step does it by hand, from
+The installer does this in step 9; use this section for a Pi installed before
+that step existed, or to activate again after a recovery. It runs from
 the code of the Pi's tooling commit. It configures PipeWire for the USB audio
 device, writes one MPD instance per output and starts the supervisor. It also
 starts the playback agent with a new token, its TLS proxy on port 8443
@@ -209,10 +228,10 @@ The recovery shows its own review. It puts the backed-up files back, moves the
 files the activation created aside to `<name>.failed-<recovery>` (nothing is
 deleted) and starts the units that ran before.
 
-## 8. Connect the playback page (development)
+## 8. Connect the playback page by hand
 
-After a successful activation with the agent (step 7), connect the web app to
-it:
+The installer does this in step 10. By hand, after a successful activation
+with the agent (section 7), connect the web app to it:
 
 ```sh
 .venv/bin/python -m tool.connect_playback --host musicpi --verbose
@@ -249,6 +268,8 @@ where it stopped and skips what is done.
 | "tool/ or ansible/ has local changes" / "is not pushed" | Commit and push, or check out the unchanged commit |
 | "The Pi's tooling is at …, not this checkout's …" | Check out the commit the installation started with |
 | "The first deploy did not complete" | Read the message and the files in the Pi's `evidence/` folder before anything else |
+| "The audio activation did not complete" | Read its message; recover with `audio-recover` (section 7) before running the installer again |
+| "The playback connection did not complete" | Read its message; the same command continues (finished parts are skipped) |
 
-The installer never deletes anything on the Pi and never approves the deploy
-for you.
+The installer never deletes anything on the Pi and never approves a deploy for
+you.

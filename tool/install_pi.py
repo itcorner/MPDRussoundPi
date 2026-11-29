@@ -15,11 +15,16 @@ Runs, from the Pi's folder ``~/.config/russound/<host>/`` (tool/install_host.py)
 6. ``install-pi-target.yml``: directories, web configuration, baseline, preflight
 7. the first operator ``deploy`` of the selected release: **you approve it** in the terminal
 8. ``deploy-web-tls.yml`` again, now checking the web app through the proxy
-9. the installer marker is removed: the Pi counts as installed
+9. the audio side (``audio-deploy``: PipeWire, MPD, supervisor, and with the agent its TLS
+   proxy and stream filter): **you approve it**
+10. the playback page's connection to the agent (``tool.connect_playback``): **you approve** its
+    update with the running images
+11. the installer marker is removed: the Pi counts as installed
 
 Every step can run again; after an interruption (for example a network error) the same
-command continues. Steps 2 and 7 are skipped when the Pi already has them. Nothing is
-approved on your behalf; only the new Pi reboots by itself, for the image's updates.
+command continues. Steps 2, 7, 9 and 10 are skipped when the Pi already has them; ``--no-audio``
+skips 9 and 10 (a Pi without a sound card). Nothing is approved on your behalf; only the new
+Pi reboots by itself, for the image's updates.
 """
 
 import argparse
@@ -32,7 +37,7 @@ from typing import Any, Callable
 
 import yaml
 
-from tool.install_host import BASE, HostError, folder
+from tool.install_host import BASE, HostError, add_audio, folder
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYS = ROOT / "ansible" / "playbooks"
@@ -65,8 +70,8 @@ class Installer:
     def __init__(self, host: str, *, base: Path = BASE, version: str | None = None, channel: str = "stable",
                  zones: int = 6,
                  inputs: int = 6, verbose: bool = False, run: Callable[..., Any] = subprocess.run,
-                 say: Callable[[str], None] | None = None) -> None:
-        self.host = host
+                 say: Callable[[str], None] | None = None, audio: bool = True) -> None:
+        self.host, self.base, self.audio = host, base, audio
         self.folder = folder(host, base)
         if not (self.folder / "inventory.yaml").is_file():
             raise InstallError(f"No files for {host}; run 'python -m tool.install_host init' first")
@@ -76,6 +81,7 @@ class Installer:
         self.spec = json.loads(self.spec_file.read_text())
         self.selection_file = self.folder / "selection.json"
         self.config_file = self.folder / "russound_config.json"
+        self.audio_file = self.folder / "audio.json"
         if channel not in ("stable", "dev") or (channel == "dev" and version):
             raise InstallError("Choose the Stable channel (optionally with --version) or the dev channel")
         self.version, self.channel, self.zones, self.inputs, self.verbose = version, channel, zones, inputs, verbose
@@ -119,10 +125,10 @@ class Installer:
                         "elif [ -d /opt/mpdrussoundpi-deploy ]; then "
                         "sudo -n git -C /opt/mpdrussoundpi-deploy rev-parse HEAD; else echo absent; fi")
 
-    def committed(self) -> dict[str, Any] | None:
+    def committed(self, deployment: str | None = None) -> dict[str, Any] | None:
         status = json.loads(self.ssh("cd /opt/mpdrussoundpi-deploy && "
                                      "sudo -n .venv/bin/python -m tool.deployment_state status"))
-        return status["deployments"].get(self.spec["deployment"], {}).get("committed")
+        return status["deployments"].get(deployment or self.spec["deployment"], {}).get("committed")
 
     # --------------------------------------------------------------------- steps
 
@@ -147,6 +153,9 @@ class Installer:
             self.config_file.chmod(0o600)
             self.say(f"Wrote a minimal web configuration ({self.zones} zones, {self.inputs} inputs); "
                      "rename zones and inputs later in the browser")
+        if self.audio and not self.audio_file.exists():
+            add_audio(self.host, self.base)  # a folder from before audio.json existed
+            self.say("Wrote the audio specification (audio.json)")
 
     def install(self) -> None:
         self.prepare()
@@ -155,10 +164,12 @@ class Installer:
             ("Trusted tooling", self.bootstrap),
             ("mDNS name", lambda: self.ansible("deploy-mdns.yml")),
             ("HTTPS proxy and certificate", lambda: self.ansible("deploy-web-tls.yml", "web_tls_start=true")),
-            ("Updater service", lambda: self.ansible("deploy-updater.yml", f"updater_target_spec={self.spec_file}")),
+            ("Updater service", self.updater),
             ("Data, configuration, baseline and preflight", self.target),
             ("First deploy (you approve it)", self.deploy),
             ("HTTPS check through the proxy", lambda: self.ansible("deploy-web-tls.yml", "web_tls_start=true")),
+            ("Audio and playback (you approve it)", self.audio_side),
+            ("Playback page connection (you approve it)", self.connect_playback),
             ("Finishing", self.finish),
         ]
         for number, (name, step) in enumerate(steps, 1):
@@ -174,6 +185,48 @@ class Installer:
                  f"{self.folder / 'known_hosts'} {self.user}@{self.address} "
                  "'sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set "
                  "--file /data/russound-admin.scrypt'")
+
+    def updater(self) -> None:
+        # With audio.json the updater also offers the audio step on the Status page (installer A6c).
+        audio = [f"updater_audio_spec={self.audio_file}"] if self.audio and self.audio_file.exists() else []
+        self.ansible("deploy-updater.yml", f"updater_target_spec={self.spec_file}", *audio)
+
+    def audio_spec(self) -> dict[str, Any]:
+        from tool.deployment_audio import specification
+        return specification(json.loads(self.audio_file.read_text()))
+
+    def audio_side(self) -> None:
+        if not self.audio:
+            self.say("Skipped (--no-audio)")
+            return
+        spec = self.audio_spec()
+        if self.committed(spec["deployment"]) is not None:
+            self.say("Audio already active; skipped")
+            return
+        argv = [str(BIN / "python"), "-m", "tool.deployment_operator", "audio-deploy", "--host", self.address,
+                "--user", self.user, "--known-hosts", str(self.folder / "known_hosts"),
+                "--spec", str(self.audio_file), "--evidence", str(self.folder / "evidence")] + (
+                    ["--verbose"] if self.verbose else [])
+        if self.run(argv, cwd=ROOT, check=False).returncode != 0:
+            raise InstallError("The audio activation did not complete; read its message and the guide's section on "
+                               "recovering it (audio-recover) before running the same command again")
+
+    def connect_playback(self) -> None:
+        if not self.audio:
+            self.say("Skipped (--no-audio)")
+            return
+        if self.audio_spec()["schema_version"] != 2:
+            self.say("No playback agent in audio.json (the Pi's address is not an IPv4 address); skipped")
+            return
+        spec = json.loads(self.spec_file.read_text())
+        if spec.get("require_playback") is True:
+            self.say("Playback page already connected; skipped")
+            return
+        from tool.connect_playback import ConnectError, Connection
+        try:
+            Connection(self.host, base=self.base, verbose=self.verbose, run=self.run, say=self.say).connect()
+        except ConnectError as error:
+            raise InstallError(f"The playback connection did not complete: {error}") from None
 
     def bootstrap(self) -> None:
         state = self.tooling()
@@ -218,11 +271,13 @@ def main() -> int:
                         help="dev: the newest develop build, for development and test installations")
     parser.add_argument("--zones", type=int, default=6, help="zones of the minimal web configuration (default 6)")
     parser.add_argument("--inputs", type=int, default=6, help="inputs of the minimal web configuration (default 6)")
-    parser.add_argument("--verbose", action="store_true", help="detailed progress of the first deploy")
+    parser.add_argument("--verbose", action="store_true", help="detailed progress of the deploys")
+    parser.add_argument("--no-audio", action="store_true",
+                        help="install without the audio side and playback (a Pi without a sound card)")
     args = parser.parse_args()
     try:
         Installer(args.host, version=args.version, channel=args.channel, zones=args.zones, inputs=args.inputs,
-                  verbose=args.verbose).install()
+                  verbose=args.verbose, audio=not args.no_audio).install()
     except (InstallError, HostError, OSError, ValueError, KeyError) as error:
         print(f"Installation stopped: {error}", file=sys.stderr)
         return 1
