@@ -42,7 +42,7 @@ Exceptions:
 - `GET /api/status/host` returns validated host facts of each configured playback agent's host, or of this Pi from the updater when no agent delivers them (see below)
 - `GET /api/status/overview` returns the component and audio sections of the Status page (see below)
 - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`, `POST /api/admin/reauthenticate` handle the administrator session (see below)
-- `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore` (administrator) install updates through the updater service (see below)
+- `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore|parts-check|tooling-review|tooling-restore|audio-review|audio-restore` (administrator) install updates through the updater service (see below)
 - `GET /api/status/system-updates` (public) and `GET /api/admin/system-updates`, `POST /api/admin/system-updates/check|review|approve|cancel` (administrator) check and install Pi package updates, and restart or shut down the Pi (see below)
 - `GET /api/status/updates` returns the cached web image update check; `POST /api/status/updates/check` asks for a check now (see below)
 - `GET /api/playback`, `/api/playback/health`, and
@@ -566,6 +566,28 @@ socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
   accepted the request, `409` with its reason when it refused (busy, no pending
   review, wrong or expired confirmation), `503` when it is not installed or does
   not answer. Each action is written to the audit log.
+- **Guided update** (installer A6, [plan](../docs/plans/general_open_installer.md)):
+  the status also has `kind` `tooling`, `tooling_restore`, `audio` or
+  `audio_restore` for those steps, `step_text` (the current step while running
+  or restoring), `tooling` (`installed` commit and `restore_to`, the kept
+  previous commit, or `null`) and `parts`: `state` (`unchecked`, `checking`,
+  `checked`, `failed`); when checked also `channel`, `target` (`commit`,
+  `version`), `checked_at`, `error`, and per part (`tooling`, `audio`) its
+  `state` (`changed`, `unchanged`, `not_installed`), `installed`, `target`,
+  `installed_version`, `target_version`, `changed_paths`, `moves` (the tooling
+  commit moves, also for new audio code) and `own_files_changed`.
+  `GET /api/admin/update` adds `capabilities` (`steps` from `tooling`, `audio`,
+  `images`; `parts`); an updater without them gets `{"steps": ["images"],
+  "parts": false}` and the page shows the image update only. A review of a step
+  adds `part` (`tooling` or `audio`) and its facts: `from`, `to`,
+  `own_files_changed`, `brings_audio_code`, `changed_paths`, `on_failure`
+  (tooling); `mode`, `components`, `outputs`, `kept` (audio); `restore_files`,
+  `move_aside_files`, `start` (audio restore).
+  `POST /api/admin/update/parts-check`, `/tooling-review`, `/audio-review`
+  (`{}`) need the session and `X-CSRF-Token`; `/tooling-restore` (`{}`) and
+  `/audio-restore` (`{"operation"}`) also the recent password. Approve and
+  cancel use `/approve` and `/cancel` as above. Every review is confirmed on the
+  page with a checkbox and the Confirm button.
 - `POST /api/admin/update/channel` (`{"channel": "stable"}` or `"development"`,
   session and `X-CSRF-Token`) chooses what the next check offers
   ([plan](../docs/plans/general_new_release-channels.md)): stable releases or

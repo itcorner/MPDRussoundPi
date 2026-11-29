@@ -538,7 +538,34 @@ class RussoundHTTPServer:
         def api_admin_update():
             if self.admin.session(request.cookies.get(admin_auth.COOKIE_NAME), touch=False) is None:
                 return self._admin_failure("unauthenticated", 0)
-            return self._updater_response(lambda: self.updater.status(include_review=True))
+            def produce() -> dict[str, Any]:
+                body = self.updater.status(include_review=True)
+                if body.get("configured") is not False:
+                    body["capabilities"] = self.updater.capabilities()
+                return body
+            return self._updater_response(produce)
+
+        # The guided update (installer A6): which parts changed, the tooling and the audio step.
+        # Restores ask for the password again, like the image restore.
+        @app.post("/api/admin/update/parts-check")
+        def api_admin_update_parts_check():
+            return self._updater_action("parts_check", recent=False)
+
+        @app.post("/api/admin/update/tooling-review")
+        def api_admin_update_tooling_review():
+            return self._updater_action("tooling_review", recent=False)
+
+        @app.post("/api/admin/update/tooling-restore")
+        def api_admin_update_tooling_restore():
+            return self._updater_action("tooling_restore", recent=True)
+
+        @app.post("/api/admin/update/audio-review")
+        def api_admin_update_audio_review():
+            return self._updater_action("audio_review", recent=False)
+
+        @app.post("/api/admin/update/audio-restore")
+        def api_admin_update_audio_restore():
+            return self._updater_action("audio_restore", recent=True, operation=self._read_json_body().get("operation"))
 
         # Installing an update needs the session, not the password again (decided 2026-11-22);
         # only a restore asks again (docs/plans/web_done_admin-mode-and-protected-settings.md).

@@ -14,6 +14,7 @@ import re
 import os
 from pathlib import Path
 import socket
+import time
 from typing import Any
 
 DEFAULT_SOCKET = "/run/mpdrussoundpi-updater/updater.sock"
@@ -113,13 +114,59 @@ def _backups(value: object) -> list[dict[str, Any]]:
     return backups
 
 
+KINDS = ("update", "restore", "tooling", "tooling_restore", "audio", "audio_restore")
+PART_STATES = ("changed", "unchanged", "not_installed")
+PARTS_STATES = ("unchecked", "checking", "checked", "failed")
+# What the page offers when the updater predates its capabilities (installer A6, first update).
+DEFAULT_CAPABILITIES = {"steps": ["images"], "parts": False}
+
+
+def _names_list(value: object, limit: int, length: int = 40) -> list[str]:
+    return [str(item)[:length] for item in value[:limit]] if isinstance(value, list) else []
+
+
+def _part(value: object) -> dict[str, Any] | None:
+    if not isinstance(value, dict) or value.get("state") not in PART_STATES:
+        return None
+    return {
+        "state": value["state"], "installed": _revision(value.get("installed")), "target": _revision(value.get("target")),
+        "installed_version": _release(value.get("installed_version")),
+        "target_version": _release(value.get("target_version")),
+        "changed_paths": _names_list(value.get("changed_paths"), 10),
+        "moves": value.get("moves") is True, "own_files_changed": value.get("own_files_changed") is True,
+    }
+
+
+def _parts(value: object) -> dict[str, Any]:
+    """Which parts the newest version changes (installer A6a); only the documented fields."""
+    if not isinstance(value, dict) or value.get("state") not in PARTS_STATES:
+        return {"state": "unchecked"}
+    if value["state"] in ("unchecked", "checking"):
+        return {"state": value["state"]}
+    result: dict[str, Any] = {"state": value["state"], "error": _text(value.get("error"), 300),
+                              "checked_at": _text(value.get("checked_at"), 32),
+                              "channel": value.get("channel") if value.get("channel") in ("stable", "development") else None}
+    target = value.get("target") if isinstance(value.get("target"), dict) else {}
+    result["target"] = {"commit": _revision(target.get("commit")), "version": _release(target.get("version"))}
+    parts = value.get("parts") if isinstance(value.get("parts"), dict) else {}
+    result["parts"] = {name: part for name in ("tooling", "audio") if (part := _part(parts.get(name))) is not None}
+    return result
+
+
+def sanitize_capabilities(value: object) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        return dict(DEFAULT_CAPABILITIES)
+    steps = [step for step in ("tooling", "audio", "images") if step in (value.get("steps") or [])]
+    return {"steps": steps or ["images"], "parts": value.get("parts") is True}
+
+
 def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str, Any]:
     """Only the documented fields; the review (with its confirmation digest) only for administrators."""
     phase = value.get("phase") if value.get("phase") in PHASES else "idle"
     result = value.get("result") if isinstance(value.get("result"), dict) else None
     status: dict[str, Any] = {
         "api_version": 1, "configured": True, "phase": phase,
-        "kind": value.get("kind") if value.get("kind") in ("update", "restore") else None,
+        "kind": value.get("kind") if value.get("kind") in KINDS else None,
         "operation": _text(value.get("operation"), 64),
         "installed_revision": _revision(value.get("installed_revision")),
         "installed_version": _release(value.get("installed_version")),
@@ -136,6 +183,11 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
         "busy": value.get("busy") is True,
         "updated_at": _text(value.get("updated_at"), 32),
         "progress": _progress(value.get("progress")) if phase == "running" else None,
+        "parts": _parts(value.get("parts")),
+        "tooling": {"installed": _revision((value.get("tooling") or {}).get("installed")),
+                    "restore_to": _revision((value.get("tooling") or {}).get("restore_to"))}
+        if isinstance(value.get("tooling"), dict) else {"installed": None, "restore_to": None},
+        "step_text": _text(value.get("step_text"), 120) if phase in ("running", "restoring") else None,
     }
     review = value.get("review")
     if include_review and isinstance(review, dict) and isinstance(review.get("summary"), dict):
@@ -154,6 +206,20 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
             "cleanup": _text(summary.get("cleanup"), 300),
             "retention": _text(summary.get("retention"), 300),
         }
+        if summary.get("part") in ("tooling", "audio"):
+            start = summary.get("start")
+            status["review"].update({
+                "part": summary["part"], "from": _revision(summary.get("from")), "to": _revision(summary.get("to")),
+                "own_files_changed": summary.get("own_files_changed") is True,
+                "brings_audio_code": summary.get("brings_audio_code") is True,
+                "changed_paths": _names_list(summary.get("changed_paths"), 10),
+                "on_failure": _text(summary.get("on_failure"), 300), "mode": _text(summary.get("mode"), 20),
+                "components": _names_list(summary.get("components"), 12, 20),
+                "outputs": _names_list(summary.get("outputs"), 8, 40), "kept": _text(summary.get("kept"), 300),
+                "restore_files": _count(summary.get("restore_files")),
+                "move_aside_files": _count(summary.get("move_aside_files")),
+                "start": _names_list(start, 16, 60),
+            })
     return status
 
 
@@ -275,6 +341,19 @@ class UpdaterClient:
     def host(self) -> dict[str, Any]:
         """Raw host facts from the updater; the caller validates them (web/host_status.py)."""
         return self.request({"op": "host"})
+
+    def capabilities(self) -> dict[str, Any]:
+        """What the updater supports, cached for a minute; an older updater offers image updates only."""
+        now = time.monotonic()
+        cached = getattr(self, "_capabilities", None)
+        if cached and now - cached[0] < 60:
+            return dict(cached[1])
+        try:
+            value = sanitize_capabilities(self.request({"op": "capabilities"}))
+        except UpdaterRefused:
+            value = dict(DEFAULT_CAPABILITIES)
+        self._capabilities = (now, value)
+        return dict(value)
 
     def status(self, *, include_review: bool) -> dict[str, Any]:
         if not self.configured():
