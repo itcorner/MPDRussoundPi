@@ -356,6 +356,22 @@ operator.
     restore, and never loops (guarded per page and per tab). Confirmed by the
     user with the web update over HTTPS on 2026-11-24.
 
+### Follow-up: name the reason when an update stops before any interruption (open)
+
+Noted 2026-11-29 on the freshly installed Pi: three update attempts ended with
+only "The update stopped before anything was interrupted." The actual reason
+("Service identity lacks required access to runtime data or protected
+inputs", a 0400 password file under `data/`, fixed in #168) was only in the
+updater's private evidence file `<op>.serve.log` on the Pi. When an update
+stops **before** anything was interrupted, nothing on the Pi has changed, so
+the page can safely show the target's own short reason (for example "a file
+under data/ is not writable by the service: run …") next to the generic text,
+and the updater's `error` can carry it. Scope: map the known preflight and
+validation refusals (`ComposeError` messages from preflight, runtime-file and
+layout checks) to a sanitised, length-limited text; anything else keeps the
+generic message plus "see the updater's evidence on the Pi". No paths or
+secrets beyond the documented directory names.
+
 ### Cross-version restore (deferred)
 
 Deferred on 2026-11-25 (planned on 2026-11-27 in

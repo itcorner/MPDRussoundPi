@@ -427,7 +427,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     target = Path(args.file)
     temporary = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+    # 0600 like the page's own override writer: the documented reset writes /data/russound-admin.scrypt,
+    # and the deployment requires every file under data/ to be readable and writable by the service
+    # (a 0400 file there stopped every later update, first installer run 2026-11-29).
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as output:
             output.write(encoded + "\n")
