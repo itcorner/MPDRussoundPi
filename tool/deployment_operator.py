@@ -215,7 +215,8 @@ def serve(channel: Channel, storage: dict[str, Path]) -> None:
     operation_id(request["operation"])
     target = ComposeDeployment(request["spec"], selection, storage, operation=request["operation"])
     target.preflight()
-    unchanged = target.unchanged_images()
+    # A named layout addition with the same images is an update, not an unchanged pin.
+    unchanged = target.unchanged_images() if target.layout_change is None else None
     if unchanged is not None:
         plan: dict[str, Any] = {"operation": target.operation, "deployment": target.spec["deployment"],
                 "selection": selection, "scope": target.scope(), "action": "verify-unchanged-pin"}

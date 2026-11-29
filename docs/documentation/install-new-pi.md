@@ -163,8 +163,7 @@ device, writes one MPD instance per output and starts the supervisor. It also
 starts the playback agent with a new token, its TLS proxy on port 8443
 (certificate for the Pi's address), and the filter that lets MPD reach public
 stream servers only. It puts copies of the token and the proxy certificate into
-the web app's secrets folder. Connecting the web app's playback page to the
-agent follows in a later step.
+the web app's secrets folder; step 8 connects the web app's playback page.
 
 Before the first activation you may edit the audio configuration: without
 `~/.config/mpdrussoundpi/config.json` on the Pi, the activation writes the
@@ -209,6 +208,29 @@ OP=<operation from the review>
 The recovery shows its own review. It puts the backed-up files back, moves the
 files the activation created aside to `<name>.failed-<recovery>` (nothing is
 deleted) and starts the units that ran before.
+
+## 8. Connect the playback page (development)
+
+After a successful activation with the agent (step 7), connect the web app to
+it:
+
+```sh
+.venv/bin/python -m tool.connect_playback --host musicpi --verbose
+```
+
+It writes a second Compose input on the Pi next to the first
+(`russound-compose-playback.json`, the first one stays). `target.json` in the
+Pi's folder points to the new input and now requires the playback check. The
+previous copy is kept as `target.json.before-playback`. The updater gets the
+new `target.json` too, so updates from the Status page keep the connection.
+Then the usual deploy review starts with the running images; it names the
+change ("connects the web app to the playback agent musicpi at
+https://192.168.1.105:8443"). Approve it like the first deploy. The web app
+restarts once, and the deploy completes only when its playback health is `ok`.
+
+Afterwards the Playback page shows the outputs and their stations. If a step
+stops, fix what the message names and run the same command again; finished
+steps are skipped.
 
 ## If the installer stops
 
