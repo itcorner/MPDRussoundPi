@@ -678,6 +678,39 @@ class PiHandoverBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(source.NativeError, "Docker daemon changed"):
             runtime_checks(target, {"web": "web-image"})
 
+    def test_runtime_acceptance_expects_configured_exactly_when_a_configuration_exists(self):
+        # Guided first-time setup (I4): without a configuration file the web app must wait for the
+        # setup (configured false) and no controller can answer yet; with one it must be configured.
+        data = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, data)
+        target = Mock()
+        target.services = {"russound-web": "web"}
+        target.spec = {"gateway": "managed", "require_controller": True, "require_playback": False,
+                       "publish_host": "127.0.0.1", "publish_port": 8000, "data_dir": str(data)}
+        target.own.return_value = [{"Id": "web-id", "Image": "web-image", "RestartCount": 0,
+                                    "Config": {"Labels": {"com.docker.compose.service": "russound-web"}},
+                                    "State": {"Running": True, "Health": {"Status": "healthy"}}}]
+        response = Mock(status=200)
+        opener = Mock()
+        opener.open.return_value.__enter__ = Mock(return_value=response)
+        opener.open.return_value.__exit__ = Mock(return_value=False)
+        def check(configured, backend):
+            target.command.return_value = json.dumps({"configured": configured, "backend": backend,
+                                                      "playback": False, "playback_configured": False}).encode()
+            with patch("urllib.request.build_opener", return_value=opener), \
+                    patch("tool.deployment_compose.time.monotonic", side_effect=[0, 0, 61]):
+                return runtime_checks(target, {"web": "web-image"})
+        self.assertEqual(check(False, False)["containers"], "passed")
+        with self.assertRaisesRegex(ComposeError, "health/routing deadline"):
+            check(True, True)  # configured without a file: some other configuration was loaded
+        (data / "config").mkdir()
+        (data / "config/russound_config.json").write_text("{}")
+        with self.assertRaisesRegex(ComposeError, "health/routing deadline"):
+            check(False, False)  # a file the web app does not accept
+        with self.assertRaisesRegex(ComposeError, "health/routing deadline"):
+            check(True, False)  # configured, but the controller does not answer
+        self.assertEqual(check(True, True)["backend"], "passed")
+
     def test_candidate_acceptance_validates_compose_hashes(self):
         target = self.target_fixture()
         with self.target_preflight_patches():

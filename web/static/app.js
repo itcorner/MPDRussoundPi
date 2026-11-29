@@ -275,11 +275,11 @@ function renderConfigRequired(view) {
     const eyebrow = createElement("p", "empty-state-eyebrow");
     eyebrow.textContent = "Configuration required";
     const title = createElement("h2");
-    title.textContent = "Provide a Russound config file";
+    title.textContent = "Set up your Russound system";
     emptyState.append(eyebrow, title, createElement("p"));
     zonesContainer.appendChild(emptyState);
   }
-  setText(emptyState.lastChild, view.message || "Copy web/config_example.json to your own config file and launch the server with --config.");
+  setText(emptyState.lastChild, view.message || "Complete setup on the Configuration page.");
   if (configHint) {
     setText(configHint, view.message);
     configHint.hidden = false;

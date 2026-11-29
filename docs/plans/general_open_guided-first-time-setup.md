@@ -823,6 +823,20 @@ shared behavior.
 | I6 / G4: results and evidence | Integrate shared backend/agent observation source, age, generation and freshness into Results. Distinguish durable save, application activation and physical verification. Offline action skips deliberate verification, with normal polling disclosed. No per-tab poll loops or new arbitrary-target probes. | Fresh/stale/missing poll, reachable silent controller, authentication failure, partial agent inventory and late old-generation replies. Assert exact freshness behavior and absence of power/source/volume/playback commands. Saved config remains saved even if activation fails. |
 | I7 / G6: disposable acceptance and docs | Exercise the complete setup and revisit flow with synthetic config in disposable native/container environments. Update operator/user guidance, API examples and coverage documentation. Check that the generated mockups are treated as illustrations, not specifications overriding contracts. | Desktop and mobile browser evidence; existing full Python/Node CI; clean amd64/ARM64 image smoke checks; deployment integration checks. Record skipped/environment-dependent checks honestly and retain evidence before proposing a Pi rollout. |
 
+**I4 done 2026-11-29**, ahead of I2 (deferred by the owner; the wizard uses the
+existing save path). The [Compose adapter](../../tool/deployment_compose.py)
+accepts an absent configuration file: preflight skips its validation, the review
+scope names it (`configuration: absent: the web app opens the guided setup in the
+browser`), and the runtime checks expect the web app to be configured exactly when
+the file exists, the controller answer only then. Deliberate deviation from "never
+re-enters an exemption": the committed state does not record the reviewed scope,
+and the installer itself runs a second deploy (playback connection) before
+anyone can save the setup. A removed configuration is therefore accepted like a
+first install, but always visible in the review, and the web app truthfully
+opens the guided setup. The installer writes no minimal configuration any more,
+and the Rooms page fallback points to the Configuration page instead of the
+example file.
+
 Dependency order is I0 -> I1 -> I2 -> I3. I4 follows I3 for the conservative
 implementation sequence; I5 follows I4; I6 follows I5; I7 integrates all batches.
 This intentionally serial order keeps the initial work easy to review rather than

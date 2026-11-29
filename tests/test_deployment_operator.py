@@ -502,6 +502,29 @@ class OperatorContractTests(unittest.TestCase):
                 patch.object(target, "inspect_all", return_value=[foreign]):
             target.preflight()
         self.assertEqual(target.baseline, [])
+        self.assertEqual(target.scope()["configuration"], "present")
+
+    def test_managed_preflight_without_configuration_leaves_the_setup_to_the_browser(self):
+        # Guided first-time setup (I4): the first deploy runs without a configuration, even with
+        # controller acceptance, and the review says so; nothing validates a file that is not there.
+        target = self.target()
+        target.spec.update(gateway="managed", serial_gid=20, require_controller=True)
+        info = {"Architecture": "aarch64", "OSType": "linux", "SecurityOptions": [], "ID": "fixture"}
+        with patch("tool.deployment_compose.sys.platform", "linux"), \
+                patch("tool.deployment_compose.os.geteuid", return_value=0), \
+                patch("tool.deployment_compose.check_data"), \
+                patch("tool.deployment_compose.validate_runtime_files"), \
+                patch("tool.deployment_compose.safe_path") as safe, \
+                patch("tool.deployment_compose.check_port"), \
+                patch("tool.deployment_compose.check_serial"), \
+                patch("web.config_types.validate_russound_config") as validate, \
+                patch.object(target, "command", return_value=encoded(info)), \
+                patch.object(target, "inspect_all", return_value=[]):
+            target.preflight()
+        validate.assert_not_called()
+        self.assertFalse(any("russound_config" in str(call) for call in safe.call_args_list))
+        self.assertEqual(target.scope()["configuration"],
+                         "absent: the web app opens the guided setup in the browser")
 
     def test_runtime_signature_ignores_mount_order_but_detects_mount_changes(self):
         target = self.target()

@@ -61,6 +61,7 @@ rolling back a committed audio deployment (recovery covers a failed one).
 | 2026-11-29 | A6c: the updater's `audio_review` and `audio_restore` run `audio-deploy` and `audio-recover` over the same local pipes as image updates, so the backup is received and verified in the updater's evidence on this Pi; the review summary names the changing components, the outputs, the interruption and what is kept. An unchanged audio side (`verify-unchanged`) is approved without asking (Q7). A failure before the backup boundary offers a restore without a backup (starts what ran). `deploy-updater.yml` installs `audio.json` when `updater_audio_spec` is given and names it in `updater.json`; `connect_playback` passes it; `capabilities` lists `audio` only then. | Implemented; tested with a simulated transaction. The real run through the socket follows with the A6 acceptance after the merges. |
 | 2026-11-29 | A6d: the Status page's guided update card (as the mock-up): the parts with installed and available versions and what each means, the three steps with their state, and the next step's button (step 1 tooling, step 2 audio when it changed; the web app update waits until both are done); after each finished step the page asks the updater to compare again. Reviews for the tooling and audio steps and their restores; a failed audio step restores through `audio-restore`. Every review (also the image update, restores and the Pi system actions) is confirmed with a checkbox and the Confirm button; the typed word is gone, and an unticked box never approves. Web: `capabilities` (an older updater: images only), the new routes, the sanitized `parts`, `tooling`, `step_text` and part reviews; `web/API.md`. | Implemented; JS and web tests. The acceptance (a development update of the fresh Pi in all three steps from the browser) follows the merges. |
 | 2026-11-29 | The installer activates audio and connects the playback page itself: `install_pi` steps 9 (`audio-deploy`, you approve it) and 10 (`tool.connect_playback`, you approve its deploy), each skipped when the Pi already has it; the updater gets `audio.json` from the start, so audio updates work from the Status page; a folder without `audio.json` gets one; an audio-only specification (DNS address) skips the connection; `--no-audio` skips both. Guide: steps 9 and 10 with what to check, sections 7 and 8 for older installations and recovery. | Implemented; installer tests. The real run is the 1.0.0 acceptance on a freshly flashed card. |
+| 2026-11-29 | Guided setup I4 (part 3): the first install runs without a web configuration. Compose preflight, review scope (`configuration: absent …`) and runtime checks accept its absence; `install_pi` writes no minimal configuration (D6 done, `--zones`/`--inputs` removed) and installs one from the host folder only when present. | Implemented; tests. Accepted with the 1.0.0 run on a freshly flashed card. |
 
 ## Goal for 1.0.0
 
@@ -84,7 +85,7 @@ reinstalls it.
 | OS and packages | Manual: Docker repository and key, `apt-get install --no-install-recommends …`, `sudo` rule, upgrade and reboot | No fixed package list, no check of the OS |
 | Tooling, mDNS, HTTPS, updater | Separate plays; all run on any single host now | Order and inputs spread over the docs |
 | Data, baseline, target spec | Documented by hand ("Prepare the target baseline") | Rendered and installed manually; spec written by hand |
-| First Docker deploy | Operator `deploy` with an explicit selection | Needs a hand-written web configuration (no empty-config first install, guided setup I4) |
+| First Docker deploy | Operator `deploy` with an explicit selection | Runs without a web configuration since I4 (2026-11-29); the browser opens the setup |
 | Audio (MPD, PipeWire, supervisor) | `setup-musicpi.yml --tags stage` only; the old `init,new` activation is disabled | No reviewed activation |
 | Playback agent, TLS proxy, egress | Agent: stage only. Proxy and egress: plays that activate | No reviewed agent activation; token and CA reach the web container by hand |
 | Web connection to the agent | `RUSSOUND_PLAYBACK_AGENTS` and secrets prepared by hand | Not an accepted layout addition; no first-install path |
@@ -114,6 +115,9 @@ reinstalls it.
 - **D6. First deploy with an empty web configuration once I4 exists.** Until
   then the installer writes a minimal configuration from inventory values
   (controller count, zone and input names), as the fresh test did by hand.
+  **Done 2026-11-29:** the installer writes no configuration any more (`--zones`
+  and `--inputs` are gone); a `russound_config.json` in the host folder is
+  installed when present, an existing one on the Pi is kept.
 
 ## Part 1: setup playbook (`install-pi.yml`)
 
