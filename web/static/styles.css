@@ -3019,3 +3019,9 @@ input[type="range"] {
 .update-details:not([open]) .update-details-summary::before {
   transform: rotate(-90deg);
 }
+
+/* The update and Pi system sections start right under the panel's dividing line; give their
+   first line (headline or review) room. The restore section starts with its intro text. */
+.collapsible-body > .admin-update:first-child {
+  padding-top: 0.9rem;
+}
