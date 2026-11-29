@@ -598,7 +598,16 @@ def port_free(port: int) -> bool:
     return True
 
 
-def agent_health(url: str, token: str, cafile: Path) -> bool:
+def healthy(body: bytes, agent_id: str) -> bool:
+    """The agent's ``/v1/health`` answer (read contract: ``status: "alive"``) for the expected agent."""
+    try:
+        value = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(value, dict) and value.get("status") == "alive" and value.get("agent_id") == agent_id
+
+
+def agent_health(url: str, token: str, cafile: Path, agent_id: str) -> bool:
     """The agent's health through the TLS proxy, with the token and the pinned certificate."""
     import ssl
     import urllib.request
@@ -607,8 +616,8 @@ def agent_health(url: str, token: str, cafile: Path) -> bool:
         request = urllib.request.Request(url + "/v1/health", headers={"Authorization": "Bearer " + token})
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=context))
         with opener.open(request, timeout=5) as response:
-            return response.status == 200 and json.loads(response.read(65536)).get("status") == "ok"
-    except (OSError, ValueError):
+            return response.status == 200 and healthy(response.read(65536), agent_id)
+    except OSError:
         return False
 
 
@@ -796,7 +805,7 @@ class AudioDeployment:
                  system_root: Path = Path("/"), account: tuple[int, int, Path] | None = None,
                  caddy: tuple[int, int] | None = None, system_owner: int = 0, system_group: int = 0,
                  answers: Callable[[int], bool] = mpd_answers, free: Callable[[int], bool] = port_free,
-                 health: Callable[[str, str, Path], bool] = agent_health,
+                 health: Callable[[str, str, Path, str], bool] = agent_health,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
         from tool.deployment_state import _REVISION, StateStore, operation_id
         self.spec = specification(spec)
@@ -1348,7 +1357,7 @@ class AudioDeployment:
             token = (self.home / ".config/mpdrussoundpi-agent/token").read_text().strip() \
                 if (self.home / ".config/mpdrussoundpi-agent/token").exists() else ""
             url = f"https://{self.agent['proxy_host']}:{PROXY_PORT}"
-            if not self.health(url, token, self._system(PROXY_FILES[2])):
+            if not self.health(url, token, self._system(PROXY_FILES[2]), self.agent["id"]):
                 failures.append(f"agent health through {url} is not ok")
             code, _ = self.run([NFT, "list", "table", "inet", EGRESS_TABLE])
             if code:

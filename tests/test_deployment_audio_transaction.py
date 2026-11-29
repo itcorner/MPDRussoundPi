@@ -225,8 +225,9 @@ class TransactionFixture(unittest.TestCase):
         return audio.AudioDeployment(self.spec, revision, self.storage, operation=operation or str(uuid4()),
                                      **options)
 
-    def health(self, url, token, cafile):
+    def health(self, url, token, cafile, agent_id):
         self.health_calls.append((url, token, cafile))
+        self.assertEqual(agent_id, "musicpi")
         return (self.pi.states.get("mpdrussoundpi-playback-agent.service") == "active"
                 and self.pi.system_states.get("mpdrussoundpi-playback-agent-proxy.service") == "active"
                 and bool(token) and cafile.exists())
@@ -536,6 +537,22 @@ class AudioAgentTransactionTests(TransactionFixture):
         self.setUp()
         with self.assertRaisesRegex(audio.AudioError, "proxy port 8443"):
             self.deployment(free=lambda port: port != 8443).preflight()
+
+    def test_health_reads_the_agents_real_answer(self):
+        """The agent answers ``status: "alive"`` (found on the fresh Pi: the check expected "ok")."""
+        from unittest.mock import Mock
+        from mpdrussoundpi.russound.lib import playbackagent
+        token = "t" * 40
+        observer = playbackagent.AgentObserver("unused.json", backend=Mock(
+            configuration_snapshot=Mock(return_value=({}, (), "a" * 64))))
+        self.addCleanup(observer.close)
+        with patch.object(playbackagent, "PlaybackCollector"):
+            client = playbackagent.create_app(observer, "musicpi", token).test_client()
+            body = client.get("/v1/health", headers={"Authorization": "Bearer " + token}).data
+        self.assertTrue(audio.healthy(body, "musicpi"))
+        self.assertFalse(audio.healthy(body, "otherpi"), "another agent behind the proxy")
+        self.assertFalse(audio.healthy(b'{"status": "ok", "agent_id": "musicpi"}', "musicpi"))
+        self.assertFalse(audio.healthy(b"<html>", "musicpi"))
 
     def test_the_specification_checks_the_agent_and_web_fields(self):
         audio.specification(self.spec)
