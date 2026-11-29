@@ -177,8 +177,8 @@ now-playing metadata.
 
 `GET /v1/host` returns `api_version`, `agent_id`, `epoch`, `snapshot_at` and one
 **probe object** (below) per section: `system`, `cpu`, `memory`, `temperature`,
-`power`, `disk`, `network`, `clock`. Values are read by a background collector
-every few seconds (CPU, memory, temperature, system 5 to 10 s; network 10 s;
+`power`, `disk`, `network`, `clock`, `interfaces`. Values are read by a background collector
+every few seconds (CPU, memory, temperature, system 5 to 10 s; network and interfaces 10 s;
 disk, power and clock 30 s); the route returns the cache and never starts a
 probe. `unsupported` means the host has no such source (no `vcgencmd`, thermal
 zone, NetworkManager or Wi-Fi), which is not an error. `last_known` is always
@@ -194,6 +194,7 @@ null. Failed probes use `error.code` `probe_failed` with a fixed message.
 | `disk` | `total_bytes`, `free_bytes` of the root file system |
 | `network` | `state` (`connected`, `disconnected`, `no_uplink`), `interface_type` (`wifi`, `ethernet`, `other`, null), `addresses` (global IPv4/IPv6 of the uplink interface as `{family, address, prefix}`, or null when unavailable), `wifi` (`signal_dbm`, `link_rate_mbps`, `band`; null unless Wi-Fi) |
 | `clock` | `synchronized` |
+| `interfaces` | `interfaces`: at most four physical interfaces (Ethernet and Wi-Fi; never `docker0`, bridges or other virtual interfaces), each `name`, `type` (`ethernet`, `wifi`), `state` (`connected` when the link is up, else `disconnected`), `default_route` (carries the default route), `addresses` (global IPv4/IPv6 as `{family, address, prefix}`, `[]` when not connected, null when unavailable), `speed_mbps` (Ethernet link speed or null), `wifi` (`signal_dbm`, `link_rate_mbps`, `band`; null unless a connected Wi-Fi). Added 2026-11-29; a web app treats a missing section as not reported. |
 
 **Never reported:** MAC addresses, serial number, machine id, boot id, host
 name, the Wi-Fi network name, its channel, the gateway and DNS servers, secrets

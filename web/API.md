@@ -689,7 +689,11 @@ never probes the agent or the host.
   only the documented fields can appear. **Never present:** MAC addresses,
   serial number, machine id, boot id, host name, Wi-Fi network name, channel,
   gateway and DNS servers. Addresses are those of the uplink interface
-  (global IPv4 and IPv6 only).
+  (`network`) and of each physical interface (`interfaces`: Ethernet and Wi-Fi,
+  never Docker bridges), global IPv4 and IPv6 only. With the `interfaces`
+  section the Network group shows one row per interface (state, default route,
+  addresses, Ethernet speed or Wi-Fi signal, rate and band) instead of the
+  uplink's "Addresses" and "Wi-Fi link" rows.
 - An agent that does not advertise the `host_info` capability is reported as
   `unsupported`; an unreachable agent or host route as `unavailable`. Neither
   affects the playback endpoints.
@@ -721,7 +725,7 @@ never probes the agent or the host.
       "assessment": {"wifi": {"level": "warning", "label": "weak"}},
       "view": {"overall": "warning",
                "summary": ["Wi-Fi weak (-76 dBm)", "CPU 33 %", "Memory 51 % used", "44 °C"],
-               "rows": [{"label": "Addresses", "value": "192.168.1.105/24", "level": ""}]}
+               "rows": [{"label": "Wi-Fi (wlan0)", "value": "connected, default route, 192.168.1.105/24, -76 dBm (weak), 270 Mbit/s, 5 GHz", "level": "warning"}]}
     }
   }]
 }

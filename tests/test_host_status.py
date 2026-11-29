@@ -97,7 +97,10 @@ class ValidationTests(unittest.TestCase):
     def test_garbage_documents_do_not_raise(self):
         for garbage in ({}, {"system": 5}, {"system": {"status": "weird"}}, {name: None for name in host_status.SECTIONS}):
             sections = host_status.validate_host_response(garbage)
-            self.assertTrue(all(probe["status"] == "error" for probe in sections.values()))
+            # A section an older agent does not send at all is "not reported", not an error.
+            self.assertTrue(all(probe["status"] == ("unsupported" if name in host_status.OPTIONAL_SECTIONS
+                                                    and name not in garbage else "error")
+                                for name, probe in sections.items()), garbage)
 
 
 class AssessmentTests(unittest.TestCase):
@@ -151,6 +154,17 @@ class ViewTests(unittest.TestCase):
         view = host_status.snapshot_view(sections)["view"]
         self.assertEqual(view["summary"], ["Wi-Fi weak (-76 dBm)", "CPU 33 %", "Memory 51 % used", "44 °C"])
         rows = {row["label"]: row["value"] for row in view["rows"]}
+        # One row per physical interface; they replace the uplink's address and link rows.
+        self.assertEqual(rows["Network"], "Wi-Fi, connected")
+        self.assertEqual(rows["Ethernet (eth0)"], "not connected")
+        self.assertEqual(rows["Wi-Fi (wlan0)"],
+                         "connected, default route, 192.168.1.105/24, -76 dBm (weak), 270 Mbit/s, 5 GHz")
+        self.assertNotIn("Addresses", rows)
+        self.assertNotIn("Wi-Fi link", rows)
+        older = response()
+        del older["interfaces"]  # an agent from before the interfaces section
+        rows = {row["label"]: row["value"] for row in
+                host_status.snapshot_view(host_status.validate_host_response(older))["view"]["rows"]}
         self.assertEqual(rows["Addresses"], "192.168.1.105/24")
         self.assertEqual(rows["Wi-Fi link"], "-76 dBm (weak), 270 Mbit/s, 5 GHz")
         self.assertEqual(rows["Uptime"], "5 d 1 h 35 min")
