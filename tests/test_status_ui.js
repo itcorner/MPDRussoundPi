@@ -1146,7 +1146,8 @@ test("guided update: the parts and steps come first; the web app update waits fo
   assert.deepEqual(plain(ran.at(-1)), ["audio-review", {}]);
 
   const audioUnchanged = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, audio: "unchanged" }));
-  assert.match(audioUnchanged.detailsBox.allText(), /Unchanged\s+Nothing to do, playback keeps running/);
+  assert.match(audioUnchanged.detailsBox.allText(), /Up to date\s+Nothing to do, playback keeps running/);
+  assert.doesNotMatch(audioUnchanged.allText(), /Unchanged/, "the same audio files read as up to date");
   assert.equal(button(audioUnchanged, "Review step 2: audio and playback"), null, "nothing to approve");
   assert.ok(button(audioUnchanged, "Update to dev-ccccccc"), "step 3 is the normal image update");
 });
