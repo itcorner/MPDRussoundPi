@@ -72,8 +72,13 @@ def _duration(seconds: int) -> str:
 
 
 def _section(identifier: str, title: str, level: str, summary: str, rows: list[dict[str, str]],
-             groups: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    return {"id": identifier, "title": title, "level": level, "summary": summary, "rows": rows, "groups": groups or []}
+             groups: list[dict[str, Any]] | None = None, facts: dict[str, Any] | None = None) -> dict[str, Any]:
+    """``facts``: machine-readable states for other pages (the guided setup's results), next to the
+    display rows; never more than the rows already say."""
+    section = {"id": identifier, "title": title, "level": level, "summary": summary, "rows": rows, "groups": groups or []}
+    if facts is not None:
+        section["facts"] = facts
+    return section
 
 
 # ------------------------------------------------------------ web application
@@ -178,21 +183,25 @@ def agent_section(agent: dict[str, Any], extra: dict[str, Any], now: datetime) -
         f" · {len(snapshot['outputs'])} outputs" if isinstance(snapshot.get("outputs"), list) else "")
     if available and certificate is not None and certificate["level"] in ("warning", "problem"):
         summary += " · certificate " + ("expired" if certificate["level"] == "problem" else "expires soon")
-    return _section(f"agent:{identifier}", title, level, summary, rows)
+    facts = {"status": "ok" if available else "unavailable", "last_success_at": _clean(agent.get("last_success_at"), 40),
+             "stale": bool(snapshot.get("stale")) if available else None}
+    return _section(f"agent:{identifier}", title, level, summary, rows, facts=facts)
 
 
 def missing_agent_section() -> dict[str, Any]:
     return _section("agent", "Playback agent", "unknown", "Not configured",
-                    [_row("Status", "No playback agent is configured, so there is no playback or audio information.")])
+                    [_row("Status", "No playback agent is configured, so there is no playback or audio information.")],
+                    facts={"status": "not_configured"})
 
 
 # ----------------------------------------------------- gateway and controller
 
 def gateway_section(*, config: dict[str, Any] | None, effective_backend: dict[str, Any], kind: str,
-                    observed_age: str | None) -> dict[str, Any]:
+                    observed_age: str | None, observed_at: str | None = None) -> dict[str, Any]:
     if config is None:
         return _section("gateway", "Russound gateway and controller", "warning", "Setup required",
-                        [_row("Status", "No valid configuration yet. Complete setup on the Configuration page.", "warning")])
+                        [_row("Status", "No valid configuration yet. Complete setup on the Configuration page.", "warning")],
+                        facts={"link": "unconfigured", "observed_at": None})
     mode = effective_backend.get("mode", {}) if isinstance(effective_backend.get("mode"), dict) else {}
     host = effective_backend.get("host", {}) if isinstance(effective_backend.get("host"), dict) else {}
     port = effective_backend.get("port", {}) if isinstance(effective_backend.get("port"), dict) else {}
@@ -221,7 +230,9 @@ def gateway_section(*, config: dict[str, Any] | None, effective_backend: dict[st
     summary = state[0]
     if controllers:
         summary += f" · {len(controllers)} controller{'s' if len(controllers) != 1 else ''}"
-    return _section("gateway", "Russound gateway and controller", state[1], summary, rows)
+    return _section("gateway", "Russound gateway and controller", state[1], summary, rows,
+                    facts={"link": kind if kind in ("responding", "silent", "unreachable") else "unknown",
+                           "observed_at": observed_at if kind != "unknown" else None})
 
 
 # ------------------------------------------------------------------ audio system
@@ -336,7 +347,8 @@ def audio_section(agent: dict[str, Any], audio: dict[str, Any]) -> dict[str, Any
     title = f"Audio system ({identifier})"
     if agent.get("status") != "ok":
         return _section(f"audio:{identifier}", title, "problem", "Agent unavailable",
-                        [_row("Audio system", "Not reported while the playback agent is unavailable.", "problem")])
+                        [_row("Audio system", "Not reported while the playback agent is unavailable.", "problem")],
+                        facts={"reported": False, "level": "problem", "outputs": None})
     snapshot = agent.get("snapshot") if isinstance(agent.get("snapshot"), dict) else {}
     outputs = [item for item in cast(list[Any], snapshot.get("outputs", [])) if isinstance(item, dict)]
     description = audio.get("data") if audio.get("status") == "ok" and isinstance(audio.get("data"), dict) else None
@@ -359,7 +371,8 @@ def audio_section(agent: dict[str, Any], audio: dict[str, Any]) -> dict[str, Any
     level = _worst(levels) if levels else "unknown"
     playing = sum(1 for group in groups if group["summary"].startswith("Playing"))
     summary = f"{playing} of {len(outputs)} outputs playing" if outputs else "No outputs reported"
-    return _section(f"audio:{identifier}", title, level, summary, rows, groups)
+    return _section(f"audio:{identifier}", title, level, summary, rows, groups,
+                    facts={"reported": description is not None, "level": level, "outputs": len(outputs)})
 
 
 def compose(sections: list[dict[str, Any]], extra_levels: list[str] | None = None) -> dict[str, Any]:

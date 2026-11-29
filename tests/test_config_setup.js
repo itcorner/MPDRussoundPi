@@ -77,3 +77,56 @@ test("texts follow the situation and never promise more than a saved configurati
   assert.match(setupStepText("inputs", { outputs: 2 }).join(" "), /not tested/);
   assert.doesNotMatch(SETUP_STEPS.map((step) => setupStepText(step.id, {}).join(" ")).join(" "), /audible|verified/i);
 });
+
+// Results after saving (I6).
+const { setupResults, RESULT_STATES } = require("../web/static/config_setup.js");
+const SAVED = Date.parse("2026-11-29T18:00:00Z") + 400;  // the save, in the Pi's clock
+const overview = ({ link = "responding", observed = "2026-11-29T18:00:03+00:00", agent = { status: "not_configured" }, audio } = {}) => ({
+  generated_at: "2026-11-29T18:00:05+00:00",
+  sections: [
+    { id: "web", facts: undefined },
+    { id: "gateway", facts: { link, observed_at: observed } },
+    { id: agent.status === "not_configured" ? "agent" : "agent:musicpi", facts: agent },
+    ...(audio ? [{ id: "audio:musicpi", facts: audio }] : []),
+  ],
+});
+const states = (results) => Object.fromEntries(results.map((result) => [result.id, result.state]));
+
+test("results count only observations made after the save", () => {
+  for (const observed of [null, "2026-11-29T17:59:58+00:00", "2026-11-29T18:00:00+00:00"]) {
+    const results = setupResults(overview({ observed }), SAVED);
+    assert.deepEqual(states(results), { saved: "pass", gateway: "pending", controller: "pending", agent: "skipped", audio: "skipped" });
+  }
+  const fresh = setupResults(overview(), SAVED);
+  assert.deepEqual(states(fresh), { saved: "pass", gateway: "pass", controller: "pass", agent: "skipped", audio: "skipped" });
+  assert.equal(fresh[0].detail, "Saved 5 s ago");
+  assert.match(fresh[2].detail, /checked just now/);
+});
+
+test("an unreachable gateway or a silent controller is a problem, never a pass", () => {
+  assert.deepEqual(states(setupResults(overview({ link: "unreachable" }), SAVED)).gateway, "fail");
+  assert.deepEqual(states(setupResults(overview({ link: "unreachable" }), SAVED)).controller, "unknown");
+  const silent = setupResults(overview({ link: "silent" }), SAVED);
+  assert.deepEqual([states(silent).gateway, states(silent).controller], ["pass", "fail"]);
+  assert.match(silent[2].detail, /does not answer/);
+  assert.deepEqual(states(setupResults(overview({ link: "unknown" }), SAVED)).gateway, "pending");
+});
+
+test("agent and audio results follow the agent's reports", () => {
+  const agent = { status: "ok", last_success_at: "2026-11-29T18:00:01Z", stale: false };
+  const ready = setupResults(overview({ agent, audio: { reported: true, level: "ok", outputs: 3 } }), SAVED);
+  assert.deepEqual([states(ready).agent, states(ready).audio], ["pass", "pass"]);
+  assert.equal(ready[4].detail, "Sound card and 3 outputs reported ready.");
+  assert.equal(states(setupResults(overview({ agent: { ...agent, stale: true }, audio: { reported: true, level: "ok", outputs: 3 } }), SAVED)).agent, "unknown");
+  assert.equal(states(setupResults(overview({ agent, audio: { reported: false, level: "unknown", outputs: 3 } }), SAVED)).audio, "unknown");
+  assert.equal(states(setupResults(overview({ agent, audio: { reported: true, level: "warning", outputs: 3 } }), SAVED)).audio, "fail");
+  const down = setupResults(overview({ agent: { status: "unavailable", last_success_at: null }, audio: { reported: false, level: "problem" } }), SAVED);
+  assert.deepEqual([states(down).agent, states(down).audio], ["fail", "unknown"]);
+});
+
+test("without the Pi's status only the save is known; no result claims sound", () => {
+  assert.deepEqual(states(setupResults(null, SAVED)), { saved: "pass", gateway: "unknown", controller: "unknown", agent: "unknown", audio: "unknown" });
+  assert.deepEqual(Object.keys(RESULT_STATES), ["pass", "fail", "pending", "unknown", "skipped"]);
+  const all = [setupResults(overview(), SAVED), setupResults(null, SAVED)].flat().map((result) => result.detail).join(" ");
+  assert.doesNotMatch(all, /audible|playing|verified/i);
+});

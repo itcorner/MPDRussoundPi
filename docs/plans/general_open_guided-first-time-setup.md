@@ -852,6 +852,17 @@ now accept it when the environment provides the host (nothing from the environme
 is written). Not in I5: server preview, structured field errors and conflict
 comparison (I3 remainder), results with evidence age (I6).
 
+**I6 done 2026-11-29:** after **Save setup** the guided setup shows five results,
+each with its state (OK, Problem, Waiting, Not known, Skipped) and age:
+configuration saved, gateway reachable, controller responding, playback agent and
+audio readiness. They come from the Status page's cached observations
+(`/api/status/overview`, whose sections now carry machine-readable `facts` next
+to their display rows), polled every 5 s only while the results show. Only an
+observation made after the save counts (compared in the Pi's clock); an older,
+unknown or stale one is never a pass, and no result claims audible sound. Not
+done: a separate **Save without hardware verification** action (the results
+simply show what is observed, nothing is probed or switched).
+
 Dependency order is I0 -> I1 -> I2 -> I3. I4 follows I3 for the conservative
 implementation sequence; I5 follows I4; I6 follows I5; I7 integrates all batches.
 This intentionally serial order keeps the initial work easy to review rather than
