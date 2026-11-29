@@ -135,7 +135,7 @@ class CheckerTests(unittest.TestCase):
 
 
 class ChosenChannelTests(CheckerTests):
-    """docs/plans/general_new_release-channels.md: the updater's choice decides the comparison."""
+    """docs/plans/general_done_release-channels.md: the updater's choice decides the comparison."""
 
     def chosen(self, answer, selected, contains=None, **changes):
         checker = self.checker(answer, **changes)

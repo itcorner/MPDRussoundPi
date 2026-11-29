@@ -1,6 +1,13 @@
 # User-triggered Docker image updates
 
-Status: **open** (2026-11-21). Decisions 1 to 7 were taken on 2026-11-21 (see
+Status: **done** (2026-11-29). All five stages are implemented, rolled out and
+accepted; the follow-up below (the reason when an update stops) is done too. The
+one deferred item, the cross-version data rehearsal, lives on as stage 4 of the
+[schema version plan](./general_open_persisted-data-schema-version.md). Audio
+updates from the Status page came later with the installer (A6, see the
+[installer plan](./general_open_installer.md)).
+
+History: decisions 1 to 7 were taken on 2026-11-21 (see
 [Decisions](#decisions-2026-11-21)). Stages 1 to 4 are implemented and rolled out
 on the reference Pi (administrator login, updater service, page flow, rollout).
 Stage 5, the acceptance on the Pi, was completed on 2026-11-25. The cross-version
@@ -15,7 +22,7 @@ An administrator updates the deployed Docker containers (web application and,
 in the managed layout, the ser2net gateway) from the Status page, instead of
 running the reviewed operator from a controller over SSH. The page already shows
 whether a newer image is published (see the
-[update status plan](./general_open_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21));
+[update status plan](./general_done_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21));
 this plan adds the **install** step: review, explicit confirmation, progress,
 result, and a restore path after a failed update.
 
@@ -28,7 +35,8 @@ keep using the reviewed SSH operator. See
 [Split-host layouts](#split-host-layouts-not-supported-yet).
 
 Out of scope: the native Pi playback agent and audio candidates (separate
-deployment model), Pi base-system packages, restarts and reboots (the update
+deployment model; *since 2026-11-29 updated from the Status page as the installer's
+guided steps, A6*), Pi base-system packages, restarts and reboots (the update
 status plan), unattended or scheduled updates, downgrades from the page, and
 layout, settings, mount, network or credential changes (they stay with the
 reviewed operator).
@@ -170,7 +178,7 @@ operator.
   it, login, logout and reauthentication, sessions, CSRF tokens, lockout, audit
   log, a small login dialog on the Status page, and the documented HTTP risk. No
   privileged action exists yet.
-- [ ] **2. Updater service:** systemd unit and Ansible play, socket and request
+- [x] **2. Updater service** (implemented 2026-11-21, rolled out in stage 4): systemd unit and Ansible play, socket and request
   protocol, local channel to the reviewed tooling, approval bridge with timeout,
   durable operation record, busy handling against the SSH operator. The
   operator's narrow exception for the socket mount is implemented (2026-11-21).
@@ -433,7 +441,7 @@ neither is part of this plan.
 ## Related
 
 Shares installed-image identity, channels and the registry client with the
-[update status plan](./general_open_update-status-and-restarts.md); a check never
+[update status plan](./general_done_update-status-and-restarts.md); a check never
 installs. The [deployment simplification plan](./general_done_simplify-deployment-configuration.md)
 owns supported modes and image policy, and the
 [container deployment guide](../documentation/container-deployment.md#reviewed-development-deployment-and-recovery)

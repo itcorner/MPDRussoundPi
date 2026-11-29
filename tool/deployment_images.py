@@ -8,7 +8,7 @@
 - ``stable`` with an exact ``version``: that release or release candidate
   (``X.Y.Z-rc.N``) by its exact tag, without any alias. Release candidates are
   installed only this way, by the operator, for the acceptance on the reference Pi
-  (docs/plans/general_new_release-channels.md).
+  (docs/plans/general_done_release-channels.md).
 """
 
 import argparse

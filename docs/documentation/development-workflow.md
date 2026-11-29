@@ -146,6 +146,6 @@ Ansible web deployment playbooks retain `repo_version: main`; source-based
 test deployments can explicitly pass `-e repo_version=develop`. Use an exact
 release tag or commit for repeatable production deployments once validated.
 
-See the [CI/CD and Docker release plan](../plans/general_open_cicd-docker-release.md)
+See the [CI/CD and Docker release plan](../plans/general_done_cicd-docker-release.md)
 for the remaining approval-gated stages. No Docker image publication is
 authorized at this stage.

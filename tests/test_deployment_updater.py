@@ -518,7 +518,7 @@ def release(version, revision):
 
 
 class ChannelTests(Fixture):
-    """docs/plans/general_new_release-channels.md: the stored channel and when a release is offered."""
+    """docs/plans/general_done_release-channels.md: the stored channel and when a release is offered."""
 
     def make_channel(self, offered, contains=None):
         self.resolved, self.compared = [], []
