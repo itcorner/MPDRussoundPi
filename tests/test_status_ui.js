@@ -1105,13 +1105,13 @@ test("pi system: the review keeps its ticked checkbox and sends one approval", a
 const A40 = "a".repeat(40);
 const B40 = "b".repeat(40);
 function guidedStatus({ toolingMoves = true, own = true, audio = "changed", steps = ["tooling", "audio", "images"],
-  extra = {} } = {}) {
+  installed = A40, extra = {} } = {}) {
   return { configured: true, phase: "idle", busy: false, capabilities: { steps, parts: true },
     tooling: { installed: A40, restore_to: null },
     parts: { state: "checked", channel: "development", target: { commit: B40, version: null }, parts: {
-      tooling: { state: toolingMoves ? "changed" : "unchanged", installed: A40, target: B40, moves: toolingMoves,
+      tooling: { state: toolingMoves ? "changed" : "unchanged", installed, target: B40, moves: toolingMoves,
         own_files_changed: own, changed_paths: own ? ["tool", "ansible"] : [] },
-      audio: { state: audio, installed: audio === "not_installed" ? null : A40, target: B40, moves: false,
+      audio: { state: audio, installed: audio === "not_installed" ? null : installed, target: B40, moves: false,
         own_files_changed: false, changed_paths: audio === "changed" ? ["mpdrussoundpi"] : [] } } },
     ...extra };
 }
@@ -1140,14 +1140,28 @@ test("guided update: the parts and steps come first; the web app update waits fo
   button(block, "Review step 1: tooling").fire("click");
   assert.deepEqual(plain(ran.at(-1)), ["tooling-review", {}]);
 
-  const afterTooling = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false }));
+  const afterTooling = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, installed: B40 }));
   assert.match(afterTooling.allText(), /Step 1\s+Tooling\s+Up to date/);
   button(afterTooling, "Review step 2: audio and playback").fire("click");
   assert.deepEqual(plain(ran.at(-1)), ["audio-review", {}]);
 
+  // The newest version is the installed one: up to date.
+  const current = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, audio: "unchanged", installed: B40 }));
+  assert.match(current.detailsBox.allText(), /Up to date\s+Nothing to do, playback keeps running/);
+  assert.doesNotMatch(current.allText(), /Unchanged/);
+  // A newer version that leaves tooling and audio as they are: unchanged, with the newer version shown.
   const audioUnchanged = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, audio: "unchanged" }));
-  assert.match(audioUnchanged.detailsBox.allText(), /Up to date\s+Nothing to do, playback keeps running/);
-  assert.doesNotMatch(audioUnchanged.allText(), /Unchanged/, "the same audio files read as up to date");
+  assert.match(audioUnchanged.detailsBox.allText(), /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+bbbbbbb\s+Unchanged/);
+  assert.match(audioUnchanged.detailsBox.allText(), /aaaaaaa\s+bbbbbbb\s+Unchanged\s+Nothing to do, playback keeps running/);
+  assert.match(audioUnchanged.allText(), /Step 1\s+Tooling\s+Unchanged/);
+  assert.match(audioUnchanged.allText(), /Step 2\s+Audio and playback\s+Unchanged/);
+  // Releases: an unchanged part repeats its installed version as the target; the row shows the newer one.
+  const release = guidedStatus({ toolingMoves: false, audio: "unchanged" });
+  release.parts.target.version = "1.0.1";
+  for (const part of Object.values(release.parts.parts)) Object.assign(part, { installed_version: "1.0.0", target_version: "1.0.0" });
+  const releaseText = renderUpdates(view, availableUpdates, release).detailsBox.allText();
+  assert.match(releaseText, /Tooling\s+Deployment tools and the updater\s+1\.0\.0\s+1\.0\.1\s+Unchanged/);
+  assert.doesNotMatch(releaseText, /1\.0\.0\s+1\.0\.0/);
   assert.equal(button(audioUnchanged, "Review step 2: audio and playback"), null, "nothing to approve");
   assert.ok(button(audioUnchanged, "Update to dev-ccccccc"), "step 3 is the normal image update");
 });
