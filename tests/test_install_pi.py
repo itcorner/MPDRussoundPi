@@ -18,8 +18,10 @@ SELECTION = {"kind": "release-image-candidate", "version": "1.0.0", "revision": 
 class FakePi:
     """Answers the installer's commands; records the steps it ran."""
 
-    def __init__(self, tooling="absent", committed=None, failing=None, dirty="", pushed="  origin/develop"):
+    def __init__(self, tooling="absent", committed=None, failing=None, dirty="", pushed="  origin/develop",
+                 audio_committed=None):
         self.tooling, self.committed, self.failing = tooling, committed, failing
+        self.audio_committed = audio_committed
         self.dirty, self.pushed = dirty, pushed
         self.steps = []
 
@@ -33,7 +35,13 @@ class FakePi:
                 return Mock(returncode=0, stdout=self.tooling + "\n", stderr="")
             if "deployment_state status" in command:
                 deployments = {} if self.committed is None else {"russound": {"committed": self.committed}}
+                if self.audio_committed is not None:
+                    deployments["russound-audio"] = {"committed": self.audio_committed}
                 return Mock(returncode=0, stdout=json.dumps({"blocked": False, "deployments": deployments}), stderr="")
+            if "deployment_playback_connect" in command:
+                self.steps.append("playback-connect")
+                compose = "/etc/mpdrussoundpi-deploy/russound-compose-playback.json"
+                return Mock(returncode=0, stdout=json.dumps({"compose": compose, "status": "installed"}), stderr="")
             if "rm -f" in command:
                 self.steps.append("finish")
                 return Mock(returncode=0, stdout="", stderr="")
@@ -44,8 +52,9 @@ class FakePi:
             self.steps.append((play, *extra))
             return Mock(returncode=1 if play == self.failing else 0)
         if argv[1:3] == ["-m", "tool.deployment_operator"]:
-            self.steps.append("operator-deploy")
-            return Mock(returncode=1 if self.failing == "operator" else 0)
+            action = argv[3] if argv[3] != "deploy" or "--selection" in argv else "deploy-connection"
+            self.steps.append("operator-" + action)
+            return Mock(returncode=1 if self.failing in ("operator", "operator-" + action) else 0)
         if argv[1:3] == ["-m", "tool.deployment_images"]:
             Path(argv[argv.index("--output") + 1]).write_text(json.dumps(SELECTION))
             self.steps.append("resolve" + (" " + argv[-1] if "--version" in argv else ""))
@@ -69,21 +78,26 @@ class InstallPiTests(unittest.TestCase):
     def test_a_new_pi_runs_every_step_in_order_and_you_approve_the_deploy(self):
         pi = FakePi()
         self.installer(pi).install()
-        spec, config, selection = (str(self.folder / name) for name in ("target.json", "russound_config.json",
-                                                                         "selection.json"))
+        spec, config, selection, audio = (str(self.folder / name) for name in (
+            "target.json", "russound_config.json", "selection.json", "audio.json"))
         self.assertEqual(pi.steps, [
             "resolve",
             ("install-pi.yml",),
             ("bootstrap-deployment.yml", f"deployment_tools_revision={REVISION}"),
             ("deploy-mdns.yml",),
             ("deploy-web-tls.yml", "web_tls_start=true"),
-            ("deploy-updater.yml", f"updater_target_spec={spec}"),
+            ("deploy-updater.yml", f"updater_target_spec={spec}", f"updater_audio_spec={audio}"),
             ("install-pi-target.yml", f"install_spec_file={spec}", f"install_config_file={config}",
              f"install_selection_file={selection}"),
             "operator-deploy",
             ("deploy-web-tls.yml", "web_tls_start=true"),
+            "operator-audio-deploy",
+            "playback-connect",
+            ("deploy-updater.yml", f"updater_target_spec={spec}", f"updater_audio_spec={audio}"),
+            "operator-deploy-connection",
             "finish",
         ])
+        self.assertEqual(json.loads((self.folder / "target.json").read_text())["require_playback"], True)
         self.assertEqual(json.loads((self.folder / "russound_config.json").read_text())["controllers"],
                          [{"id": 1, "zone_count": 6}])
         self.assertTrue(any("Installed. Open https://musicpi.local" in line for line in self.said))
@@ -93,17 +107,24 @@ class InstallPiTests(unittest.TestCase):
 
     def test_a_rerun_skips_what_the_pi_already_has(self):
         (self.folder / "selection.json").write_text(json.dumps(SELECTION))
-        pi = FakePi(tooling=REVISION, committed={"selection": {"candidate": SELECTION}})
+        spec = json.loads((self.folder / "target.json").read_text())
+        (self.folder / "target.json").write_text(json.dumps({**spec, "require_playback": True}))
+        pi = FakePi(tooling=REVISION, committed={"selection": {"candidate": SELECTION}},
+                    audio_committed={"selection": {"candidate": {"kind": "audio-tooling-revision"}}})
         self.installer(pi).install()
         self.assertNotIn("resolve", pi.steps)
         self.assertNotIn("operator-deploy", pi.steps)
+        self.assertNotIn("operator-audio-deploy", pi.steps, "audio already active")
+        self.assertNotIn("playback-connect", pi.steps, "already connected")
         self.assertFalse(any(isinstance(step, tuple) and step[0] in ("bootstrap-deployment.yml", "install-pi-target.yml")
                              for step in pi.steps))
         self.assertEqual(pi.steps[-1], "finish")
 
     def test_stops_on_a_failed_step_or_a_foreign_installation(self):
         for pi, message in ((FakePi(failing="install-pi.yml"), "install-pi.yml did not complete"),
-                            (FakePi(failing="operator"), "first deploy did not complete"),
+                            (FakePi(failing="operator-deploy"), "first deploy did not complete"),
+                            (FakePi(failing="operator-audio-deploy"), "audio activation did not complete"),
+                            (FakePi(failing="operator-deploy-connection"), "playback connection did not complete"),
                             (FakePi(tooling="b" * 40), "not this checkout's"),
                             (FakePi(dirty=" M tool/install_pi.py"), "local changes"),
                             (FakePi(pushed=""), "not pushed"),
@@ -139,6 +160,26 @@ class InstallPiTests(unittest.TestCase):
         self.assertTrue(any("follows the Development channel by itself" in line for line in self.said))
         with self.assertRaisesRegex(install_pi.InstallError, "Stable channel"):
             self.installer(FakePi(), channel="dev", version="1.0.0")
+
+    def test_without_audio_and_with_an_audio_only_specification(self):
+        pi = FakePi()
+        self.installer(pi, audio=False).install()
+        self.assertFalse(any("audio" in str(step) or "connect" in str(step) for step in pi.steps))
+        self.assertEqual(json.loads((self.folder / "target.json").read_text())["require_playback"], False)
+        (self.folder / "audio.json").write_text(json.dumps(
+            {"schema_version": 1, "deployment": "russound-audio", "user": "musicpi"}))
+        pi = FakePi()
+        self.installer(pi).install()
+        self.assertIn("operator-audio-deploy", pi.steps)
+        self.assertNotIn("playback-connect", pi.steps, "no agent to connect to")
+        self.assertTrue(any("No playback agent" in line for line in self.said))
+
+    def test_an_older_folder_gets_its_audio_specification(self):
+        (self.folder / "audio.json").unlink()
+        pi = FakePi()
+        self.installer(pi).install()
+        self.assertEqual(json.loads((self.folder / "audio.json").read_text())["schema_version"], 2)
+        self.assertIn("operator-audio-deploy", pi.steps)
 
     def test_needs_the_host_folder(self):
         with self.assertRaisesRegex(install_pi.InstallError, "install_host init"):
