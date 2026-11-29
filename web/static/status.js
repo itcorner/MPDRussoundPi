@@ -392,7 +392,7 @@ const partPhaseText = {
     restored: "Audio and playback were restored and run again.",
   },
 };
-// Stable releases or development builds (docs/plans/general_new_release-channels.md).
+// Stable releases or development builds (docs/plans/general_done_release-channels.md).
 const channelText = { stable: "Stable releases", development: "Development builds" };
 const channelConfirm = {
   stable: "Follow stable releases?\n\nA development build is usually newer than the newest release. Nothing "

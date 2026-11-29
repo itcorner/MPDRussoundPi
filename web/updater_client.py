@@ -172,7 +172,7 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
         "installed_version": _release(value.get("installed_version")),
         "candidate_revision": _revision(value.get("candidate_revision")),
         "candidate_version": _release(value.get("candidate_version")),
-        # docs/plans/general_new_release-channels.md: stable releases or development builds.
+        # docs/plans/general_done_release-channels.md: stable releases or development builds.
         "channel": value.get("channel") if value.get("channel") in ("stable", "development") else None,
         "error": _text(value.get("error")),
         "finished_at": _text(result.get("finished_at"), 32) if result else None,

@@ -3,7 +3,7 @@ name: Images (development and build only)
 # Development builds publish from develop pushes. Release candidates (vX.Y.Z-rc.N) and stable
 # releases (vX.Y.Z) publish from version tags, only with RELEASE_PUBLICATION_ENABLED and after
 # a required reviewer approved the "release" environment
-# (docs/plans/general_new_release-channels.md, stage 1). Creating v* tags is restricted to
+# (docs/plans/general_done_release-channels.md, stage 1). Creating v* tags is restricted to
 # administrators and they cannot be moved or deleted (repository rulesets).
 on:
   push:

@@ -326,7 +326,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else if (MODE === "publish-release" && RELEASE_PUBLICATION_ENABLED === "true" &&
       RECOVERY_APPROVED !== "true") {
     // Release candidates and stable releases: only from a pushed version tag, whose channel
-    // and version must be exactly what the workflow passes (docs/plans/general_new_release-channels.md).
+    // and version must be exactly what the workflow passes (docs/plans/general_done_release-channels.md).
     const event = imageEventPolicy({mode: "publish", eventName: GITHUB_EVENT_NAME, ref: GITHUB_REF});
     if (!["candidate", "stable"].includes(event.channel) || event.channel !== CHANNEL || event.version !== VERSION) {
       throw new Error("Release publication requires a version tag push matching the channel and version");

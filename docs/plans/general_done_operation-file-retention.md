@@ -9,7 +9,7 @@ deliberately failed update and its restore. Follows the
 [Docker image cleanup](./general_done_docker-image-cleanup.md#later-operation-file-retention),
 which removed old images but left the much larger per-operation files as a separate
 decision. Related to the
-[user-triggered image updates](./general_open_user-triggered-image-updates.md).
+[user-triggered image updates](./general_done_user-triggered-image-updates.md).
 
 ## Why
 

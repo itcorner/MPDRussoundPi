@@ -532,7 +532,7 @@ Available only on single-host Docker installations with the updater service (its
 socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
 `RUSSOUND_UPDATER_SOCKET` overrides the path); elsewhere the status reports
 `configured: false` and actions answer `503`. See the
-[plan](../docs/plans/general_open_user-triggered-image-updates.md).
+[plan](../docs/plans/general_done_user-triggered-image-updates.md).
 
 - `GET /api/status/update-operation` (public): `configured`, `phase`
   (`idle`, `resolving`, `awaiting_approval`, `running`, `succeeded`,
@@ -599,7 +599,7 @@ socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
   page with a checkbox and the Confirm button.
 - `POST /api/admin/update/channel` (`{"channel": "stable"}` or `"development"`,
   session and `X-CSRF-Token`) chooses what the next check offers
-  ([plan](../docs/plans/general_new_release-channels.md)): stable releases or
+  ([plan](../docs/plans/general_done_release-channels.md)): stable releases or
   development builds. It installs nothing; `202` when stored (the update check
   then runs again at once), `409` while an update runs or for another value.
   Without a choice the channel is the one of the installed version. On the
@@ -648,7 +648,7 @@ command on the host; package names and versions are text.
 ### GET /api/status/updates and POST /api/status/updates/check
 
 The cached result of the read-only web image update check (see the
-[plan](../docs/plans/general_open_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21)).
+[plan](../docs/plans/general_done_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21)).
 `state` is `pending`, `checking`, `up_to_date`, `update_available`,
 `waiting_for_release` (stable channel, a development build that the newest
 release does not contain yet), `no_release` (stable channel, no release

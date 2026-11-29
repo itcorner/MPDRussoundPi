@@ -1,6 +1,15 @@
 # Update status and controlled restarts
 
-Status: **open** (2026-11-21). The first slice, a read-only update check for the
+Status: **done, replaced** (2026-11-29). Everything this plan proposed exists,
+in the plans that took it over: the web image check (first slice, below), the
+update installation ([user-triggered image updates](./general_done_user-triggered-image-updates.md)),
+Pi package checks, installation, automatic security updates, restart and shutdown
+([Pi system updates](./general_open_pi-system-updates.md)) and the tooling and
+audio steps ([installer](./general_open_installer.md), A6). Two items were never
+taken up and moved to the installer plan's follow-ups: restarting a single service
+without a reboot, and updates or restarts on other hosts (split layouts).
+
+History: opened 2026-11-21. The first slice, a read-only update check for the
 web image, is implemented (see [First slice](#first-slice-web-image-update-check-2026-11-21)).
 Pi package updates and every restart or reboot action remain unimplemented and
 still need the decisions below. Proposed as an idea on 2026-11-12.
@@ -19,7 +28,7 @@ provide a manual **Check for updates** button. Also offer explicitly authorized
 API actions to restart selected services or reboot the Raspberry Pi.
 
 This idea covers **checking**, not installing updates. The separate
-[user-triggered image updates idea](./general_open_user-triggered-image-updates.md)
+[user-triggered image updates idea](./general_done_user-triggered-image-updates.md)
 covers a possible future installation workflow; neither idea authorizes
 automatic upgrades, pulls, deployments or reboots.
 
@@ -168,7 +177,7 @@ implement; the decisions above stay open for everything else.
   keeps the level `ok`: it is information, not a fault. *Changed 2026-11-21:* the
   separate overview section was merged into that block, which also holds the
   administrator's "Update to …" button (see the
-  [installation plan](./general_open_user-triggered-image-updates.md)).
+  [installation plan](./general_done_user-triggered-image-updates.md)).
 
 ## Proposed stages and acceptance
 

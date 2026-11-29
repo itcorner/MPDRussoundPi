@@ -10,7 +10,7 @@ with the channel's moving tag on Docker Hub, through the shared
 - a release or release candidate (``X.Y.Z``, ``X.Y.Z-rc.N``) with ``latest``,
   the newest stable release.
 
-When the updater has a chosen channel (docs/plans/general_new_release-channels.md),
+When the updater has a chosen channel (docs/plans/general_done_release-channels.md),
 that channel decides instead: ``development`` compares with ``dev``, ``stable``
 with ``latest``. A development build on the stable channel is offered a release
 only when the release contains it (``waiting_for_release`` otherwise). Before the

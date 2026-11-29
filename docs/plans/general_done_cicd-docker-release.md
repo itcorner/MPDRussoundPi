@@ -1,6 +1,6 @@
 # CI/CD pipeline and Docker image release path
 
-Status: open; Stages 1-4 preparation implemented; Stage 5 first development images published and runtime-verified. User confirmed selective immutable-tag rules on both repositories and approved resuming gated development publication.
+Status: **done** (2026-11-29). All six stages are complete: validation, branch protection, development publication (stage 5) and the release path (stage 6: publication enabled 2026-11-27, releases `v0.9.0` and `v0.9.1` with their candidates). Lasting procedures are in [docker-image-release.md](../documentation/docker-image-release.md). Earlier status: stages 1-4 preparation implemented; stage 5 first development images published and runtime-verified; the user confirmed selective immutable-tag rules on both repositories.
 Created: 2026-10-26.
 
 ## Goal and scope
@@ -266,8 +266,9 @@ Implementation record (2026-11-01):
       publisher before uploads and immediately before alias promotion.
 - [x] Add serialized, no-write publication planning with verified artifacts,
       fresh source/inventory checks and tested digest/approval recovery gates.
-- [ ] Implement serialized, non-regressing alias publication and explicit
+- [x] Implement serialized, non-regressing alias publication and explicit
       recovery gates; enabling registry writes requires separate approval.
+      (Done with the release publication, enabled 2026-11-27.)
 - [x] Implement and test the publisher/recovery engine against a disposable
       local registry, with Docker Hub write transport and workflow wiring disabled.
 - [x] Validate the per-platform artifacts that will be published, rather than
@@ -523,23 +524,31 @@ enabled; stable/RC publication and deployments remain disabled.
 
 *2026-11-27:* the release path, the first version number and the channel
 selection on the Status page are worked out in
-[Release channels](./general_new_release-channels.md); its data-compatibility
+[Release channels](./general_done_release-channels.md); its data-compatibility
 part in [Schema version for persisted data](./general_open_persisted-data-schema-version.md).
 
-- [ ] Validate the release candidate and stable baseline, including manual
+- [x] Validate the release candidate and stable baseline, including manual
       hardware acceptance where relevant; CI does not certify physical audio.
-- [ ] Enable protected prerelease/stable publication and release approvals.
+      (`v0.9.0-rc.1` to `rc.4`, the fresh installation acceptance before `v0.9.0`.)
+- [x] Enable protected prerelease/stable publication and release approvals.
       *2026-11-27:* wired behind `RELEASE_PUBLICATION_ENABLED` and the `release`
       environment, still switched off; see
       [Releases](../documentation/docker-image-release.md#releases).
-- [ ] Create the first version tag only after explicit approval, then verify
+- [x] Create the first version tag only after explicit approval, then verify
       exact tags, alias policy, image digest and architecture availability.
-- [ ] Add registry-based deployment instructions/configuration while retaining
-      local source builds. Development uses `:dev`; stable deployments use an
+      (`v0.9.0-rc.1`, 2026-11-27.)
+- [x] Add registry-based deployment instructions/configuration while retaining
+      local source builds. (The operator and the installer resolve Docker Hub
+      images by channel or exact version; see the install guide.) Development uses `:dev`; stable deployments use an
       exact version or digest.
-- [ ] Keep Ansible's stable default; document `-e repo_version=develop` for
+- [x] ~~Keep Ansible's stable default; document `-e repo_version=develop`~~
+      Obsolete: the source-based Ansible web plays were retired on 2026-11-16;
+      the installer takes `--version` or `--channel dev` instead.
+      Original item: keep Ansible's stable default; document `-e repo_version=develop` for
       source-based test deployments and release tags for repeatable production.
-- [ ] Document rollback and persistent configuration/state compatibility.
+- [x] Document rollback and persistent configuration/state compatibility.
+      (Restore from the Status page after a failed update; data compatibility in
+      the [schema version plan](./general_open_persisted-data-schema-version.md).)
       Publishing must not automatically redeploy the local or production stack.
 
 Acceptance: the approved release can be pulled and run, prior versions remain
@@ -547,6 +556,9 @@ addressable, and deployment/rollback procedures identify their data-compatibilit
 limits.
 
 ## Completion
+
+**Completed 2026-11-29:** stage 6 accepted with the `v0.9.0` and `v0.9.1`
+releases; the plan is renamed to `done`.
 
 Record stage acceptance and any deviations here as implementation proceeds.
 Move lasting contributor and deployment procedures into maintained
