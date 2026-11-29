@@ -31,10 +31,10 @@ jobs:
           node-version: "22"
       - name: Install test dependencies
         run: python -m pip install -r web/requirements.txt -r mpdrussoundpi/russound/requirements-agent.txt -r ansible/requirements-deployment.txt pyyaml
+      # One module per process, several in parallel (the suite mostly waits on subprocesses);
+      # each module has a time limit, so a hanging test fails fast and is named.
       - name: Run Python tests
-        env:
-          PYTHONPATH: tests
-        run: python -m unittest discover -s tests -p 'test_*.py'
+        run: python tool/ci/run_tests.py --workers 8 --timeout 300
       - name: Run JavaScript tests
         env:
           REGISTRY_TEST_URL: http://127.0.0.1:5000
@@ -54,21 +54,22 @@ jobs:
 
   container:
     name: Container (${{ matrix.arch }})
-    runs-on: ubuntu-latest
+    # Native runners per architecture: arm64 (the Pi's) without emulation.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up ARM emulation
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        with:
-          platforms: arm64
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Data schema versions the web image reads

@@ -108,10 +108,12 @@ jobs:
             node tool/ci/image-changes.mjs
           fi
 
+  # Builds run while the validation runs; nothing is published before it passed
+  # (every publication job needs validation). Native runners per architecture.
   images:
-    needs: [validation, policy, changes]
+    needs: [policy, changes]
     if: needs.changes.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -125,9 +127,6 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        with:
-          platforms: arm64
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Select Dockerfile
         id: file
@@ -214,7 +213,7 @@ jobs:
           if-no-files-found: error
 
   publication-plan:
-    needs: [policy, images]
+    needs: [validation, policy, images]
     if: ${{ inputs.check_registry }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -243,7 +242,7 @@ jobs:
         run: node tool/ci/publication-plan.mjs
 
   publish-development:
-    needs: [policy, images]
+    needs: [validation, policy, images]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && vars.DEVELOPMENT_PUBLICATION_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -293,7 +292,7 @@ jobs:
           if-no-files-found: warn
 
   publish-release:
-    needs: [policy, images]
+    needs: [validation, policy, images]
     if: github.event_name == 'push' && github.ref_type == 'tag' && vars.RELEASE_PUBLICATION_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
