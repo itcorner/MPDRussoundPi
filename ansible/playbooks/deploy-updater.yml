@@ -67,9 +67,20 @@
         mode: "0600"
       no_log: true
       notify: Restart the updater
+    - name: Install the audio specification for audio updates from the Status page (installer A6c)
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', updater_audio_spec) | from_json | to_nice_json }}\n"
+        dest: "{{ updater_config_dir }}/audio.json"
+        owner: root
+        group: root
+        mode: "0600"
+      when: updater_audio_spec | default('') | length > 0
+      notify: Restart the updater
     - name: Install the updater configuration
       ansible.builtin.copy:
-        content: "{{ {'schema_version': 1, 'spec': updater_config_dir + '/target.json', 'client_gid': updater_spec.gid | int} | to_nice_json }}\n"
+        content: "{{ ({'schema_version': 1, 'spec': updater_config_dir + '/target.json', 'client_gid': updater_spec.gid | int}
+                     | combine({'audio_spec': updater_config_dir + '/audio.json'} if updater_audio_spec | default('') | length > 0 else {}))
+                     | to_nice_json }}\n"
         dest: "{{ updater_config_dir }}/updater.json"
         owner: root
         group: root
