@@ -40,9 +40,16 @@ class ToolingError(RuntimeError):
     """A step failed; the message names it. After a switch, reconcile has already run."""
 
 
+# The checkout must stay readable by the audio user, who clones its audio code from it, and by
+# the SSH user, whose commands start with ``cd /opt/mpdrussoundpi-deploy``. The updater service
+# itself runs with UMask=0077, which would make the new checkout root-only (found on the fresh
+# Pi after the first tooling update from the Status page).
+UMASK = 0o022
+
+
 def default_run(argv: list[str], *, cwd: Path | None = None, timeout: int = 900) -> tuple[int, str]:
     result = subprocess.run(argv, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                            timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+                            timeout=timeout, check=False, stdin=subprocess.DEVNULL, umask=UMASK,
                             env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "GIT_TERMINAL_PROMPT": "0", "LANG": "C.UTF-8"})
     return result.returncode, result.stdout
 
