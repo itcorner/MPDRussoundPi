@@ -16,6 +16,11 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
   power, disk, clock) from the playback agent's collector
   (``mpdrussoundpi.russound.lib.hostinfo``), so the Status page shows them also
   without a playback agent (installer plan, H1). Cached; a request never probes.
+- ``parts_check``: compare the installed tooling and audio side with the channel's newest
+  commit in the background (installer A6a, ``tool.update_parts``); ``status`` reports the
+  result as ``parts``. Read-only: nothing is installed or reserved.
+- ``capabilities``: the operations and update steps this updater supports, so the web
+  application shows only what works with this Pi's tooling.
 - ``channel``: choose ``stable`` or ``development`` for the next check (stored in
   ``channel.json``; without a choice, the channel of the installed version).
 - ``approve``: confirm exactly the pending review (operation id and digest) within
@@ -222,7 +227,7 @@ class Updater:
                  target_schemas: Callable[[dict[str, Any]], dict[str, tuple[int, int]] | None] | None = None,
                  channel_path: Path | None = None,
                  contains: Callable[[str, str], bool] = sourcehistory.contains,
-                 public_path: Path | None = None) -> None:
+                 public_path: Path | None = None, parts_source: Any = None) -> None:
         identity(spec["deployment"])
         self.spec = spec
         self.evidence = evidence
@@ -244,6 +249,11 @@ class Updater:
         self._decision: dict[str, Any] | None = None
         self._thread: threading.Thread | None = None
         self.state = self._load()
+        if parts_source is None:
+            from tool import update_parts as parts_source
+        self._parts_source = parts_source
+        self.parts: dict[str, Any] = {"state": "unchecked"}
+        self._parts_running = False
         self._publish()
 
     # ------------------------------------------------------------ durable state
@@ -480,11 +490,60 @@ class Updater:
             return self.restore(request.get("operation"), _actor(request.get("actor")))
         if operation == "channel":
             return self.set_channel(request.get("channel"), _actor(request.get("actor")))
+        if operation == "parts_check":
+            return self.parts_check()
+        if operation == "capabilities":
+            return self.capabilities()
         if operation == "host":
             if self.host is None:
                 raise UpdaterError("Host information is not collected on this host")
             return self.host.snapshot()
         raise UpdaterError("Unknown request")
+
+    # ------------------------------------------------------------------- parts
+
+    def capabilities(self) -> dict[str, Any]:
+        """What this updater supports; the page offers only these (installer A6, first-update rule)."""
+        return {"api_version": 1, "steps": ["images"], "parts": True,
+                "operations": sorted(["status", "review", "approve", "cancel", "restore", "channel", "host",
+                                      "parts_check", "capabilities"])}
+
+    def parts_check(self) -> dict[str, Any]:
+        """Start comparing the parts with the channel's newest commit; read-only, at most one at a time."""
+        with self._lock:
+            if self._parts_running:
+                return {"accepted": True, "running": True}
+            self._parts_running = True
+            self.parts = {**self.parts, "state": "checking"}
+        threading.Thread(target=self._run_parts, daemon=True, name="updater-parts").start()
+        return {"accepted": True}
+
+    def _run_parts(self) -> None:
+        source = self._parts_source
+        channel = self.channel()
+        result: dict[str, Any] = {"state": "failed", "channel": channel, "checked_at": _now_text(self._clock())}
+        try:
+            version = None
+            if channel == "stable":
+                version = self._resolve(self.spec["gateway"], self.spec["platform"], "stable").get("version")
+            target = source.target_commit(channel, version)
+            installed = {"tooling": source.installed_tooling(), "audio": source.installed_audio(self._target())}
+            # A part shows the installed release only when it really is that release's commit.
+            current = self._committed()
+            release = current.get("version") if isinstance(current, dict) else None
+            release_commit = source.target_commit("stable", release) if release else None
+            versions = {name: release if commit is not None and commit == release_commit else None
+                        for name, commit in installed.items()}
+            result.update(state="checked", target={"commit": target, "version": version},
+                          parts=source.compare(installed, target, target_version=version,
+                                               installed_versions=versions))
+        except (OSError, ValueError, KeyError, TypeError, StateError, subprocess.SubprocessError) as error:
+            logger.warning("Parts could not be compared: %s", error)
+            result["error"] = ("Which parts the newest version changes could not be checked: "
+                               f"{error}. Nothing was changed.")
+        with self._lock:
+            self.parts = result
+            self._parts_running = False
 
     # ----------------------------------------------------------------- channel
 
@@ -543,6 +602,7 @@ class Updater:
             "backups": _restorable_backups(state),
             "updated_at": state.get("updated_at"), "busy": state["phase"] in ACTIVE_PHASES,
             "progress": self._progress_view(state),
+            "parts": copy.deepcopy(self.parts),
         }
 
     def _start(self, target: Callable[[], None]) -> None:
