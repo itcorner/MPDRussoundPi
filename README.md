@@ -96,6 +96,8 @@ The [software architecture](docs/documentation/software-architecture.md) describ
   - Main control dashboard (power, source, volume) with the backend warning banner.
 - `web/static/config.html` + `web/static/config.js`
   - Configuration editor for the backend connection, controllers, inputs and stream mapping, zones with their sound settings, and shortcuts.
+- `web/static/config_setup.js`
+  - Guided setup on the same page: welcome, connection, controllers, zones, inputs, review and save, one step at a time over the editor's own panels. Opens by itself without a configuration; the **Guided setup** button reopens it.
 - `web/static/playback.html` + `web/static/playback.js`
   - Playback page: per-output stream status, station selection, favorites and gain.
 - `web/static/status.html` + `web/static/status.js`
@@ -304,7 +306,8 @@ or a passed-through serial device. `127.0.0.1` refers to the container itself;
 use the gateway's LAN address or its Compose service name, not the Docker host's
 loopback address. Serial-device access requires device passthrough and group permissions.
 
-- Missing, malformed, or structurally invalid configuration enters setup instead of crashing the web server.
+- Missing, malformed, or structurally invalid configuration enters setup instead of crashing the web server. A missing configuration opens the guided setup; edits stay in the page until **Save setup** on its last step.
+- With `RUSSOUND_BACKEND_HOST` set (the Pi's Compose setup), the configuration needs no endpoint of its own: the setup saves only the poll interval, and environment values are never written to the file.
 - Setup validates backend settings, controller ids/counts, zone addresses, and sources before saving.
 - Saving does not contact hardware; an offline gateway does not prevent configuration.
 - The collapsible Shortcuts editor adds, renames, and removes shortcuts, with a source menu and zone checkboxes. Shortcut targets and sources must remain enabled before saving.
