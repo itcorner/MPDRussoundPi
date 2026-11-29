@@ -38,19 +38,24 @@
         <h2 id="setupHeading" class="setup-heading" tabindex="-1"></h2>
         <div id="setupText" class="setup-text"></div>
         <p id="setupError" class="config-hint is-error setup-error" role="alert" tabindex="-1" hidden></p>
+        <form id="setupPassword" class="setup-password" hidden>
+          <label class="field config-name-field">New administrator password
+            <input id="setupPasswordFirst" type="password" autocomplete="new-password" maxlength="256" />
+          </label>
+          <label class="field config-name-field">Repeat the password
+            <input id="setupPasswordSecond" type="password" autocomplete="new-password" maxlength="256" />
+          </label>
+          <label class="config-check"><input id="setupPasswordShort" type="checkbox" />
+            <span>Allow a short password such as a PIN (weaker)</span></label>
+        </form>
         <div id="setupReview" class="setup-review" hidden></div>
         <ul id="setupResults" class="setup-results" aria-live="polite" hidden></ul>
         <div class="setup-nav">
           <button id="setupBack" class="power-button is-off setup-nav-button" type="button">Back</button>
-          <button id="setupLeave" class="setup-leave" type="button">Show all settings</button>
+          <button id="setupLeave" class="setup-leave" type="button">Cancel</button>
           <button id="setupNext" class="power-button setup-nav-button" type="button">Next</button>
         </div>
       </section>
-
-      <div id="setupEntry" class="setup-entry" hidden>
-        <span>Go through connection, controllers, zones and inputs step by step.</span>
-        <button id="setupStart" class="power-button setup-nav-button" type="button">Guided setup</button>
-      </div>
 
       <details id="connectionConfig" class="panel status-panel collapsible-panel" data-setup-panel="connection">
         <summary class="collapsible-summary">
@@ -132,6 +137,8 @@
           <button id="addShortcutButton" class="power-button" type="button" title="Add shortcut">+ Add shortcut</button>
         </div>
       </details>
+
+      <p id="setupAgain" class="setup-again" hidden><a href="/setup">Run the guided setup again</a></p>
     </main>
 
     <!-- Appears only with unsaved changes, at the bottom inside the administrator frame. -->

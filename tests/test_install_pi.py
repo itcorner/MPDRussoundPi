@@ -100,7 +100,8 @@ class InstallPiTests(unittest.TestCase):
         self.assertFalse(Path(config).exists(), "no configuration: the browser opens the guided setup")
         self.assertTrue(any("guided setup" in line for line in self.said))
         self.assertTrue(any("Installed. Open https://musicpi.local" in line for line in self.said))
-        password = next(line for line in self.said if "admin password" in line)
+        self.assertTrue(any("asks for the administrator password first" in line for line in self.said))
+        password = next(line for line in self.said if "reset the admin password" in line)
         self.assertIn("ssh -t ", password)
         self.assertIn("sudo docker exec -it $(sudo docker ps", password)
 

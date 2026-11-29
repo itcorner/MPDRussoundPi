@@ -158,13 +158,14 @@ class Installer:
             step()
         self.say(f"Installed. Open https://{self.host}.local and trust the CA once ({self.folder / 'web-ca.crt'}).")
         if not self.config_file.exists():
-            self.say("Without a configuration the browser starts the guided setup: controllers, zones and inputs.")
+            self.say("Open it right away: the guided setup asks for the administrator password first (whoever "
+                     "opens it first sets it), then for controllers, zones and inputs.")
         if json.loads(self.selection_file.read_text()).get("kind") == "development-image-candidate":
             # Without a stored choice the updater follows the installed version's channel
             # (tool/deployment_updater.py, channel()), so nothing needs to be selected.
             self.say("This is a development build: the Pi follows the Development channel by itself.")
         # -t for the password prompt; sudo because the SSH user is not in the docker group.
-        self.say("Set the admin password on the Pi: ssh -t -o UserKnownHostsFile="
+        self.say("To reset the admin password later: ssh -t -o UserKnownHostsFile="
                  f"{self.folder / 'known_hosts'} {self.user}@{self.address} "
                  "'sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set "
                  "--file /data/russound-admin.scrypt'")

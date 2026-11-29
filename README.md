@@ -97,7 +97,7 @@ The [software architecture](docs/documentation/software-architecture.md) describ
 - `web/static/config.html` + `web/static/config.js`
   - Configuration editor for the backend connection, controllers, inputs and stream mapping, zones with their sound settings, and shortcuts.
 - `web/static/config_setup.js`
-  - Guided setup on the same page: welcome, connection, controllers, zones, inputs, review and save, one step at a time over the editor's own panels, then the results (saved, gateway reachable, controller responding, playback agent, audio readiness, each with its age). Opens by itself without a configuration; the **Guided setup** button reopens it.
+  - Guided setup, served at `/setup` with the same page in setup mode: welcome, administrator password (while none exists), connection, controllers, zones, inputs, review and save, one step at a time over the editor's own panels, then the results (saved, gateway reachable, controller responding, playback agent, audio readiness, each with its age). Without a configuration every page leads there and the menu is hidden until it is saved; afterwards the configuration page only shows a small "Run the guided setup again" link, for a signed-in administrator.
 - `web/static/playback.html` + `web/static/playback.js`
   - Playback page: per-output stream status, station selection, favorites and gain.
 - `web/static/status.html` + `web/static/status.js`
@@ -306,7 +306,7 @@ or a passed-through serial device. `127.0.0.1` refers to the container itself;
 use the gateway's LAN address or its Compose service name, not the Docker host's
 loopback address. Serial-device access requires device passthrough and group permissions.
 
-- Missing, malformed, or structurally invalid configuration enters setup instead of crashing the web server. A missing configuration opens the guided setup; edits stay in the page until **Save setup** on its last step.
+- Missing, malformed, or structurally invalid configuration enters setup instead of crashing the web server. A missing configuration opens the guided setup at `/setup`; edits stay in the page until **Save setup** on its last step. An invalid file is repaired on the configuration page.
 - With `RUSSOUND_BACKEND_HOST` set (the Pi's Compose setup), the configuration needs no endpoint of its own: the setup saves only the poll interval, and environment values are never written to the file.
 - Setup validates backend settings, controller ids/counts, zone addresses, and sources before saving.
 - Saving does not contact hardware; an offline gateway does not prevent configuration.
@@ -431,6 +431,12 @@ The deployment provides it in the secrets directory (`RUSSOUND_ADMIN_PASSWORD_FI
 default `/run/secrets/russound-admin.scrypt` inside the container, read-only).
 Without it the login is reported as "not set up", no privileged action is
 possible, and the configuration stays open for the first setup.
+
+**First password in the browser:** while no password exists at all, the guided
+setup (`/setup`, opened by itself on a new installation) asks for it first and
+signs you in. Whoever opens the setup first sets it, so open it right after the
+installation; afterwards the step is gone and only a signed-in administrator can
+change the password.
 
 **Change it on the page:** signed in, Menu → *Change password* (current password,
 then the new one twice, at least 12 characters; 4 or more, for example a PIN, after

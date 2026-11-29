@@ -863,6 +863,21 @@ unknown or stale one is never a pass, and no result claims audible sound. Not
 done: a separate **Save without hardware verification** action (the results
 simply show what is observed, nothing is probed or switched).
 
+**Own page and first password (2026-11-29, owner's decision after I6):** the
+guided setup moved to `/setup` (the configuration page in setup mode). Without a
+configuration every page leads there and the menu is hidden until the setup is
+saved; an invalid file is still repaired on `/config` (D2). With a configuration
+`/setup` needs the administrator (the login is offered at once, fields stay locked
+for guests) and `/config` only shows a small "Run the guided setup again" link;
+the earlier "Guided setup" banner is gone, so the setup no longer doubles the
+configuration page in everyday use. A new step after the welcome sets the
+**administrator password** while none exists (`POST /api/admin/initial-password`)
+and signs in, so the configuration steps already run as administrator. Decided
+without a setup code: whoever opens the setup first sets the password, the same
+first-run exposure as before (the configuration was open while no password
+existed), now ended by the first visit instead of a later SSH command. The
+installer no longer asks for the SSH password command, only names it for a reset.
+
 Dependency order is I0 -> I1 -> I2 -> I3. I4 follows I3 for the conservative
 implementation sequence; I5 follows I4; I6 follows I5; I7 integrates all batches.
 This intentionally serial order keeps the initial work easy to review rather than

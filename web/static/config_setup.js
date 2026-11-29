@@ -1,12 +1,18 @@
-// Guided setup on the configuration page (docs/plans/general_open_guided-first-time-setup.md, I5).
+// Guided setup on its own page, /setup (docs/plans/general_open_guided-first-time-setup.md, I5/I6).
 //
-// The steps show the existing editor panels one at a time (D1: one model and one save path):
-// every value lives in those panels, so Back, Next and "Show all settings" keep all edits, and
-// the last step saves through the editor's own save bar. Nothing is stored in the browser (D7).
-// A missing configuration opens the setup by itself; an invalid one does not (D2).
+// /setup serves the configuration page in setup mode: the steps show the editor's panels one at
+// a time (D1: one model and one save path), so Back and Next keep all edits, and the last step
+// saves through the editor's own save bar. Nothing is stored in the browser (D7). Without a
+// configuration every page leads here and the menu is hidden until the setup is saved; an invalid
+// configuration is repaired on /config instead (D2). With a configuration, /setup needs the
+// administrator, and /config only offers a small link to it.
+//
+// First step after the welcome: the administrator password, while none exists. Whoever opens the
+// setup first sets it (no setup code; the owner accepted that risk on 2026-11-29).
 
 const SETUP_STEPS = [
   { id: "welcome", label: "Welcome" },
+  { id: "password", label: "Administrator" },
   { id: "connection", label: "Connection" },
   { id: "controllers", label: "Controllers" },
   { id: "zones", label: "Zones" },
@@ -27,6 +33,11 @@ function setupStepText(step, context) {
       ] : [
         "Go through the current configuration step by step and change what you need.",
         SETUP_NOTICE,
+      ];
+    case "password":
+      return [
+        "Choose the administrator password. It protects the configuration and the updates; everyone else can still use the rooms and playback.",
+        "Use at least 12 characters. A shorter one, such as a PIN, is weaker: accept that risk explicitly below.",
       ];
     case "connection":
       return [
@@ -63,6 +74,14 @@ function setupStepText(step, context) {
 
 // Checks only the values of one step (the server validates the whole configuration on save).
 function validateSetupStep(step, model) {
+  if (step === "password") {
+    const { first = "", second = "", allowShort = false } = model.password || {};
+    const minimum = allowShort ? 4 : 12;
+    if (first.length < minimum || first.length > 256) {
+      return allowShort ? "Use at least 4 characters." : "Use at least 12 characters, or accept a short password below.";
+    }
+    if (first !== second) return "The two passwords differ.";
+  }
   if (step === "connection") {
     const fields = model.fields;
     if (fields.mode === "serial") {
@@ -224,25 +243,35 @@ if (typeof module !== "undefined") {
 }
 
 if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
+  const setupPage = window.location.pathname === "/setup";
   const guide = document.getElementById("setupGuide");
   const stepList = document.getElementById("setupSteps");
   const heading = document.getElementById("setupHeading");
   const text = document.getElementById("setupText");
   const error = document.getElementById("setupError");
   const review = document.getElementById("setupReview");
+  const passwordForm = document.getElementById("setupPassword");
   const back = document.getElementById("setupBack");
   const next = document.getElementById("setupNext");
   const leave = document.getElementById("setupLeave");
-  const entry = document.getElementById("setupEntry");
-  const start = document.getElementById("setupStart");
+  const again = document.getElementById("setupAgain");
   const resultList = document.getElementById("setupResults");
   const RESULT_POLL_MS = 5000;
   let resultTimer = null;
   let savedAt = null;       // the save in the Pi's clock (from the first overview after it)
   let savedClientAt = null;
-  let step = null;          // null: the full editor
-  let opened = false;       // the setup opened by itself once per page load
+  let step = null;
+  let opened = false;
+  let loginOffered = false;
+  let busy = false;
   let baseline = null;      // the saved configuration when the setup started
+
+  const adminState = () => (typeof window.adminModeState === "function" ? window.adminModeState() : null);
+  const passwordFields = () => ({
+    first: document.getElementById("setupPasswordFirst").value,
+    second: document.getElementById("setupPasswordSecond").value,
+    allowShort: document.getElementById("setupPasswordShort").checked,
+  });
 
   const model = () => ({
     fields: {
@@ -255,10 +284,11 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     shortcuts: collectShortcuts(),
     outputs: configPayload?.playback_outputs || [],
     dirty: hasUnsavedChanges,
+    password: passwordFields(),
   });
 
   const context = () => ({
-    firstSetup: Boolean(configPayload?.config_required),
+    firstSetup: Boolean(baseline?.firstSetup ?? configPayload?.config_required),
     managed: [configPayload?.effective_backend?.host?.source, configPayload?.effective_backend?.port?.source,
       configPayload?.effective_backend?.mode?.source].includes("environment"),
     outputs: (configPayload?.playback_outputs || []).length,
@@ -339,35 +369,38 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     resultTimer = window.setTimeout(pollResults, RESULT_POLL_MS);
   }
 
-  function render(focus = true) {
-    const active = step !== null;
-    guide.hidden = !active;
-    if (active) document.body.dataset.setupStep = step;
-    else delete document.body.dataset.setupStep;
-    const writable = Boolean(configPayload) && configPayload.config_writable !== false;
-    const valid = configPayload?.configuration?.load_state === "valid";
-    entry.hidden = active || !valid || !writable;
-    if (!active) return;
+  function showError(problem) {
+    error.textContent = problem;
+    error.hidden = !problem;
+    if (problem) error.focus?.();
+  }
 
+  function render(focus = true) {
+    guide.hidden = false;
+    document.body.dataset.setupStep = step;
     const index = SETUP_STEPS.findIndex((item) => item.id === step);
+    const passwordDone = adminState()?.configured === true;
     stepList.replaceChildren(...SETUP_STEPS.map((item, position) => {
       const entryItem = document.createElement("li");
       entryItem.textContent = item.label;
-      if (position < index || step === "done") entryItem.className = "is-done";
+      if (position < index || step === "done" || (item.id === "password" && passwordDone)) entryItem.className = "is-done";
       if (item.id === step) entryItem.setAttribute("aria-current", "step");
       return entryItem;
     }));
     const label = step === "done" ? "Setup saved" : SETUP_STEPS[index].label;
     heading.textContent = step === "done" ? label : `Step ${index + 1} of ${SETUP_STEPS.length}: ${label}`;
     paragraphs(text, setupStepText(step, context()));
-    error.hidden = true;
+    showError("");
     review.hidden = step !== "review";
     resultList.hidden = step !== "done";
+    passwordForm.hidden = step !== "password";
     if (step === "review") renderReview();
-    back.hidden = index <= 0;
+    back.hidden = index <= 0 || (index === 2 && passwordDone);  // never back into a password already set
     next.hidden = step === "review";
-    next.textContent = step === "done" ? "Close" : step === "welcome" ? "Start" : "Next";
-    leave.hidden = step === "done";
+    next.disabled = busy;
+    next.textContent = step === "done" ? "Close" : step === "welcome" ? "Start" : step === "password" ? "Set password" : "Next";
+    // No way out before the first setup is saved; with a configuration, Cancel returns to /config.
+    leave.hidden = step === "done" || !baseline || baseline.firstSetup;
     // The panel of this step is opened, so its fields show without another click.
     const panel = document.querySelector(`[data-setup-panel="${step}"]`);
     if (panel && panel.tagName === "DETAILS") panel.open = true;
@@ -387,58 +420,121 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     render();
   }
 
-  function move(offset) {
+  function goTo(index) {
+    let target = SETUP_STEPS[Math.min(Math.max(index, 0), SETUP_STEPS.length - 1)].id;
+    if (target === "password" && adminState()?.configured) {
+      target = index > SETUP_STEPS.findIndex((item) => item.id === step) ? "connection" : "welcome";
+    }
+    step = target;
+    render();
+  }
+
+  async function setPassword() {
+    const fields = passwordFields();
+    busy = true;
+    next.disabled = true;
+    try {
+      const response = await apiFetch("/api/admin/initial-password", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: fields.first, allow_short: fields.allowShort }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showError(body?.error?.message || "The password could not be set.");
+        if (body?.error?.code === "configured" && typeof window.adminLogin === "function") {
+          window.adminLogin({ reason: "Continue the setup", onSuccess: () => goTo(2) });
+        }
+        return false;
+      }
+      for (const id of ["setupPasswordFirst", "setupPasswordSecond"]) document.getElementById(id).value = "";
+      // admin.js reloads the session (signed in now) and unlocks the editor.
+      document.dispatchEvent(new CustomEvent("admin-session-changed", { detail: { source: "setup" } }));
+      return true;
+    } catch {
+      showError("The password could not be set. Check the connection and retry.");
+      return false;
+    } finally {
+      busy = false;
+      next.disabled = false;
+    }
+  }
+
+  async function move(offset) {
     const index = SETUP_STEPS.findIndex((item) => item.id === step);
     if (offset > 0) {
       const problem = validateSetupStep(step, model());
       if (problem) {
-        error.textContent = problem;
-        error.hidden = false;
-        error.focus?.();
+        showError(problem);
         return;
       }
+      if (step === "password" && !(await setPassword())) return;
     }
-    step = SETUP_STEPS[Math.min(Math.max(index + offset, 0), SETUP_STEPS.length - 1)].id;
-    render();
+    goTo(index + offset);
   }
 
-  next.addEventListener("click", () => {
-    if (step === "done") {
-      step = null;
-      window.clearTimeout(resultTimer);
-      render(false);
-      return;
-    }
-    move(1);
-  });
-  back.addEventListener("click", () => move(-1));
-  // The full editor shows the same values: nothing is lost or saved by leaving.
-  leave.addEventListener("click", () => { step = null; render(false); });
-  start.addEventListener("click", open);
+  if (setupPage) {
+    document.body.classList.add("setup-page");
+    next.addEventListener("click", () => {
+      if (step === "done") {
+        window.clearTimeout(resultTimer);
+        window.location.assign(baseline?.firstSetup ? "/" : "/config");
+        return;
+      }
+      move(1);
+    });
+    back.addEventListener("click", () => move(-1));
+    leave.addEventListener("click", () => window.location.assign("/config"));
+    passwordForm.addEventListener("submit", (event) => { event.preventDefault(); move(1); });
 
-  document.addEventListener("config-loaded", () => {
-    // Only a missing configuration starts the setup (never an invalid or unreadable one).
-    if (!opened && configPayload?.config_required && configPayload?.configuration?.load_state === "missing" &&
-        configPayload.config_writable !== false) {
-      opened = true;
-      open();
-      return;
-    }
-    render(false);
-  });
-  document.addEventListener("config-saved", () => {
-    if (step !== null) {
+    document.addEventListener("config-loaded", () => {
+      const state = configPayload?.configuration?.load_state;
+      if (state !== "missing" && state !== "valid") {
+        window.location.replace("/config");  // an invalid or unreadable file: repair guidance there (D2)
+        return;
+      }
+      if (!opened) {
+        opened = true;
+        open();
+      } else if (step !== null) {
+        render(false);
+      }
+    });
+    // With a configuration the setup is an administrator action: offer the login once.
+    document.addEventListener("admin-mode-changed", () => {
+      const state = adminState();
+      if (step !== null) render(false);
+      if (!loginOffered && state?.known && state.configured && !state.elevated &&
+          configPayload && !configPayload.config_required && typeof window.adminLogin === "function") {
+        loginOffered = true;
+        window.adminLogin({ reason: "Run the guided setup" });
+      }
+    });
+    document.addEventListener("config-saved", () => {
       step = "done";
       savedClientAt = Date.now();
       savedAt = null;
       renderResults(setupResults(null, NaN).slice(0, 1));
       render();
       pollResults();
-    } else {
-      render(false);
-    }
-  });
-  // Edits on the review step (e.g. after a failed save) update the summary.
-  document.addEventListener("input", () => { if (step === "review") renderReview(); });
-  document.addEventListener("change", () => { if (step === "review") renderReview(); });
+    });
+    // Edits on the review step (e.g. after a failed save) update the summary.
+    document.addEventListener("input", () => { if (step === "review") renderReview(); });
+    document.addEventListener("change", () => { if (step === "review") renderReview(); });
+  } else {
+    // /config: without a configuration the setup page takes over; with one, a small link.
+    document.addEventListener("config-loaded", () => {
+      if (configPayload?.configuration?.load_state === "missing" && configPayload.config_writable !== false) {
+        window.location.replace("/setup");
+        return;
+      }
+      again.hidden = configPayload?.configuration?.load_state !== "valid" || configPayload.config_writable === false;
+    });
+    again.querySelector("a").addEventListener("click", (event) => {
+      const state = adminState();
+      if (state?.configured && !state.elevated && typeof window.adminLogin === "function") {
+        event.preventDefault();
+        window.adminLogin({ reason: "Run the guided setup", onSuccess: () => window.location.assign("/setup") });
+      }
+    });
+  }
 }

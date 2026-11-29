@@ -3178,24 +3178,36 @@ input[type="range"] {
   cursor: pointer;
 }
 
-.setup-entry {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  justify-content: space-between;
-  padding: 0.8rem 1rem;
-  border: 1px solid rgba(91, 185, 255, 0.28);
-  border-radius: 16px;
+.setup-password {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 28rem;
+  margin: 0.2rem 0 0.6rem;
+}
+
+.setup-again {
+  margin: 0;
+  text-align: center;
+  font-size: 0.9rem;
   color: var(--muted);
 }
 
-body[data-setup-step] [data-setup-panel],
-body[data-setup-step] #shortcutConfigPanel,
-body[data-setup-step] #configEmptyState,
-body[data-setup-step] .config-slot-sound,
-body[data-setup-step] #backendConnectionStatus,
-body[data-setup-step]:not([data-setup-step="review"]) #configSaveBar {
+.setup-again a {
+  color: var(--muted);
+}
+
+/* /setup: no menu until the setup is saved (the steps lead the way). */
+body.setup-page .page-navigation,
+body.setup-page .setup-again {
+  display: none;
+}
+
+body.setup-page [data-setup-panel],
+body.setup-page #shortcutConfigPanel,
+body.setup-page #configEmptyState,
+body.setup-page .config-slot-sound,
+body.setup-page #backendConnectionStatus,
+body.setup-page:not([data-setup-step="review"]) #configSaveBar {
   display: none !important;
 }
 

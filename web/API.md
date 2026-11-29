@@ -498,6 +498,14 @@ never record frontend events and never log the password.
   need the session cookie **and** the `X-CSRF-Token` header with the session's
   token. Reauthentication refreshes the "recently authenticated" window (5
   minutes) that a restore requires.
+- `POST /api/admin/initial-password` (`{"password", "allow_short"}`, no session): the
+  guided setup's first password, accepted only while no administrator password exists
+  at all (neither the deployment's file nor the page's). `200` with the session
+  description and the session cookie (signed in, as after a login), `400 weak`
+  (same length rules as below), `409 configured` once a password exists, `409
+  not_changeable` without a writable location. Over plain HTTP it is refused like the
+  login when HTTPS is required. Whoever calls it first sets the password (accepted
+  first-run risk, 2026-11-29).
 - `POST /api/admin/password` (`{"current_password", "new_password"}`, session and
   `X-CSRF-Token`): changes the password when `password_changeable` (in the session
   description) is true. The current password is checked like a login (throttle and
