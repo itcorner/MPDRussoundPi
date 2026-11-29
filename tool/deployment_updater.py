@@ -19,6 +19,10 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
 - ``parts_check``: compare the installed tooling and audio side with the channel's newest
   commit in the background (installer A6a, ``tool.update_parts``); ``status`` reports the
   result as ``parts``. Read-only: nothing is installed or reserved.
+- ``tooling_review`` and ``tooling_restore``: update the tooling to the channel's newest commit
+  (only when a part changed, ``tool.update_parts``) or switch back to the previous one, with
+  the same review, approval and window as image updates (``approve`` and ``cancel``), by
+  ``tool.tooling_update``; afterwards the updater restarts itself (installer A6b).
 - ``capabilities``: the operations and update steps this updater supports, so the web
   application shows only what works with this Pi's tooling.
 - ``channel``: choose ``stable`` or ``development`` for the next check (stored in
@@ -49,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import logging
 import os
@@ -227,7 +232,8 @@ class Updater:
                  target_schemas: Callable[[dict[str, Any]], dict[str, tuple[int, int]] | None] | None = None,
                  channel_path: Path | None = None,
                  contains: Callable[[str, str], bool] = sourcehistory.contains,
-                 public_path: Path | None = None, parts_source: Any = None) -> None:
+                 public_path: Path | None = None, parts_source: Any = None,
+                 tooling: Any = None, restart_self: Callable[[str], None] | None = None) -> None:
         identity(spec["deployment"])
         self.spec = spec
         self.evidence = evidence
@@ -254,6 +260,11 @@ class Updater:
         self._parts_source = parts_source
         self.parts: dict[str, Any] = {"state": "unchecked"}
         self._parts_running = False
+        if tooling is None:
+            from tool import tooling_update as tooling
+        self._tooling = tooling
+        self._restart_self = restart_self or _restart_updater
+        self.tooling_info = self._read_tooling()
         self._publish()
 
     # ------------------------------------------------------------ durable state
@@ -492,6 +503,10 @@ class Updater:
             return self.set_channel(request.get("channel"), _actor(request.get("actor")))
         if operation == "parts_check":
             return self.parts_check()
+        if operation == "tooling_review":
+            return self.tooling_review(_actor(request.get("actor")))
+        if operation == "tooling_restore":
+            return self.tooling_restore(_actor(request.get("actor")))
         if operation == "capabilities":
             return self.capabilities()
         if operation == "host":
@@ -504,9 +519,103 @@ class Updater:
 
     def capabilities(self) -> dict[str, Any]:
         """What this updater supports; the page offers only these (installer A6, first-update rule)."""
-        return {"api_version": 1, "steps": ["images"], "parts": True,
+        return {"api_version": 1, "steps": ["tooling", "images"], "parts": True,
                 "operations": sorted(["status", "review", "approve", "cancel", "restore", "channel", "host",
-                                      "parts_check", "capabilities"])}
+                                      "parts_check", "capabilities", "tooling_review", "tooling_restore"])}
+
+    # ----------------------------------------------------------------- tooling
+
+    def _read_tooling(self) -> dict[str, Any]:
+        """The installed tooling commit and the one a restore would switch back to (cached; git is slow)."""
+        try:
+            active = self._tooling.revision(self._tooling.TOOLS)
+            return {"installed": active, "restore_to": self._tooling.retained(active) if active else None}
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {"installed": None, "restore_to": None}
+
+    def _begin(self, kind: str, actor: dict[str, str]) -> str:
+        """Record a new operation as resolving; the caller holds the gate and the lock."""
+        if self.state["phase"] in ACTIVE_PHASES:
+            raise UpdaterError("Another update operation is in progress")
+        if self._system_busy():
+            raise UpdaterError("A system update or restart is in progress")
+        operation = str(uuid4())
+        self.state = {"phase": "resolving", "kind": kind, "operation": operation, "actor": actor,
+                      "started_at": _now_text(self._clock()), "review": None, "result": None, "error": None,
+                      "restore": None, "candidate_revision": None, "timings": _timings(self.state.get("timings"))}
+        self._save()
+        return operation
+
+    def tooling_review(self, actor: dict[str, str]) -> dict[str, Any]:
+        with self.gate, self._lock:
+            operation = self._begin("tooling", actor)
+        self._start(lambda: self._run_tooling(operation))
+        return {"accepted": True, "operation": operation}
+
+    def tooling_restore(self, actor: dict[str, str]) -> dict[str, Any]:
+        with self.gate, self._lock:
+            if not self.tooling_info.get("restore_to"):
+                raise UpdaterError("No previous tooling is kept on this Pi")
+            operation = self._begin("tooling_restore", actor)
+        self._start(lambda: self._run_tooling(operation, restoring=True))
+        return {"accepted": True, "operation": operation}
+
+    def _run_tooling(self, operation: str, *, restoring: bool = False) -> None:
+        tooling, source = self._tooling, self._parts_source
+        try:
+            installed = source.installed_tooling()
+            if restoring:
+                previous = tooling.retained(installed)
+                if not previous:
+                    raise ValueError("No previous tooling is kept on this Pi")
+                plan = {"kind": "tooling-restore-review", "from": installed, "to": previous,
+                        "interruption": "None. Music and Russound control keep running; the updater restarts.",
+                        "backup": "The current tooling stays on this Pi beside the restored one."}
+            else:
+                channel = self.channel()
+                version = (self._resolve(self.spec["gateway"], self.spec["platform"], "stable").get("version")
+                           if channel == "stable" else None)
+                target = source.target_commit(channel, version)
+                parts = source.compare({"tooling": installed, "audio": source.installed_audio(self._target())},
+                                       target, target_version=version, installed_versions={})
+                if not parts["tooling"].get("moves"):
+                    self._set(phase="up_to_date", error=None, candidate_revision=target, candidate_version=version)
+                    return
+                plan = tooling.plan(installed, target, parts, version=version)
+        except (OSError, ValueError, KeyError, TypeError, StateError, subprocess.SubprocessError) as error:
+            logger.warning("Tooling %s could not be prepared: %s", "restore" if restoring else "update", error)
+            self._set(phase="failed_before_interruption", error=f"{error}. Nothing was changed.")
+            return
+        plan["operation"] = operation
+        digest = "sha256:" + hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()
+        summary = {"action": "restore" if restoring else "update", "part": "tooling", **{
+            key: plan.get(key) for key in ("from", "to", "version", "own_files_changed", "changed_paths",
+                                           "brings_audio_code", "interruption", "backup", "on_failure")}}
+        approve = self._bridge(operation, restoring, summary=summary, progress=False)
+        if approve({"plan": plan, "digest": digest}) != digest:
+            return  # cancelled or expired: recorded by the bridge, nothing changed
+        lines: list[str] = []
+
+        def report(line: str) -> None:
+            lines.append(line)
+            with self._lock:
+                self.state["step_text"] = line
+                self._save()
+        steps = tooling.Steps(self.state_path.parent / "run" / operation, report=report)
+        try:
+            result = steps.restore(plan["from"], plan["to"]) if restoring else steps.upgrade(plan["from"], plan["to"])
+        except (tooling.ToolingError, OSError, subprocess.SubprocessError) as error:
+            logger.warning("Tooling %s %s failed: %s", "restore" if restoring else "update", operation, error)
+            self.tooling_info = self._read_tooling()
+            self._set(phase="failed", review=None, restore=None, step_text=None,
+                      error=f"The tooling {'restore' if restoring else 'update'} failed: {error}")
+            return
+        self._set(phase="restored" if restoring else "succeeded", review=None, error=None, step_text=None,
+                  result={"event": "tooling-restored" if restoring else "tooling-updated", "from": result["from"],
+                          "to": result["to"], "finished_at": _now_text(self._clock()), "restarting": True})
+        # The running code is the old tooling's: restart into the new one (nothing is imported before).
+        self._restart_self(operation)
+
 
     def parts_check(self) -> dict[str, Any]:
         """Start comparing the parts with the channel's newest commit; read-only, at most one at a time."""
@@ -603,6 +712,7 @@ class Updater:
             "updated_at": state.get("updated_at"), "busy": state["phase"] in ACTIVE_PHASES,
             "progress": self._progress_view(state),
             "parts": copy.deepcopy(self.parts),
+            "tooling": dict(self.tooling_info), "step_text": state.get("step_text"),
         }
 
     def _start(self, target: Callable[[], None]) -> None:
@@ -657,14 +767,15 @@ class Updater:
                    "update": True}
         self._execute(request, operation, restoring=False)
 
-    def _bridge(self, operation: str, restoring: bool) -> Callable[[dict[str, Any]], str | None]:
+    def _bridge(self, operation: str, restoring: bool, *, summary: dict[str, Any] | None = None,
+                progress: bool = True) -> Callable[[dict[str, Any]], str | None]:
         def approve(event: dict[str, Any]) -> str | None:
             plan, digest = event.get("plan") or {}, event.get("digest")
             if plan.get("operation") != operation or not isinstance(digest, str):
                 return None
             expires = self._clock() + REVIEW_SECONDS
             review = {"operation": operation, "digest": digest, "expires_at": expires,
-                      "summary": self._summary(plan, restoring)}
+                      "summary": summary if summary is not None else self._summary(plan, restoring)}
             with self._lock:
                 self._decision = None
                 self.state.update(phase="restore_awaiting_approval" if restoring else "awaiting_approval",
@@ -678,8 +789,8 @@ class Updater:
                     # Dispatch boundary: recorded on disk before the transaction may interrupt anything.
                     self.state.update(phase="restoring" if restoring else "running", review=None,
                                       approved_by=decision["actor"], approved_at=_now_text(self._clock()),
-                                      progress=None if restoring else {"operation": operation, "step": 1,
-                                                                       "started": {"1": self._clock()}})
+                                      progress=None if restoring or not progress else {
+                                          "operation": operation, "step": 1, "started": {"1": self._clock()}})
                     self._save()
                     return digest
                 self.state.update(phase="cancelled", review=None,
@@ -857,6 +968,13 @@ class Updater:
                                           recovery=self.evidence / restore["operation"],
                                           checksum=restore["manifest_sha256"]))
         return {"accepted": True, "operation": restore["operation"]}
+
+
+def _restart_updater(operation: str) -> None:
+    """Restart this service a few seconds from now, outside this process (systemd runs it)."""
+    subprocess.run(["systemd-run", "--quiet", f"--unit=mpdrussoundpi-updater-restart-{operation[:8]}",
+                    "--on-active=3", "systemctl", "restart", "mpdrussoundpi-updater.service"],
+                   check=False, timeout=30, capture_output=True)
 
 
 # ------------------------------------------------------------------- socket

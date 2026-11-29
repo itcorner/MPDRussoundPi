@@ -193,7 +193,7 @@ class UpdaterPartsTests(unittest.TestCase):
 
     def test_capabilities_name_the_supported_steps(self):
         value = self.updater(object()).handle({"op": "capabilities"})
-        self.assertEqual(value["steps"], ["images"])
+        self.assertEqual(value["steps"], ["tooling", "images"])
         self.assertIn("parts_check", value["operations"])
 
 
