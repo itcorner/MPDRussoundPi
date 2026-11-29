@@ -5,14 +5,16 @@ of it. Step A2b: the backup of every existing managed path in one ``FileBackup``
 user's files with its UID, the system files as root), taken only while the writers are stopped.
 Step A2c: the recovery. It never deletes or overwrites: whatever is in place is moved aside to
 ``<name>.failed-<recovery>`` (systemd, PipeWire and WirePlumber ignore that suffix), the backed-up
-copy is renamed into place, and the units that ran before are started again and checked. The review digest (A1) binds the snapshot, so anything that changes
-between review and apply refuses; the recovery (A2c) restores the backed-up files and removes
-only those the snapshot recorded as absent.
+copy is renamed into place, and the units that ran before are started again and checked.
+Steps A1 and A3 (``AudioDeployment``): the reviewed transaction. Its review digest binds the
+snapshot, so anything that changes between review and apply refuses; it stages the audio code
+from the tooling commit, backs up, applies with the generators as the audio user and checks.
+``audio_recover`` is the reviewed recovery of a failed transaction.
 
 Paths come from the generators themselves (``mpdsetup``, ``audiosetup``, ``mpdownership``) and
 the agent, proxy and egress plays. Generated audio files carry an MPDRussoundPi ownership marker;
-the agent, proxy and egress files have none and are known by their fixed paths only.
-Nothing here writes, starts or stops anything.
+the agent, proxy and egress files have none and are known by their fixed paths only. Until A4
+the transaction leaves the agent, proxy and egress files as they are.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 from typing import Any, Callable
@@ -64,6 +67,7 @@ class Item:
     kind: str  # "file" or "tree"
     side: str  # "user" (owned by the audio user) or "system" (root, caddy)
     marker: str | None = None
+    component: str = ""  # what the review groups it under; see ACTIVATED
 
 
 def output_ids(config: Path) -> list[str]:
@@ -77,34 +81,37 @@ def layout(home: Path, user: str, outputs: list[str], *, system_root: Path = Pat
     """Every path an activation may create or replace, for this audio user and these outputs."""
     units = home / ".config/systemd/user"
     items = [
-        Item(home / ".config/mpdrussoundpi/config.json", "file", "user"),
-        Item(home / ".local/state/mpdrussoundpi/playback.json", "file", "user"),
-        Item(home / ".config/pipewire/pipewire.conf.d/remapped-sinks.conf", "file", "user", AUDIOSETUP_HEADER),
-        Item(home / ".config/wireplumber/wireplumber.conf.d/card-modes.conf", "file", "user", AUDIOSETUP_HEADER),
+        Item(home / ".config/mpdrussoundpi/config.json", "file", "user", component="configuration"),
+        Item(home / ".local/state/mpdrussoundpi/playback.json", "file", "user", component="state"),
+        Item(home / ".config/pipewire/pipewire.conf.d/remapped-sinks.conf", "file", "user", AUDIOSETUP_HEADER,
+             "pipewire"),
+        Item(home / ".config/wireplumber/wireplumber.conf.d/card-modes.conf", "file", "user", AUDIOSETUP_HEADER,
+             "pipewire"),
         Item(home / ".local/share/wireplumber/scripts/lib/mpdrussoundpi-usb-target.lua", "file", "user",
-             AUDIOSETUP_SCRIPT_HEADER),
+             AUDIOSETUP_SCRIPT_HEADER, "pipewire"),
         Item(home / ".local/share/wireplumber/scripts/mpdrussoundpi/usb-target-hook.lua", "file", "user",
-             AUDIOSETUP_SCRIPT_HEADER),
+             AUDIOSETUP_SCRIPT_HEADER, "pipewire"),
     ]
     for output in outputs:
         items += [
-            Item(home / ".config/mpd" / f"mpd_{output}.conf", "file", "user", MARKER),
-            Item(units / f"mpd_{output}.service", "file", "user", MARKER),
-            Item(units / f"mpd_{output}.service.d/50-egress.conf", "file", "user", EGRESS_MARKER),
+            Item(home / ".config/mpd" / f"mpd_{output}.conf", "file", "user", MARKER, "mpd"),
+            Item(units / f"mpd_{output}.service", "file", "user", MARKER, "mpd"),
+            Item(units / f"mpd_{output}.service.d/50-egress.conf", "file", "user", EGRESS_MARKER, "egress"),
         ]
-    items += [Item(units / name, "file", "user", MARKER) for name in CONTROL_UNITS]
+    items += [Item(units / name, "file", "user", MARKER, "control") for name in CONTROL_UNITS]
     items += [
-        Item(units / STREAM_SLICE, "file", "user"),
-        Item(units / AGENT_UNIT, "file", "user"),
-        Item(home / ".config/mpdrussoundpi-agent", "tree", "user"),
-        Item(home / ".local/state/mpdrussoundpi-agent", "tree", "user"),
-        Item(home / ".local/share/mpdrussoundpi-agent", "tree", "user"),
+        Item(units / STREAM_SLICE, "file", "user", component="egress"),
+        Item(units / AGENT_UNIT, "file", "user", component="agent"),
+        Item(home / ".config/mpdrussoundpi-agent", "tree", "user", component="agent"),
+        Item(home / ".local/state/mpdrussoundpi-agent", "tree", "user", component="agent"),
+        Item(home / ".local/share/mpdrussoundpi-agent", "tree", "user", component="agent"),
     ]
     def system(path: str) -> Path:
         return system_root / path.lstrip("/")
-    items += [Item(system(path), "file", "system") for path in PROXY_FILES + EGRESS_FILES]
-    items += [Item(system(EGRESS_TREE), "tree", "system"),
-              Item(system("/var/lib/systemd/linger") / user, "file", "system")]
+    items += [Item(system(path), "file", "system", component="proxy") for path in PROXY_FILES]
+    items += [Item(system(path), "file", "system", component="egress") for path in EGRESS_FILES]
+    items += [Item(system(EGRESS_TREE), "tree", "system", component="egress"),
+              Item(system("/var/lib/systemd/linger") / user, "file", "system", component="linger")]
     return items
 
 
@@ -143,8 +150,19 @@ def unit_states(user: str, uid: int, names: list[str], *, run: Runner) -> dict[s
     return dict(zip(names, states))
 
 
+def unit_enablement(user: str, names: list[str] | tuple[str, ...], *, run: Runner) -> dict[str, str]:
+    """``systemctl is-enabled`` of the audio user's units (``enabled``, ``disabled``, ``not-found``...)."""
+    code, output = run(["systemctl", "--user", f"--machine={user}@.host", "is-enabled", *names])
+    states = output.split()
+    if len(states) != len(names):
+        raise AudioError("Cannot read whether the audio user's units are enabled")
+    return dict(zip(names, states))
+
+
 def default_run(argv: list[str]) -> tuple[int, str]:
-    result = subprocess.run(argv, capture_output=True, text=True, timeout=30, check=False)
+    """Run as root; stdout is returned, stderr goes to the operator's log (never to the channel)."""
+    result = subprocess.run(argv, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, timeout=120,
+                            check=False)
     return result.returncode, result.stdout
 
 
@@ -155,7 +173,8 @@ def snapshot(home: Path, user: str, uid: int, config: Path, *, run: Runner = def
     items = layout(home, user, outputs, system_root=system_root)
     files: list[dict[str, Any]] = []
     for item in items:
-        entry: dict[str, Any] = {"path": str(item.path), "kind": item.kind, "side": item.side}
+        entry: dict[str, Any] = {"path": str(item.path), "kind": item.kind, "side": item.side,
+                                 "component": item.component}
         try:
             entry.update(_file_facts(item.path, item))
         except FileNotFoundError:
@@ -176,6 +195,9 @@ def snapshot(home: Path, user: str, uid: int, config: Path, *, run: Runner = def
         "units": {"user": unit_states(user, uid, user_units, run=run) if linger.exists() else
                   dict.fromkeys(user_units, "unknown"),
                   "system": dict(zip(system_units, system_states))},
+        # Enabling creates symlinks systemd owns; a recovery restores the state, not the links.
+        "enabled": unit_enablement(user, CONTROL_UNITS, run=run) if linger.exists() else
+                   dict.fromkeys(CONTROL_UNITS, "unknown"),
     }
 
 
@@ -227,29 +249,42 @@ def writers_quiet(value: dict[str, Any], *, run: Runner = default_run,
         raise AudioError("Audio writers are still running: " + ", ".join(running))
 
 
+RECORD_SOURCE = "audio-record"
+RECORD_FILE = "audio-record.json"
+
+
 def capture_backup(value: dict[str, Any], parent: Path, operation: str, *, run: Runner = default_run,
-                   system_root: Path = Path("/"), system_owner: int = 0) -> tuple[FileBackup, dict[str, Any]]:
+                   system_root: Path = Path("/"), system_owner: int = 0,
+                   record_dir: Path | None = None) -> tuple[FileBackup, dict[str, Any]]:
     """Back up every existing managed path of ``value`` (a fresh snapshot) and describe the backup.
 
     The record names the sources, the paths that did not exist (a recovery removes them again)
     and the units that ran before (a recovery starts them again). The caller stops the writers
     first; ``writers_quiet`` is checked before, during and after the copy.
+
+    With ``record_dir`` (a private root-owned directory) the record is written there first and
+    the directory is backed up as ``audio-record``: the backup then describes itself, and a first
+    install, which has nothing else to back up, still gets one.
     """
     if problems(value):
         raise AudioError("The audio side is not ours to back up: " + "; ".join(problems(value)))
     existing = [entry for entry in value["files"] if entry["exists"]]
-    if not existing:
+    if not existing and record_dir is None:
         raise AudioError("Nothing to back up: a first install records only what it creates")
     if len(existing) > 64:
         raise AudioError("Too many managed paths for one backup")
     sources = {f"audio-{index:02d}": Path(entry["path"]) for index, entry in enumerate(existing)}
     owners = {name: value["uid"] if entry["side"] == "user" else system_owner
               for name, entry in zip(sources, existing)}
+    record = recovery_record(value, operation, sources={name: str(path) for name, path in sources.items()})
+    if record_dir is not None:
+        from tool.deployment_compose import private_write
+        private_write(record_dir / RECORD_FILE, record)
+        sources[RECORD_SOURCE] = record_dir
+        owners[RECORD_SOURCE] = system_owner
     backup = FileBackup.capture(parent, operation, sources, source_owners=owners,
                                 verify_quiescent=lambda: writers_quiet(value, run=run, system_root=system_root))
-    record = recovery_record(value, operation, manifest_sha256=backup.manifest_sha256,
-                             sources={name: str(path) for name, path in sources.items()})
-    return backup, record
+    return backup, {**record, "manifest_sha256": backup.manifest_sha256}
 
 
 def recovery_record(value: dict[str, Any], operation: str, *, manifest_sha256: str | None = None,
@@ -260,6 +295,7 @@ def recovery_record(value: dict[str, Any], operation: str, *, manifest_sha256: s
         "uid": value["uid"], "manifest_sha256": manifest_sha256, "sources": sources or {},
         "sides": {entry["path"]: entry["side"] for entry in value["files"]},
         "absent": absent(value), "active": active_units(value),
+        "enabled": sorted(name for name, state in value.get("enabled", {}).items() if state == "enabled"),
         "units": {"user": writer_units(value), "system": [PROXY_UNIT, EGRESS_UNIT]},
         "snapshot_sha256": hashlib.sha256(json.dumps(value["files"], sort_keys=True).encode()).hexdigest(),
     }
@@ -314,6 +350,14 @@ def recover(record: dict[str, Any], recovery: str, restores: Path, *, backup: Fi
         if running:
             raise AudioError("Audio writers are still running: " + ", ".join(running))
     stopped()
+    lingering = (system_root / "var/lib/systemd/linger" / record["user"]).exists()
+    # Units the activation enabled are disabled while their files are still in place.
+    user_files = {Path(path).name: Path(path) for path, side in record["sides"].items()
+                  if side == "user" and Path(path).name in CONTROL_UNITS}
+    enabled_before = record.get("enabled", [])
+    to_disable = sorted(name for name, path in user_files.items() if name not in enabled_before and path.exists())
+    if to_disable and lingering:
+        run(["systemctl", "--user", f"--machine={record['user']}@.host", "disable", *to_disable])
     retained: list[str] = []
     restored_paths: list[str] = []
     if backup is not None:
@@ -341,6 +385,8 @@ def recover(record: dict[str, Any], recovery: str, restores: Path, *, backup: Fi
     run(["systemctl", "daemon-reload"])
     if (system_root / "var/lib/systemd/linger" / record["user"]).exists():
         run(["systemctl", "--user", f"--machine={record['user']}@.host", "daemon-reload"])
+        if enabled_before:
+            run(["systemctl", "--user", f"--machine={record['user']}@.host", "enable", *enabled_before])
     _units(run, record, "start", record["active"].get("user", []), record["active"].get("system", []))
     deadline = clock() + RECOVERY_CHECK_SECONDS
     while True:
@@ -359,3 +405,526 @@ def recover(record: dict[str, Any], recovery: str, restores: Path, *, backup: Fi
     return {"kind": "audio-recovered", "operation": record["operation"], "recovery": recovery,
             "restored": restored_paths, "retained": retained,
             "checks": "passed" if not missing else "failed", "missing": missing}
+
+
+# --- A1 and A3: the reviewed audio transaction -------------------------------------------------
+
+TOOLS = Path("/opt/mpdrussoundpi-deploy")
+SEED = "mpdrussoundpi/russound/config.json"  # the reference hardware profile (D4)
+CANDIDATES = ".local/share/mpdrussoundpi/audio-candidates"
+SAFE_GITCONFIG = "tool/tooling-safe.gitconfig"
+COMMANDS = ("audio-setup", "mpd-setup", "mpd-supervisor", "audio-ready")
+# Package units the activation starts; install-pi.yml installs and enables them globally.
+PIPEWIRE_UNITS = ("pipewire.socket", "pipewire-pulse.socket", "pipewire.service", "wireplumber.service",
+                  "pipewire-pulse.service")
+PIPEWIRE_ENABLED = ("pipewire.socket", "pipewire-pulse.socket", "wireplumber.service")
+DISTRIBUTION_MPD = ("mpd.service", "mpd.socket")
+META_UNIT, SUPERVISOR_UNIT = CONTROL_UNITS
+# What this transaction writes; the agent, proxy and egress components follow in A4.
+ACTIVATED = ("configuration", "state", "pipewire", "mpd", "control", "linger")
+LATER = ("agent", "proxy", "egress")
+CHECKS = ("units", "mpd", "routes")
+CHECK_SECONDS = 60
+ROUTE_ATTEMPTS = 3
+INTERRUPTION = ("Playback on all outputs stops for about one to two minutes; Russound control and the "
+                "web app keep running.")
+SPEC_FIELDS = {"schema_version", "deployment", "user"}
+
+
+def specification(value: Any) -> dict[str, Any]:
+    """The audio specification: which deployment record and which audio user."""
+    from tool.deployment_state import _USER, identity
+    if (not isinstance(value, dict) or set(value) != SPEC_FIELDS
+            or type(value["schema_version"]) is not int or value["schema_version"] != 1
+            or not isinstance(value["user"], str) or not _USER.fullmatch(value["user"])):
+        raise AudioError("Select exactly the documented audio specification fields")
+    identity(value["deployment"])
+    return dict(value)
+
+
+def user_runner(user: str, uid: int, gid: int, home: Path) -> Runner:
+    """Run a command as the audio user with its groups and its user manager's environment."""
+    environment = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(home), "USER": user, "LOGNAME": user,
+        "XDG_RUNTIME_DIR": f"/run/user/{uid}", "DBUS_SESSION_BUS_ADDRESS": f"unix:path=/run/user/{uid}/bus",
+        "PYTHONDONTWRITEBYTECODE": "1", "LANG": "C.UTF-8",
+    }
+    groups = os.getgrouplist(user, gid)
+
+    def run(argv: list[str]) -> tuple[int, str]:
+        result = subprocess.run(argv, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, timeout=900,
+                                check=False, cwd=home, env=environment, user=uid, group=gid,
+                                extra_groups=groups, umask=0o022)
+        return result.returncode, result.stdout
+    return run
+
+
+def _checked(run: Runner, argv: list[str], what: str) -> str:
+    code, output = run(argv)
+    if code:
+        raise AudioError(f"{what} failed (exit {code}); the target's messages are in the operator log")
+    return output
+
+
+def _user_systemctl(user: str, *args: str) -> list[str]:
+    return ["systemctl", "--user", f"--machine={user}@.host", *args]
+
+
+def stage_candidate(home: Path, revision: str, run_user: Runner, *, operation: str, tools: Path = TOOLS) -> str:
+    """Put the audio code of ``revision`` into its immutable candidate directory, as the audio user.
+
+    The source is cloned from the trusted tooling checkout (which is at ``revision``), so no
+    second code source is involved; the venv gets only the audio dependencies. A candidate that
+    exists is verified and kept, never rebuilt. A venv cannot move after it is built, so a
+    staging that fails part way is moved aside to ``<revision>.failed-<operation>``.
+    """
+    root = home / CANDIDATES
+    path = root / revision
+    if not path.exists():
+        _checked(run_user, ["mkdir", "-p", "-m", "0700", str(root)], "Creating the candidate directory")
+        _checked(run_user, ["mkdir", "-m", "0700", str(path)], "Reserving the candidate directory")
+        source = path / "source"
+        try:
+            # The tooling checkout belongs to root; its own file names it as safe (see the file).
+            _checked(run_user, ["env", f"GIT_CONFIG_GLOBAL={tools / SAFE_GITCONFIG}", "git", "clone", "--quiet",
+                                "--no-checkout", "--no-hardlinks", str(tools), str(source)], "Copying the audio code")
+            _checked(run_user, ["git", "-C", str(source), "checkout", "--quiet", "--detach", revision],
+                     "Checking out the audio code")
+            _checked(run_user, ["/usr/bin/python3", "-m", "venv", str(path / "venv")], "Creating the audio venv")
+            _checked(run_user, [str(path / "venv/bin/pip"), "install", "--quiet", "--disable-pip-version-check",
+                                "--editable", f"{source}[audio]"], "Installing the audio code")
+            verify_candidate(path, revision, run_user)
+        except AudioError:
+            run_user(["mv", "-T", str(path), f"{path}.failed-{operation}"])
+            raise
+        return "staged"
+    verify_candidate(path, revision, run_user)
+    return "kept"
+
+
+def verify_candidate(path: Path, revision: str, run_user: Runner) -> None:
+    source = str(path / "source")
+    if (_checked(run_user, ["git", "-C", source, "rev-parse", "HEAD"], "Reading the candidate revision").strip()
+            != revision):
+        raise AudioError(f"The audio candidate {path} is not at {revision}")
+    if _checked(run_user, ["git", "-C", source, "status", "--porcelain=v1", "--untracked-files=all"],
+                "Checking the candidate checkout").strip():
+        raise AudioError(f"The audio candidate {path} has local changes")
+    for name in COMMANDS:
+        _checked(run_user, [str(path / "venv/bin" / name), "--help"], f"Starting {name}")
+
+
+def mpd_answers(port: int, *, timeout: float = 5.0) -> bool:
+    """True when an MPD greets on the loopback port (``OK MPD <version>``)."""
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as connection:
+            return connection.recv(64).startswith(b"OK MPD ")
+    except OSError:
+        return False
+
+
+def port_free(port: int) -> bool:
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        try:
+            listener.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def _tree_size(path: Path) -> int:
+    if not path.is_dir():
+        return path.lstat().st_size if path.exists() else 0
+    return sum(item.lstat().st_size for item in path.rglob("*") if item.is_file() and not item.is_symlink())
+
+
+class AudioDeployment:
+    """One reviewed activation or update of the audio stack, MPD units and supervisor (A1, A3).
+
+    Order: read-only preflight and a review bound to the snapshot; the operator's approval;
+    the candidate staged from the tooling commit; the host reservation; the writers stopped;
+    the backup sent off-host and verified; apply; checks; finalize. A failure after the
+    reservation leaves the pending record for ``audio_recover``; nothing is rolled back.
+    """
+
+    def __init__(self, spec: dict[str, Any], revision: str | None, storage: dict[str, Path], *, operation: str,
+                 run: Runner = default_run, run_user: Runner | None = None, tools: Path = TOOLS,
+                 system_root: Path = Path("/"), account: tuple[int, int, Path] | None = None,
+                 system_owner: int = 0, answers: Callable[[int], bool] = mpd_answers,
+                 free: Callable[[int], bool] = port_free, sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic):
+        from tool.deployment_state import _REVISION, StateStore, operation_id
+        self.spec = specification(spec)
+        if revision is None:  # Q1: the audio code is the Pi's own tooling commit
+            revision = _checked(run, ["git", "-C", str(tools), "rev-parse", "HEAD"], "Reading the tooling revision").strip()
+        if not isinstance(revision, str) or not _REVISION.fullmatch(revision):
+            raise AudioError("The audio revision must be a full commit hash")
+        operation_id(operation)
+        self.revision, self.operation, self.storage = revision, operation, storage
+        self.run, self.tools, self.system_root, self.system_owner = run, tools, system_root, system_owner
+        self.answers, self.free, self.sleep, self.clock = answers, free, sleep, clock
+        self.production = account is None
+        user = self.spec["user"]
+        if account is None:
+            import pwd
+            entry = pwd.getpwnam(user)
+            account = (entry.pw_uid, entry.pw_gid, Path(entry.pw_dir))
+        self.uid, self.gid, self.home = account
+        self.run_user = run_user or user_runner(user, self.uid, self.gid, self.home)
+        self.config = self.home / ".config/mpdrussoundpi/config.json"
+        self.store = StateStore(storage["state"], owner_uid=os.getuid())
+        self.asset = storage["assets"] / operation
+        self.value: dict[str, Any] | None = None
+        self.previous: dict[str, Any] | None = None
+        self._attempted = False
+
+    # -- read-only ------------------------------------------------------------------------------
+
+    def _linger(self) -> Path:
+        return self.system_root / "var/lib/systemd/linger" / self.spec["user"]
+
+    def preflight(self) -> None:
+        user = self.spec["user"]
+        if self.production:
+            import sys
+            if not sys.platform.startswith("linux") or os.geteuid() != 0:
+                raise AudioError("The audio transaction runs as root on the Pi")
+            import grp
+            if grp.getgrnam("audio").gr_gid not in os.getgrouplist(user, self.gid):
+                raise AudioError(f"{user} is not in the audio group; run install-pi.yml first")
+        state = self.store.status()
+        if state["blocked"] or state["reservation"] is not None:
+            raise AudioError("Another operation holds or blocks the host; nothing was changed")
+        self.previous = state["deployments"].get(self.spec["deployment"], {}).get("committed")
+        head = _checked(self.run, ["git", "-C", str(self.tools), "rev-parse", "HEAD"], "Reading the tooling revision")
+        if head.strip() != self.revision:
+            raise AudioError("The Pi's tooling is not at the requested revision; upgrade the tooling first")
+        source = self.config if self.config.exists() else self.tools / SEED
+        try:
+            raw = source.read_bytes()
+            outputs = [entry for entry in parse_configuration(raw).outputs]
+        except (OSError, ValueError) as error:
+            raise AudioError(f"The audio configuration {source} is not valid: {error}") from None
+        self.config_sha256 = hashlib.sha256(raw).hexdigest()
+        self.seeding = source != self.config
+        value = snapshot(self.home, user, self.uid, source, run=self.run, system_root=self.system_root)
+        found = problems(value)
+        if found:
+            raise AudioError("The audio side is not ours to change: " + "; ".join(found))
+        code, output = self.run(["systemctl", "is-active", *DISTRIBUTION_MPD])
+        if "active" in output.split():
+            raise AudioError("The distribution's mpd.service or mpd.socket runs; run install-pi.yml first")
+        code, output = self.run(["systemctl", "--global", "is-enabled", *PIPEWIRE_ENABLED])
+        states = output.split()
+        if len(states) != len(PIPEWIRE_ENABLED) or any(state != "enabled" for state in states):
+            raise AudioError("PipeWire is not installed and enabled for users; run install-pi.yml first")
+        for entry in outputs:
+            unit = f"mpd_{entry.id}.service"
+            if value["units"]["user"].get(unit) != "active" and not self.free(entry.port):
+                raise AudioError(f"MPD port {entry.port} of {entry.id} is used by something else")
+        size = sum(_tree_size(Path(item["path"])) for item in value["files"] if item["exists"])
+        margin = 64 * 1024**2
+        self.backup_estimate = 2 * size + margin
+        if shutil.disk_usage(self.storage["backups"]).free < 3 * size + margin:
+            raise AudioError("Not enough space on the Pi for the audio backup")
+        self.ports = {entry.id: entry.port for entry in outputs}
+        if self.value is not None and (value["files"] != self.value["files"] or value["units"] != self.value["units"]
+                                       or value.get("enabled") != self.value.get("enabled")):
+            raise AudioError("The audio side changed after the review; nothing was changed")
+        self.value = value
+
+    @property
+    def candidate(self) -> dict[str, Any]:
+        from tool.deployment_state import AUDIO_CANDIDATE
+        return {"kind": AUDIO_CANDIDATE, "revision": self.revision, "user": self.spec["user"],
+                "config_sha256": self.config_sha256}
+
+    def _unchanged(self) -> bool:
+        assert self.value is not None
+        present = all(entry["exists"] for entry in self.value["files"] if entry["component"] in ACTIVATED)
+        return (present and self.previous is not None
+                and self.previous["selection"]["candidate"] == self.candidate)
+
+    def review(self) -> dict[str, Any]:
+        from tool.deployment_compose import encoded
+        import socket
+        if self.value is None:
+            raise AudioError("The audio review needs a preflight")
+        value = self.value
+        components: dict[str, Any] = {}
+        for name in ACTIVATED:
+            entries = [entry for entry in value["files"] if entry["component"] == name]
+            if name in ("configuration", "state"):
+                # Kept when present: calibrated gains and runtime state are never overwritten.
+                components[name] = {"keep" if entry["exists"] else "create": [entry["path"]] for entry in entries}
+            else:
+                components[name] = {
+                    "create": [entry["path"] for entry in entries if not entry["exists"]],
+                    "regenerate": [entry["path"] for entry in entries if entry["exists"]],
+                }
+        if self.seeding:
+            components["configuration"]["seed"] = "reference hardware profile (" + SEED + ")"
+        unchanged = self._unchanged()
+        activated = any(entry["exists"] for entry in value["files"] if entry["component"] in ACTIVATED)
+        mpd_units = [f"mpd_{output}.service" for output in self.ports]
+        again = self._again()
+        plan: dict[str, Any] = {
+            "kind": "audio-activation-review", "host": socket.gethostname(), "operation": self.operation,
+            "deployment": self.spec["deployment"], "user": self.spec["user"], "revision": self.revision,
+            "action": "verify-unchanged" if unchanged else "activate",
+            "mode": "update" if activated else "first-install",
+            "recorded": self.previous is not None,
+            "outputs": dict(self.ports), "config_sha256": self.config_sha256,
+            "components": components, "untouched": list(LATER) + ["docker", "packages"],
+            "units": {"stop": [] if unchanged else sorted(name for name in writer_units(value)
+                                                          if value["units"]["user"].get(name) == "active"),
+                      "start": [] if unchanged else list(PIPEWIRE_UNITS) + mpd_units + list(CONTROL_UNITS) + again},
+            "interruption": "none" if unchanged else INTERRUPTION,
+            "scope": {"offhost_free_bytes_required": self.backup_estimate},
+            "offhost_backup_required": not unchanged, "automatic_rollback": False,
+        }
+        bound = {"plan": plan, "spec": self.spec, "files": value["files"], "units": value["units"],
+                 "enabled": value.get("enabled")}
+        return {"plan": plan, "digest": "sha256:" + hashlib.sha256(encoded(bound)).hexdigest()}
+
+    def _again(self) -> list[str]:
+        """Units outside this transaction that are stopped for the backup and started again."""
+        assert self.value is not None
+        return [AGENT_UNIT] if self.value["units"]["user"].get(AGENT_UNIT) == "active" else []
+
+    def quiescent(self) -> None:
+        assert self.value is not None
+        writers_quiet(self.value, run=self.run, system_root=self.system_root)
+
+    # -- the transaction ------------------------------------------------------------------------
+
+    def execute(self, approve: Callable[[dict[str, Any]], str | None],
+                offhost: Callable[[FileBackup], None]) -> dict[str, Any]:
+        import copy
+        from tool.deployment_compose import private_write
+        from tool.deployment_progress import report
+        if self._attempted:
+            raise AudioError("The audio transaction is one-shot; inspect the pending state before recovery")
+        self.preflight()
+        review = self.review()
+        if approve(copy.deepcopy(review)) != review["digest"]:
+            raise AudioError("The audio transaction was declined; nothing was changed")
+        self.preflight()
+        if self.review() != review:
+            raise AudioError("The audio scope changed after the approval; nothing was changed")
+        self._attempted = True
+        deployment, operation = self.spec["deployment"], self.operation
+        if review["plan"]["action"] == "verify-unchanged":
+            report("Checking the unchanged audio side")
+            return {"event": "unchanged", "operation": operation, "deployment": deployment,
+                    "required": self.checks(routes=False)}
+        report("Preparing the audio code", self.revision[:12])
+        stage_candidate(self.home, self.revision, self.run_user, operation=operation, tools=self.tools)
+        self.asset.mkdir(mode=0o700)
+        private_write(self.asset / "spec.json", self.spec)
+        private_write(self.asset / "review.json", review)
+        private_write(self.storage["evidence"] / (operation + ".intent.json"), review)
+        self.store.begin(deployment, operation, self.candidate, review["digest"], list(CHECKS),
+                         expected_committed=self.previous)
+        self.store.advance(deployment, operation, "inputs-verified")
+        assert self.value is not None
+        reviewed = self.value
+        running = review["plan"]["units"]["stop"]
+        if running:
+            report("Stopping playback", ", ".join(running))
+            # The supervisor first, so it does not restart what is being stopped.
+            ordered = [name for name in (SUPERVISOR_UNIT, META_UNIT) if name in running] + \
+                      [name for name in running if name not in CONTROL_UNITS]
+            _checked(self.run, _user_systemctl(self.spec["user"], "stop", *ordered), "Stopping playback")
+        self.quiescent()
+        current = snapshot(self.home, self.spec["user"], self.uid,
+                           self.config if self.config.exists() else self.tools / SEED,
+                           run=self.run, system_root=self.system_root)
+        if current["files"] != reviewed["files"]:
+            raise AudioError("The audio files changed while playback stopped; restart it with audio-recover")
+        report("Backing up the audio side")
+        backup, record = capture_backup(reviewed, self.storage["backups"], operation, run=self.run,
+                                        system_root=self.system_root, system_owner=self.system_owner,
+                                        record_dir=self.asset)
+        if offhost(backup) is not None:
+            raise AudioError("Off-host verification must raise on failure, not return a status")
+        backup.verify()
+        self.quiescent()
+        private_write(self.storage["evidence"] / (operation + ".backup.json"),
+                      {"operation": operation, "manifest_sha256": backup.manifest_sha256})
+        self.store.advance(deployment, operation, "backup-complete", backup=operation)
+        private_write(self.storage["evidence"] / (operation + ".apply-attempt.json"), review)
+        self.apply()
+        self.store.advance(deployment, operation, "apply-complete")
+        checks = self.checks(routes=True)
+        self.store.advance(deployment, operation, "checks-complete")
+        self.store.finalize(deployment, operation, {"operation": operation, "intent_digest": review["digest"],
+                                                    "invocation": "verified-complete", "required": checks})
+        report("Audio side active", ", ".join(self.ports))
+        return {"event": "complete", "operation": operation, "deployment": deployment, "required": checks,
+                "backup": {"manifest_sha256": backup.manifest_sha256}, "record": record["snapshot_sha256"]}
+
+    def apply(self) -> None:
+        """What the retired ``init,new`` path did, from the staged candidate, as the audio user."""
+        from tool.deployment_progress import report
+        user, uid = self.spec["user"], self.uid
+        venv = self.home / CANDIDATES / self.revision / "venv/bin"
+        config = str(self.config)
+        report("Starting the audio user's service manager")
+        if not self._linger().exists():
+            _checked(self.run, ["loginctl", "enable-linger", user], "Enabling lingering")
+        _checked(self.run, ["systemctl", "start", f"user@{uid}.service"], "Starting the user manager")
+        bus = self.system_root / "run/user" / str(uid) / "bus"
+        deadline = self.clock() + 30
+        while not bus.exists():
+            if self.clock() >= deadline:
+                raise AudioError("The audio user's service manager did not start")
+            self.sleep(1)
+        if self.seeding:
+            report("Writing the audio configuration", "reference hardware profile")
+            _checked(self.run_user, ["mkdir", "-p", "-m", "0700", str(self.config.parent)],
+                     "Creating the audio configuration directory")
+            _checked(self.run_user, ["install", "-m", "0600", str(self.tools / SEED), config],
+                     "Writing the audio configuration")
+            if hashlib.sha256(self.config.read_bytes()).hexdigest() != self.config_sha256:
+                raise AudioError("The written audio configuration differs from the reviewed one")
+        report("Configuring PipeWire")
+        _checked(self.run, _user_systemctl(user, "start", *PIPEWIRE_UNITS), "Starting PipeWire")
+        _checked(self.run_user, [str(venv / "audio-setup"), "--install", "--audio-processor", "pipewire", config],
+                 "audio-setup --install")
+        report("Writing the MPD units", ", ".join(self.ports))
+        _checked(self.run_user, [str(venv / "mpd-setup"), "--install", config], "mpd-setup --install")
+        _checked(self.run_user, [str(venv / "mpd-supervisor"), "--initialize", config], "mpd-supervisor --initialize")
+        _checked(self.run, _user_systemctl(user, "enable", "--now", META_UNIT), "Starting the MPD meta control")
+        _checked(self.run_user, [str(venv / "mpd-setup"), "--restart", config], "Restarting the MPD instances")
+        # Routes and gains are verified once before supervision starts, as the retired path did.
+        report("Checking routes and gains")
+        for attempt in range(ROUTE_ATTEMPTS):
+            code, _ = self.run_user([str(venv / "mpd-supervisor"), "--once", config])
+            if code == 0:
+                break
+            if attempt + 1 == ROUTE_ATTEMPTS:
+                raise AudioError("Routes and gains are not as configured (mpd-supervisor --once failed)")
+            self.sleep(5)
+        _checked(self.run, _user_systemctl(user, "enable", "--now", SUPERVISOR_UNIT), "Starting the supervisor")
+        if self._again():
+            _checked(self.run, _user_systemctl(user, "start", *self._again()), "Starting the playback agent again")
+
+    def checks(self, *, routes: bool) -> dict[str, str]:
+        """Every unit active and each MPD answering; failure reports, it never repairs."""
+        from tool.deployment_progress import report
+        units = [f"mpd_{output}.service" for output in self.ports] + list(CONTROL_UNITS) + self._again()
+        deadline = self.clock() + CHECK_SECONDS
+        while True:
+            states = unit_states(self.spec["user"], self.uid, units, run=self.run)
+            inactive = [name for name in units if states.get(name) != "active"]
+            silent = [output for output, port in self.ports.items() if not self.answers(port)]
+            if (not inactive and not silent) or self.clock() >= deadline:
+                break
+            self.sleep(2)
+        if inactive or silent:
+            report("Audio checks failed", ", ".join(inactive + [f"MPD {name}" for name in silent]))
+            raise AudioError("Audio checks failed: " + ", ".join(
+                [f"{name} not active" for name in inactive] + [f"MPD {name} does not answer" for name in silent]))
+        result = {"units": "passed", "mpd": "passed"}
+        if routes:
+            result["routes"] = "passed"  # verified by apply before the supervisor started
+        return result
+
+
+def recovery_assets(path: Path, operation: str, checksum: str) -> dict[str, Any]:
+    """Read and check the record inside an audio backup (on the controller or the Pi)."""
+    from tool.deployment_channel import portable_backup
+    manifest = portable_backup(path, operation, checksum)
+    entries = {item["path"]: item for item in manifest["entries"] if item["type"] == "file"}
+
+    def value(name: str) -> Any:
+        entry = entries.get(RECORD_SOURCE + "/" + name)
+        if entry is None:
+            raise AudioError("The audio backup lacks its record")
+        return json.loads((path / entry["blob"]).read_bytes())
+    record, spec = value(RECORD_FILE), specification(value("spec.json"))
+    fields = {"schema_version", "kind", "operation", "user", "uid", "manifest_sha256", "sources", "sides",
+              "absent", "active", "enabled", "units", "snapshot_sha256"}
+    if (not isinstance(record, dict) or set(record) != fields or record["kind"] != "audio-backup"
+            or record["operation"] != operation or record["user"] != spec["user"]
+            or record["manifest_sha256"] is not None
+            or {name: manifest["sources"].get(name) for name in record["sources"]} != record["sources"]
+            or not set(record["sources"].values()) | set(record["absent"]) <= set(record["sides"])):
+        raise AudioError("The audio backup's record does not match the backup")
+    return {"record": {**record, "manifest_sha256": checksum}, "spec": spec, "manifest": manifest}
+
+
+def audio_recover(storage: dict[str, Path], deployment: str, operation: str, backup_path: Path | None,
+                  checksum: str | None, approve: Callable[[dict[str, Any]], str | None], *,
+                  run: Runner = default_run, system_root: Path = Path("/"),
+                  system_owner: int = 0) -> dict[str, Any]:
+    """Reviewed recovery of a failed audio transaction; never automatic.
+
+    With the off-host backup: restore it and move aside what the activation created. Without
+    one (the transaction stopped before its backup boundary, so no file changed): start the
+    units that ran before. Either way the pending record is resolved only when they run again.
+    """
+    from uuid import uuid4
+    from tool.deployment_compose import encoded, private_read, private_write
+    from tool.deployment_state import AUDIO_CANDIDATE, AUDIO_RECOVERY_CHECKS, StateStore, identity, operation_id
+    identity(deployment)
+    operation_id(operation)
+    store = StateStore(storage["state"], owner_uid=os.getuid())
+    state = store.status()
+    entry = state["deployments"].get(deployment) or {}
+    pending = entry.get("pending")
+    if pending is None or pending["operation"] != operation or pending["candidate"].get("kind") != AUDIO_CANDIDATE:
+        raise AudioError("Audio recovery needs the failed audio operation that is still pending")
+    if backup_path is None:
+        if (pending["backup"] is not None
+                or (storage["evidence"] / (operation + ".apply-attempt.json")).exists()):
+            raise AudioError("Files may have changed; recover with the off-host backup")
+        assets = storage["assets"] / operation
+        if (assets / RECORD_FILE).exists():
+            record = json.loads(private_read(assets / RECORD_FILE))
+        else:
+            # Stopped before the backup started: only the reviewed snapshot exists.
+            review = json.loads(private_read(assets / "review.json"))
+            record = {"user": pending["candidate"]["user"], "uid": None, "manifest_sha256": None,
+                      "sources": {}, "sides": {}, "absent": [], "enabled": [],
+                      "active": {"user": review["plan"]["units"]["stop"], "system": []},
+                      "units": {"user": review["plan"]["units"]["stop"], "system": []}, "operation": operation}
+        backup = None
+    else:
+        assert checksum is not None
+        found = recovery_assets(backup_path, operation, checksum)
+        record = found["record"]
+        if found["spec"]["deployment"] != deployment:
+            raise AudioError("The backup belongs to another deployment")
+        backup = FileBackup(backup_path.parent, operation, checksum)
+    if record["user"] != pending["candidate"]["user"]:
+        raise AudioError("The recovery record names another audio user")
+    if record.get("uid") is None:
+        import pwd
+        record["uid"] = pwd.getpwnam(record["user"]).pw_uid
+    recovery = str(uuid4())
+    plan: dict[str, Any] = {
+        "kind": "audio-recovery-review", "deployment": deployment, "operation": operation, "recovery": recovery,
+        "backup_manifest_sha256": checksum, "restore": sorted(record["sources"].values()),
+        "move_aside": record["absent"], "start": record["active"], "enable": record.get("enabled", []),
+        "delete_nothing": True, "automatic_rollback": False,
+    }
+    digest = "sha256:" + hashlib.sha256(encoded(plan)).hexdigest()
+    if approve({"plan": plan, "digest": digest}) != digest:
+        raise AudioError("The audio recovery was declined; nothing was changed")
+    if store.status() != state:
+        raise AudioError("The deployment state changed after the approval")
+    private_write(storage["evidence"] / (operation + ".recovery-attempt.json"),
+                  {"review": plan, "review_digest": digest, "original_record": entry})
+    result = recover(record, recovery, storage["restores"], backup=backup, run=run,
+                     system_owner=system_owner, system_root=system_root)
+    private_write(storage["evidence"] / (operation + ".recovery-result.json"), result)
+    if result["checks"] != "passed":
+        raise AudioError("Recovered files are in place but these units did not start: " + ", ".join(result["missing"]))
+    store.resolve_recovery(deployment, operation, {"operation": operation, "review_digest": digest,
+                                                   "required": AUDIO_RECOVERY_CHECKS})
+    return {"event": "recovered", "operation": operation, "recovery": recovery, "required": AUDIO_RECOVERY_CHECKS,
+            "restored": result["restored"], "retained": result["retained"]}

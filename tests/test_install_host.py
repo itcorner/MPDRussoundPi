@@ -39,8 +39,8 @@ class InstallHostTests(unittest.TestCase):
         self.assertEqual(folder, self.base / "musicpi")
         self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
         self.assertEqual(sorted(path.name for path in folder.iterdir()),
-                         ["evidence", "inventory.yaml", "known_hosts", "target.json"])
-        for name in ("known_hosts", "inventory.yaml", "target.json"):
+                         ["audio.json", "evidence", "inventory.yaml", "known_hosts", "target.json"])
+        for name in ("known_hosts", "inventory.yaml", "target.json", "audio.json"):
             self.assertEqual((folder / name).stat().st_mode & 0o777, 0o600, name)
         self.assertEqual((folder / "evidence").stat().st_mode & 0o777, 0o700)
         self.assertEqual((folder / "known_hosts").read_text(), KEY)
@@ -82,6 +82,21 @@ class InstallHostTests(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(install_host.HostError, message):
                 install_host.init(arguments.pop("host"), arguments.pop("address"), arguments.pop("user"), **arguments)
             self.assertFalse((self.base / "musicpi").exists(), message)
+
+    def test_the_audio_specification_is_written_once(self):
+        from tool.deployment_audio import specification as audio_specification
+        folder = install_host.init("musicpi", "192.168.1.105", "musicpi", base=self.base, run=fake_run(),
+                                   confirm=lambda address, value: True)
+        spec = json.loads((folder / "audio.json").read_text())
+        self.assertEqual(audio_specification(spec), {"schema_version": 1, "deployment": "russound-audio",
+                                                     "user": "musicpi"})
+        with self.assertRaisesRegex(install_host.HostError, "already exists"):
+            install_host.add_audio("musicpi", self.base)
+        (folder / "audio.json").unlink()  # a folder from before audio.json existed
+        self.assertEqual(json.loads(install_host.add_audio("musicpi", self.base).read_text()), spec)
+        self.assertEqual((folder / "audio.json").stat().st_mode & 0o777, 0o600)
+        with self.assertRaisesRegex(install_host.HostError, "run 'init' first"):
+            install_host.add_audio("otherpi", self.base)
 
     def test_show_lists_the_paths(self):
         install_host.init("musicpi", "192.168.1.105", "musicpi", base=self.base, run=fake_run(),

@@ -29,6 +29,9 @@ from typing import Any, Callable
 
 from mpdrussoundpi.common.imageregistry import REPOSITORIES
 
+# Same value as tool.deployment_state.AUDIO_CANDIDATE (kept import-free; a test pins it).
+AUDIO_CANDIDATE = "audio-tooling-revision"
+
 logger = logging.getLogger("mpdrussoundpi.cleanup")
 
 COMPONENTS = ("web", "ser2net", "dummy")
@@ -88,6 +91,8 @@ def keep_set(status: dict[str, Any], assets: Path) -> dict[str, str]:
         if not isinstance(selection, dict):
             raise CleanupError(f"Deployment {name} has no committed version; nothing is removed.")
         candidate = selection.get("candidate") if isinstance(selection.get("candidate"), dict) else {}
+        if candidate.get("kind") == AUDIO_CANDIDATE:
+            continue  # the audio side names no images
         current: set[str] = set()
         for image in (candidate.get("images") or {}).values():
             if isinstance(image, dict):

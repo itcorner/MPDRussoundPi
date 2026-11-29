@@ -180,8 +180,9 @@ class AudioRecoveryTests(AudioBackupTests):
 
     RECOVERY = "99999999-2222-4333-8444-555555555555"
 
-    def fake_units(self, states):
-        """systemctl double: start and stop change ``states``; is-active reads it."""
+    def fake_units(self, states, enabled=None):
+        """systemctl double: start/stop change ``states``, enable/disable change ``enabled``."""
+        enabled = set() if enabled is None else enabled
         def run(argv):
             self.calls.append(argv)
             names = [arg for arg in argv if arg.endswith((".service", ".slice"))]
@@ -190,8 +191,14 @@ class AudioRecoveryTests(AudioBackupTests):
                     for name in names:
                         states[name] = "active" if verb == "start" else "inactive"
                     return 0, ""
+            for verb in ("enable", "disable"):
+                if verb in argv:
+                    (enabled.update if verb == "enable" else enabled.difference_update)(names)
+                    return 0, ""
             if "is-active" in argv:
                 return 0, "\n".join(states.get(name, "inactive") for name in names) + "\n"
+            if "is-enabled" in argv:
+                return 0, "\n".join("enabled" if name in enabled else "disabled" for name in names) + "\n"
             return 0, ""
         return run
 

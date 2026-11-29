@@ -1,0 +1,8 @@
+# Used only as GIT_CONFIG_GLOBAL when the audio user clones the root-owned tooling checkout
+# (tool/deployment_audio.py, stage_candidate). Git refuses repositories owned by another user
+# unless a protected configuration names them; since 2.45.1 "git -c" no longer counts there.
+[safe]
+	directory = /opt/mpdrussoundpi-deploy
+	directory = /opt/mpdrussoundpi-deploy/.git
+[advice]
+	defaultBranchName = false
