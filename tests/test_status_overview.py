@@ -127,6 +127,17 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(values["Controls"], "Manual control enabled: transport, gain")
         self.assertEqual(section["level"], "ok")
 
+    def test_the_web_section_lists_the_https_addresses(self):
+        certificate = {"status": "ok", "days_left": 300, "expires_at": "2027-12-30T23:31:20Z",
+                       "names": ["musicpi", "musicpi.local", "192.168.1.105", "192.168.1.97"]}
+        section = overview.web_section(uptime_seconds=5, runtime="container", revision=None, clients=0,
+                                       tls_certificate=certificate)
+        values = {row["label"]: row["value"] for row in section["rows"]}
+        self.assertEqual(values["HTTPS addresses"], "musicpi, musicpi.local, 192.168.1.105, 192.168.1.97")
+        plain = overview.web_section(uptime_seconds=5, runtime="container", revision=None, clients=0,
+                                     tls_certificate={"status": "ok", "days_left": 300, "expires_at": "2027-12-30T23:31:20Z"})
+        self.assertNotIn("HTTPS addresses", [row["label"] for row in plain["rows"]])
+
     def test_sections_carry_machine_readable_facts(self):
         # Read by the guided setup's results (config_setup.js); they repeat what the rows say.
         config = {"controllers": [{"id": 1, "zone_count": 6}], "zones": []}

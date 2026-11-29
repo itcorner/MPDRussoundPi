@@ -13,6 +13,13 @@ requested ones, or when it expires within ``--renew-days``. It always refreshes
 the public download directory. It prints a JSON report and exits 0 on success,
 also when nothing changed.
 
+With ``--detect-addresses`` the addresses are the Pi's current private IPv4
+addresses on its network interfaces (Ethernet and Wi-Fi, never Docker bridges);
+the ``--ip`` values are only the fallback when none is found. A missing address is
+*added* to the certificate at once, while one that disappeared (a Wi-Fi drop) stays
+until the regular renewal, so a flapping connection does not re-issue and restart
+the proxy each time (network relocation idea, aspect 9).
+
 Layout below ``--dir``::
 
     ca/ca.key        root:root 0400  - never leaves the Pi
@@ -210,11 +217,48 @@ def issue_server(directory: Path, dns: list[str], ips: list[str], days: int, gid
     _write(directory / "server.crt", cert, 0o644)
 
 
-def renewal_reason(directory: Path, dns: list[str], ips: list[str], renew_days: int) -> str | None:
+INTERFACE = re.compile(r"(eth|wlan|end|enp|enx|wlp|wlx)[0-9a-z]*")
+
+
+def detected_addresses(permit_ip: list[str]) -> list[str]:
+    """The private IPv4 addresses of the Pi's Ethernet and Wi-Fi interfaces (``ip -j``), in the CA's ranges."""
+    result = subprocess.run(["ip", "-j", "-4", "address", "show", "scope", "global"],
+                            capture_output=True, text=True, timeout=10)
+    if result.returncode:
+        return []
+    networks = [ipaddress.ip_network(item) for item in permit_ip]
+    found: set[str] = set()
+    try:
+        interfaces = json.loads(result.stdout or "[]")
+    except ValueError:
+        return []
+    for interface in interfaces if isinstance(interfaces, list) else []:
+        name = interface.get("ifname") if isinstance(interface, dict) else None
+        if not isinstance(name, str) or not INTERFACE.fullmatch(name):
+            continue
+        for item in interface.get("addr_info") or []:
+            local = item.get("local") if isinstance(item, dict) else None
+            try:
+                address = ipaddress.ip_address(local)
+            except ValueError:
+                continue
+            if address.version == 4 and any(address in network for network in networks):
+                found.add(str(address))
+    return sorted(found)
+
+
+def renewal_reason(directory: Path, dns: list[str], ips: list[str], renew_days: int, *,
+                   add_only: bool = False) -> str | None:
+    """Why a new server certificate is needed; with ``add_only`` extra addresses in it are fine."""
     cert, key = directory / "server.crt", directory / "server.key"
     if not cert.exists() or not key.exists():
         return "no server certificate"
-    if san(cert) != (set(dns), set(ips)):
+    have_dns, have_ips = san(cert)
+    if have_dns != set(dns):
+        return "names changed"
+    if add_only and not set(ips) <= have_ips:
+        return "address added"
+    if not add_only and have_ips != set(ips):
         return "names changed"
     if not _ok("x509", "-in", str(cert), "-noout", "-checkend", str(renew_days * 86400)):
         return f"expires within {renew_days} days"
@@ -342,8 +386,19 @@ def ensure(args: argparse.Namespace) -> dict[str, object]:
         check_within(dns, ips, permit_dns, permit_ip)
         create_ca(directory, f"{args.label} local CA {datetime.now(timezone.utc):%Y-%m-%d}", permit_dns, permit_ip)
         report["ca_created"] = True
-    reason = renewal_reason(directory, dns, ips, args.renew_days)
+    detect = bool(getattr(args, "detect_addresses", False))
+    if detect:
+        # The current addresses; the play's --ip values only when none is found (e.g. no network yet).
+        ips = detected_addresses(permit_ip) or ips
+        if not dns and not ips:
+            raise TlsError("No address found and none given")
+    reason = renewal_reason(directory, dns, ips, args.renew_days, add_only=detect)
     if reason:
+        if reason == "address added":
+            # Keep the addresses it already has (a dropped Wi-Fi comes back); the regular renewal
+            # issues for the current addresses only.
+            ips = sorted(set(ips) | san(directory / "server.crt")[1])
+        check_within(dns, ips, permit_dns, permit_ip)
         issue_server(directory, dns, ips, args.days, gid)
         report.update(server_issued=True, reason=reason)
     elif gid is not None and (directory / "server.key").stat().st_gid != gid:
@@ -365,6 +420,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--dir", required=True)
     run.add_argument("--dns", action="append", default=[], help="server name (repeat)")
     run.add_argument("--ip", action="append", default=[], help="server address (repeat)")
+    run.add_argument("--detect-addresses", action="store_true",
+                     help="use the Pi's current Ethernet and Wi-Fi addresses; --ip only as the fallback")
     run.add_argument("--permit-dns", action="append", help="CA name constraint (repeat; default: the --dns names)")
     run.add_argument("--permit-ip", action="append", help="CA address constraint in CIDR (repeat; default: private ranges)")
     run.add_argument("--days", type=int, default=SERVER_DAYS)

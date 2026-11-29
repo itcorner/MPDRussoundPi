@@ -237,7 +237,17 @@ is whether any of it may fail quietly in the meantime. A hotspot also adds its
 own subnet (for example the one that Comitup documents, `10.41.0.0/24`), which
 must stay clear of the Docker ranges.
 
-### 9. Web UI certificate follows the addresses (proposed 2026-11-29)
+### 9. Web UI certificate follows the addresses (implemented 2026-11-29)
+
+**Implemented** as below, with one change: point 4 stays a restart. `web_tls.py`
+already records why: Caddy 2.6 skips a reload whose configuration is unchanged
+(the new certificate would never be served) and a forced reload panicked with
+open event streams. Because only a new address re-issues, the one-second restart
+is rare. `--detect-addresses` reads `ip -j -4 address show scope global` and keeps
+`eth*`, `wlan*`, `end*`, `enp*`, `enx*`, `wlp*`, `wlx*` addresses in the CA's
+private ranges; on the fresh card it found exactly `192.168.1.97` and
+`192.168.1.105` (Docker bridges ignored). The Status page's web section lists the
+names and addresses as "HTTPS addresses".
 
 Item 11. The certificate authority stays the same for the life of the
 installation, so a new server certificate needs no new trust on any device;

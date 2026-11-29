@@ -84,7 +84,7 @@ class WebTlsTemplateTests(unittest.TestCase):
         self.assertIn("Type=oneshot", service)
         self.assertIn("ReadWritePaths=/etc/mpdrussoundpi-web-tls", service)
         timer = render("web-tls-renew.timer.j2")
-        for line in ("OnCalendar=daily", "Persistent=true", "WantedBy=timers.target"):
+        for line in ("OnCalendar=*:0/5", "Persistent=true", "WantedBy=timers.target"):
             self.assertIn(line, timer)
 
 

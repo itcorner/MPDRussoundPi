@@ -124,6 +124,9 @@ def web_section(*, uptime_seconds: int, runtime: str, revision: str | None, clie
     https = certificate_row(tls_certificate, "HTTPS certificate") if tls_certificate else None
     if https is not None:
         rows.append(https)
+        names = [_clean(name, 64) for name in (tls_certificate or {}).get("names") or []]
+        if any(names):
+            rows.append(_row("HTTPS addresses", ", ".join(name for name in names if name)))
     origin = (published[1] + (f" {version}" if published[1] != "Development image" else "")) if published else (
         "local build" if build_source == "local" else None)
     tail = " · ".join(part for part in (origin, reported[:7] if reported else None) if part)

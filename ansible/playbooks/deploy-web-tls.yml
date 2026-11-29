@@ -94,7 +94,7 @@
       ansible.builtin.set_fact:
         web_tls_ensure_args: >-
           {{
-            ['ensure', '--dir', web_tls_dir, '--key-group', 'caddy',
+            ['ensure', '--dir', web_tls_dir, '--key-group', 'caddy', '--detect-addresses',
              '--days', web_tls_server_days | string, '--renew-days', web_tls_renew_days | string,
              '--https-url', 'https://' ~ web_tls_dns_names[0]
                ~ ('' if web_tls_https_port == 443 else ':' ~ web_tls_https_port) ~ '/']
