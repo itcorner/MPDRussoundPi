@@ -474,6 +474,55 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
             raise ChannelError("Unexpected deployment response; inspect target state without retrying")
 
 
+def plan_mismatches(plan: Any, expected: Any, path: str = "") -> list[str]:
+    """Where ``plan`` differs from ``expected`` (the installer's expectation of a review).
+
+    A mapping is matched key by key (keys the expectation does not name are free); ``None``
+    means the key must be absent or null; a ``"*"`` key applies its mapping to every child of
+    that mapping (keys a child does not have are fine); anything else must be equal.
+    """
+    if isinstance(expected, dict):
+        if not isinstance(plan, dict):
+            return [f"{path or 'plan'}: expected a mapping"]
+        found: list[str] = []
+        for key, value in expected.items():
+            if key == "*":
+                for name, child in plan.items():
+                    if isinstance(child, dict) and isinstance(value, dict):
+                        found += plan_mismatches({k: v for k, v in child.items() if k in value},
+                                                 {k: v for k, v in value.items() if k in child}, f"{path}.{name}".lstrip("."))
+                continue
+            here = f"{path}.{key}".lstrip(".")
+            if value is None:
+                if plan.get(key) is not None:
+                    found.append(f"{here}: expected none, the review has {json.dumps(plan.get(key))[:120]}")
+            elif key not in plan:
+                found.append(f"{here}: missing in the review")
+            else:
+                found += plan_mismatches(plan[key], value, here)
+        return found
+    return [] if plan == expected else [f"{path}: expected {json.dumps(expected)[:120]}, the review has {json.dumps(plan)[:120]}"]
+
+
+def expected_approval(review: dict[str, Any], expectation: dict[str, Any]) -> str | None:
+    """The digest when the review is exactly what the installer expects; else None (ask the user).
+
+    Used for a first installation only (tool.install_pi): nothing runs that could be interrupted,
+    and the user chose the release when starting the installer. The plan is still printed and
+    kept in the evidence, and the approval stays bound to its digest.
+    """
+    mismatches = plan_mismatches(review.get("plan"), expectation.get("plan"))
+    if mismatches:
+        # The plan follows with the usual question (interactive).
+        print("The review differs from what the installer expects, so you approve it yourself:")
+        for line in mismatches:
+            print("  - " + line)
+        return None
+    print(json.dumps(review["plan"], indent=2))
+    print(f"Approved automatically: {expectation.get('reason', 'the review is exactly as expected')}.")
+    return review["digest"]
+
+
 def interactive(review: dict[str, Any]) -> str | None:
     print(json.dumps(review["plan"], indent=2))
     if "selection" in review["plan"] and review["plan"].get("action") != "verify-unchanged-pin":
@@ -544,8 +593,13 @@ def remote(args: argparse.Namespace, request: dict[str, Any], *,
             timer = threading.Timer(timeout_seconds, process.kill)
             timer.start()
             try:
+                expectation = (json.loads(private_read(args.expect))
+                               if getattr(args, "expect", None) is not None else None)
+
                 def approved(review: dict[str, Any]) -> str | None:
                     print(f"SSH target: {args.user}@{args.host}:{args.port}; strict reviewed host trust")
+                    if expectation is not None and expected_approval(review, expectation) is not None:
+                        return review["digest"]
                     return interactive(review)
                 result = controller(Channel(process.stdout, process.stdin), request, evidence, approved,
                                     bundle=args.bundle, recovery=args.backup,
@@ -591,6 +645,9 @@ def main() -> int:
                                            "the review shows it)")
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--backup-sha256")
+    parser.add_argument("--expect", type=Path,
+                        help="approve the review without asking when it matches this private JSON expectation "
+                             "(tool.install_pi, first installation only); otherwise ask as usual")
     parser.add_argument("--verbose", action="store_true",
                         help="Show the time each step took and its details (sizes, checks) in the progress lines")
     parser.add_argument("--controller-timeout-seconds", type=int,

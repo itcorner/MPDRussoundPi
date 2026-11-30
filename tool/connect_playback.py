@@ -41,7 +41,8 @@ class ConnectError(RuntimeError):
 
 class Connection:
     def __init__(self, host: str, *, base: Path = BASE, verbose: bool = False,
-                 run: Callable[..., Any] = subprocess.run, say: Callable[[str], None] | None = None) -> None:
+                 run: Callable[..., Any] = subprocess.run, say: Callable[[str], None] | None = None,
+                 expect: list[str] | None = None) -> None:
         self.folder = folder(host, base)
         if not (self.folder / "inventory.yaml").is_file():
             raise ConnectError(f"No files for {host}; run 'python -m tool.install_host init' first")
@@ -50,7 +51,8 @@ class Connection:
         self.spec_file, self.audio_file = self.folder / "target.json", self.folder / "audio.json"
         if not self.audio_file.is_file():
             raise ConnectError("audio.json is missing; run 'python -m tool.install_host audio' and audio-deploy first")
-        self.verbose, self.run = verbose, run
+        # The installer's expectation of the review (``--expect``); the command itself always asks.
+        self.verbose, self.run, self.expect = verbose, run, expect or []
         self.say = say or (lambda line: print(f"[{time.strftime('%H:%M:%S')}] {line}", file=sys.stderr, flush=True))
 
     def compose_on_pi(self) -> dict[str, str]:
@@ -96,11 +98,11 @@ class Connection:
                    str(PLAYS / "deploy-updater.yml"), "-e", f"updater_target_spec={self.spec_file}",
                    "-e", f"updater_audio_spec={self.audio_file}"],
                   "deploy-updater.yml did not complete; fix the cause it names, then run the same command again")
-        self.say("Applying the connection as a reviewed update (approve it below)")
+        self.say("Applying the connection as a reviewed update" + ("" if self.expect else " (approve it below)"))
         self.step([str(BIN / "python"), "-m", "tool.deployment_operator", "deploy", "--host", self.address,
                    "--user", self.user, "--known-hosts", str(self.folder / "known_hosts"),
                    "--spec", str(self.spec_file), "--evidence", str(self.folder / "evidence")]
-                  + (["--verbose"] if self.verbose else []),
+                  + (["--verbose"] if self.verbose else []) + self.expect,
                   "The update did not complete; keep the evidence folder and read its message")
         self.say("The playback page is connected")
 
