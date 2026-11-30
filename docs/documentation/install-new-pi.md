@@ -177,8 +177,9 @@ The installer ends with the address and the command to reset the admin password 
    page leads to the guided setup (`/setup`, without the menu until it is saved).
    Its first step sets the **administrator password**: whoever opens the setup
    first sets it, so do not leave a new installation waiting on a shared
-   network. Then enter the controllers, name the zones and inputs, review and
-   save. The last step shows what the Pi observed since saving: gateway,
+   network. Then enter the controllers, name the zones and inputs, choose the
+   radio station each playback output starts with (or skip it and choose later
+   on the Playback page), review and save. Nothing plays before that. The last step shows what the Pi observed since saving: gateway,
    controller, playback agent and audio readiness, each with its age.
 3. Check the update channel on the Status page. To run the setup again later,
    sign in (admin mode) and use **Run the guided setup again** at the bottom

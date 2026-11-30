@@ -36,7 +36,13 @@ also untouched.
 `config.json` describes the hardware, the MPD instances (outputs) and the seed
 station list. The agent and supervisor only read it, so `config_revision`
 changes only when an admin edits it. The
-[seed configuration](../../mpdrussoundpi/russound/config.json) shows every option:
+[seed configuration](../../mpdrussoundpi/russound/config.json) is the reference
+profile a new installation starts with; since 2026-11-30 it names no
+`default_station`, so nothing plays until stations are chosen (in the guided
+setup's "Radio stations" step or on the Playback page). Its `stations`, the
+initial favorites, are five TuneIn stations: Radio 88.6, ORF Hitradio Ö3, ORF
+Radio Wien, LoungeFM Wien and ENERGY ÖSTERREICH. Every option, with the optional
+`default_station` set and a plain URL station:
 
 ```json
 {
@@ -51,8 +57,7 @@ changes only when an admin edits it. The
   "stations": [
     { "key": "radio886", "name": "Radio 88.6", "type": "url",
       "url": "https://edge85.streamonkey.net/radio886-onair/stream/mp3?aggregator=886Website" },
-    { "key": "tunein:s8235", "name": "ORF Radio FM4", "type": "tunein", "station_id": "s8235" },
-    { "key": "tunein:s8007", "name": "ORF Hitradio OE3", "type": "tunein", "station_id": "s8007" }
+    { "key": "tunein:s8007", "name": "ORF Hitradio Ö3", "type": "tunein", "station_id": "s8007" }
   ]
 }
 ```

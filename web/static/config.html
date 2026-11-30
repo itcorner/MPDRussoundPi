@@ -48,6 +48,17 @@
           <label class="config-check"><input id="setupPasswordShort" type="checkbox" />
             <span>Allow a short password such as a PIN (weaker)</span></label>
         </form>
+        <div id="setupStations" class="setup-stations" hidden>
+          <div id="setupStationList" class="setup-station-list"></div>
+          <form id="setupStationSearch" class="setup-station-search">
+            <label class="field config-name-field">Find more stations on TuneIn
+              <input id="setupStationQuery" type="search" minlength="2" maxlength="80" autocomplete="off" placeholder="Station name" />
+            </label>
+            <button class="power-button is-off setup-nav-button" type="submit">Search</button>
+          </form>
+          <ul id="setupStationResults" class="setup-station-results"></ul>
+          <button id="setupStationsSkip" class="setup-leave" type="button">Skip, choose later on the Playback page</button>
+        </div>
         <div id="setupReview" class="setup-review" hidden></div>
         <ul id="setupResults" class="setup-results" aria-live="polite" hidden></ul>
         <div class="setup-nav">

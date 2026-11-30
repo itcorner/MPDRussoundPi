@@ -17,6 +17,7 @@ const SETUP_STEPS = [
   { id: "controllers", label: "Controllers" },
   { id: "zones", label: "Zones" },
   { id: "inputs", label: "Inputs" },
+  { id: "stations", label: "Radio stations" },
   { id: "review", label: "Review and save" },
 ];
 
@@ -59,6 +60,13 @@ function setupStepText(step, context) {
       ] : [
         "Enable the inputs you use and name the source on each one.",
         "No playback outputs are known yet, so leave the stream mapping on Not mapped; you can map inputs later.",
+      ];
+    case "stations":
+      return context.playbackOutputs > 0 ? [
+        "Choose the radio station each playback output starts with, from the favorites or a TuneIn search. Nothing plays until you choose.",
+        "The stations start when you save the setup. You can skip this and choose them later on the Playback page.",
+      ] : [
+        "No playback outputs are connected yet, so there is nothing to choose. Stations are chosen later on the Playback page.",
       ];
     case "review":
       return ["Check the summary. Save stores the configuration; it does not switch anything on."];
@@ -116,6 +124,79 @@ function outputLabel(binding, outputs) {
 }
 
 // The review: what will be saved and, for an existing configuration, what it changes.
+// ---------------------------------------------------------------- radio stations (first start)
+
+// The outputs the setup can start a station on: per agent that allows choosing a favorite.
+function stationOutputs(playback) {
+  const outputs = [];
+  for (const agent of playback?.agents || []) {
+    const snapshot = agent.snapshot;
+    if (agent.status !== "ok" || !snapshot || !(agent.write_operations || []).includes("select_favorite")) continue;
+    for (const output of snapshot.outputs || []) {
+      const selection = output.selection || {};
+      outputs.push({
+        agent_id: agent.agent_id, output_id: output.id, label: output.label || output.id,
+        current: selection.key || selection.station_id ? { key: selection.key, name: selection.station_name || selection.label || selection.key } : null,
+        tunein: (agent.write_operations || []).includes("set_tunein_station"),
+      });
+    }
+  }
+  return outputs;
+}
+
+function stationFavorites(playback, agentId) {
+  const agent = (playback?.agents || []).find((item) => item.agent_id === agentId);
+  return (agent?.snapshot?.favorites?.stations || []).map((item) => ({ key: item.key, name: item.name || item.key }));
+}
+
+// The operation that makes ``output`` play ``choice`` (null when nothing changes), with the revisions
+// of the current snapshot. Choices: keep, none (stop), favorite {key}, tunein {id, name}.
+function stationOperation(playback, output, choice, key) {
+  const agent = (playback?.agents || []).find((item) => item.agent_id === output.agent_id);
+  const current = (agent?.snapshot?.outputs || []).find((item) => item.id === output.output_id);
+  if (!agent?.snapshot || !current || !choice || choice.kind === "keep") return null;
+  if (choice.kind === "none" && !output.current) return null;
+  if (choice.kind === "favorite" && output.current?.key === choice.key) return null;
+  const body = { action: { none: "stop", favorite: "select_favorite", tunein: "set_tunein_station" }[choice.kind],
+    expected_config_revision: agent.snapshot.config_revision, expected_control_revision: current.control_revision,
+    idempotency_key: key };
+  if (!body.action) return null;
+  if (choice.kind === "favorite") body.key = choice.key;
+  if (choice.kind === "tunein") Object.assign(body, { station_id: choice.id, station_name: choice.name });
+  return { path: `/api/playback/agents/${encodeURIComponent(output.agent_id)}/outputs/${encodeURIComponent(output.output_id)}/operations`, body };
+}
+
+function choiceText(output, choice) {
+  if (!choice || choice.kind === "keep") return output.current ? `keeps ${output.current.name}` : "no station";
+  if (choice.kind === "none") return output.current ? `stops ${output.current.name}` : "no station";
+  return choice.name;
+}
+
+function stationReviewLines(stations) {
+  if (!stations || !stations.outputs.length) return ["No playback outputs: nothing to choose."];
+  if (stations.skipped) return ["Skipped: choose them later on the Playback page."];
+  return stations.outputs.map((output) => `${output.label}: ${choiceText(output, stations.choices[`${output.agent_id}/${output.output_id}`])}`);
+}
+
+// The result row of the stations: states of the operations sent after saving.
+function stationResult(stations, outcomes) {
+  const label = "Radio stations";
+  if (!stations || !stations.outputs.length) return { id: "stations", label, state: "skipped", detail: "No playback outputs are connected." };
+  if (stations.skipped) return { id: "stations", label, state: "skipped", detail: "Skipped: choose them on the Playback page." };
+  const sent = Object.entries(outcomes || {});
+  if (!sent.length) return { id: "stations", label, state: "skipped", detail: "Nothing to change." };
+  const failed = sent.filter(([, item]) => ["failed", "expired", "superseded", "outcome_unknown", "error"].includes(item.status));
+  if (failed.length) {
+    return { id: "stations", label, state: "fail",
+      detail: failed.map(([, item]) => `${item.label}: ${item.message || item.status}`).join("; ") + ". Choose them on the Playback page." };
+  }
+  if (sent.some(([, item]) => item.status !== "applied")) {
+    return { id: "stations", label, state: "pending", detail: "Selecting the stations…" };
+  }
+  return { id: "stations", label, state: "pass",
+    detail: sent.map(([, item]) => `${item.label}: ${item.text}`).join(", ") + " selected." };
+}
+
 function setupReview(model, baseline) {
   const fields = model.fields;
   const sections = [];
@@ -137,6 +218,7 @@ function setupReview(model, baseline) {
     title: `Inputs (${sources.length})`,
     lines: sources.map((source) => `${source.name} (input ${source.id}), ${outputLabel(source.playback_output, model.outputs)}`),
   });
+  if (model.stations) sections.push({ title: "Radio stations", lines: stationReviewLines(model.stations) });
 
   const impact = [];
   if (baseline.firstSetup) {
@@ -239,7 +321,8 @@ function setupResults(overview, savedAt) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { SETUP_STEPS, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults };
+  module.exports = { SETUP_STEPS, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults,
+    stationOutputs, stationFavorites, stationOperation, stationReviewLines, stationResult };
 }
 
 if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
@@ -251,6 +334,14 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   const error = document.getElementById("setupError");
   const review = document.getElementById("setupReview");
   const passwordForm = document.getElementById("setupPassword");
+  const stationsPanel = document.getElementById("setupStations");
+  const stationList = document.getElementById("setupStationList");
+  const stationSearch = document.getElementById("setupStationSearch");
+  const stationResults = document.getElementById("setupStationResults");
+  let playback = null;       // /api/playback when the stations step was shown
+  let stations = null;       // {outputs, choices, skipped, found}
+  let outcomes = {};         // the station operations after saving, by output
+  let lastOverview = null;
   const back = document.getElementById("setupBack");
   const next = document.getElementById("setupNext");
   const leave = document.getElementById("setupLeave");
@@ -285,6 +376,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     outputs: configPayload?.playback_outputs || [],
     dirty: hasUnsavedChanges,
     password: passwordFields(),
+    stations,
   });
 
   const context = () => ({
@@ -292,6 +384,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     managed: [configPayload?.effective_backend?.host?.source, configPayload?.effective_backend?.port?.source,
       configPayload?.effective_backend?.mode?.source].includes("environment"),
     outputs: (configPayload?.playback_outputs || []).length,
+    playbackOutputs: stations ? stations.outputs.length : 0,
   });
 
   function paragraphs(container, lines) {
@@ -331,6 +424,128 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     review.replaceChildren(...nodes);
   }
 
+  const outputKey = (output) => `${output.agent_id}/${output.output_id}`;
+  const randomKey = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  async function loadStations() {
+    try {
+      const response = await apiFetch("/api/playback");
+      playback = response.ok ? await response.json() : null;
+    } catch {
+      playback = null;
+    }
+    const outputs = stationOutputs(playback);
+    stations = { outputs, choices: stations?.choices || {}, skipped: stations?.skipped || false, found: stations?.found || [] };
+    if (step === "stations") render(false);
+  }
+
+  function renderStations() {
+    const outputs = stations?.outputs || [];
+    stationSearch.hidden = !outputs.some((output) => output.tunein);
+    stationList.replaceChildren(...outputs.map((output) => {
+      const row = document.createElement("label");
+      row.className = "field setup-station-row";
+      row.append(document.createTextNode(output.label));
+      const select = document.createElement("select");
+      const options = [];
+      if (output.current) options.push(["keep", `Keep: ${output.current.name}`]);
+      options.push(["none", "No station"]);
+      for (const favorite of stationFavorites(playback, output.agent_id)) options.push([`favorite:${favorite.key}`, favorite.name]);
+      if (output.tunein) for (const found of stations.found) options.push([`tunein:${found.id}`, `${found.name} (TuneIn)`]);
+      for (const [value, text] of options) select.add(new Option(text, value));
+      const choice = stations.choices[outputKey(output)];
+      select.value = !choice ? (output.current ? "keep" : "none")
+        : choice.kind === "favorite" ? `favorite:${choice.key}` : choice.kind === "tunein" ? `tunein:${choice.id}` : choice.kind;
+      select.addEventListener("change", () => {
+        const [kind, ...rest] = select.value.split(":");
+        const value = rest.join(":");
+        const favorite = stationFavorites(playback, output.agent_id).find((item) => item.key === value);
+        const found = stations.found.find((item) => item.id === value);
+        stations.choices[outputKey(output)] = kind === "favorite" ? { kind, key: value, name: favorite?.name || value }
+          : kind === "tunein" ? { kind, id: value, name: found?.name || value } : { kind };
+        stations.skipped = false;
+      });
+      row.append(select);
+      return row;
+    }));
+  }
+
+  async function searchStations(event) {
+    event.preventDefault();
+    const query = document.getElementById("setupStationQuery").value.trim();
+    stationResults.replaceChildren();
+    try {
+      const response = await apiFetch(`/api/playback/catalogs/tunein/search?q=${encodeURIComponent(query)}`);
+      const body = await response.json();
+      if (!response.ok) {
+        showError(body?.error?.message || "The TuneIn search is unavailable.");
+        return;
+      }
+      showError("");
+      const found = (body.stations || []).slice(0, 8);
+      if (!found.length) stationResults.append(Object.assign(document.createElement("li"), { textContent: "No station found." }));
+      for (const item of found) {
+        const entry = document.createElement("li");
+        const add = Object.assign(document.createElement("button"), { type: "button", className: "setup-leave", textContent: "Add to the list" });
+        add.addEventListener("click", () => {
+          if (!stations.found.some((other) => other.id === item.id)) stations.found.push({ id: item.id, name: item.name });
+          renderStations();
+          add.disabled = true;
+        });
+        entry.append(document.createTextNode(`${item.name}${item.description ? ` – ${item.description}` : ""} `), add);
+        stationResults.append(entry);
+      }
+    } catch {
+      showError("The TuneIn search is unavailable. Check the connection and retry.");
+    }
+  }
+
+  // After saving: one operation per output that changes, one after another (each needs the
+  // current revisions), each followed until it ends. Results show the outcome.
+  async function applyStations() {
+    outcomes = {};
+    if (!stations || stations.skipped) return;
+    for (const output of stations.outputs) {
+      const choice = stations.choices[outputKey(output)];
+      let fresh = null;
+      try {
+        const response = await apiFetch("/api/playback");
+        fresh = response.ok ? await response.json() : null;
+      } catch {
+        fresh = null;
+      }
+      const operation = stationOperation(fresh, output, choice, randomKey());
+      if (!operation) continue;
+      const key = outputKey(output);
+      outcomes[key] = { label: output.label, text: choiceText(output, choice), status: "queued" };
+      renderAllResults();
+      try {
+        const response = await apiFetch(operation.path, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(operation.body) });
+        const body = await response.json();
+        if (response.status !== 202) throw new Error(body?.error?.message || `refused (${response.status})`);
+        const identity = body.operation?.id;
+        const started = Date.now();
+        let status = body.operation?.status || "queued";
+        while (!["applied", "failed", "expired", "superseded", "outcome_unknown"].includes(status) && Date.now() - started < 30000) {
+          await new Promise((resolve) => window.setTimeout(resolve, 1000));
+          const poll = await apiFetch(`/api/playback/agents/${encodeURIComponent(output.agent_id)}/operations/${encodeURIComponent(identity)}`);
+          status = (await poll.json())?.operation?.status || status;
+        }
+        outcomes[key].status = ["applied", "failed", "expired", "superseded", "outcome_unknown"].includes(status) ? status : "outcome_unknown";
+      } catch (problem) {
+        Object.assign(outcomes[key], { status: "error", message: problem.message || "the request failed" });
+      }
+      renderAllResults();
+    }
+    renderAllResults();
+  }
+
+  function renderAllResults() {
+    if (step !== "done") return;
+    renderResults([...setupResults(lastOverview, savedAt ?? NaN), stationResult(stations, outcomes)]);
+  }
+
   function renderResults(results) {
     resultList.replaceChildren(...results.map((result) => {
       const item = document.createElement("li");
@@ -365,7 +580,8 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     if (savedAt === null && Number.isFinite(serverNow)) {
       savedAt = savedClientAt + (serverNow - Date.now());  // the save in the Pi's clock
     }
-    renderResults(setupResults(overview, savedAt ?? NaN));
+    lastOverview = overview;
+    renderAllResults();
     resultTimer = window.setTimeout(pollResults, RESULT_POLL_MS);
   }
 
@@ -394,6 +610,11 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     review.hidden = step !== "review";
     resultList.hidden = step !== "done";
     passwordForm.hidden = step !== "password";
+    stationsPanel.hidden = step !== "stations";
+    if (step === "stations") {
+      if (stations === null) loadStations();
+      renderStations();
+    }
     if (step === "review") renderReview();
     back.hidden = index <= 0 || (index === 2 && passwordDone);  // never back into a password already set
     next.hidden = step === "review";
@@ -513,9 +734,16 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
       step = "done";
       savedClientAt = Date.now();
       savedAt = null;
+      lastOverview = null;
       renderResults(setupResults(null, NaN).slice(0, 1));
       render();
       pollResults();
+      applyStations();
+    });
+    stationSearch.addEventListener("submit", searchStations);
+    document.getElementById("setupStationsSkip").addEventListener("click", () => {
+      if (stations) stations.skipped = true;
+      move(1);
     });
     // Edits on the review step (e.g. after a failed save) update the summary.
     document.addEventListener("input", () => { if (step === "review") renderReview(); });

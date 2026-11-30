@@ -3200,6 +3200,36 @@ input[type="range"] {
   margin: 0.2rem 0 0.6rem;
 }
 
+.setup-stations {
+  display: grid;
+  gap: 0.8rem;
+  margin: 0.2rem 0 0.6rem;
+}
+
+.setup-station-list {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+
+.setup-station-search {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.setup-station-search .field {
+  flex: 1 1 14rem;
+}
+
+.setup-station-results {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
 .setup-again {
   margin: 0;
   text-align: center;
