@@ -36,7 +36,6 @@
             "label": "Stereo Front",
             "port": 6601,
             "sink": "stereo_front",
-            "default_station": "radio886",
             "default_gain_db": -7.1
         },
         {
@@ -50,7 +49,6 @@
             "label": "Stereo Rear",
             "port": 6603,
             "sink": "stereo_rear",
-            "default_station": "tunein:s8007",
             "default_gain_db": -0.6
         }
     ],

@@ -36,7 +36,11 @@ also untouched.
 `config.json` describes the hardware, the MPD instances (outputs) and the seed
 station list. The agent and supervisor only read it, so `config_revision`
 changes only when an admin edits it. The
-[seed configuration](../../mpdrussoundpi/russound/config.json) shows every option:
+[seed configuration](../../mpdrussoundpi/russound/config.json) is the reference
+profile a new installation starts with; since 2026-11-30 it names no
+`default_station`, so nothing plays until stations are chosen (in the guided
+setup's "Radio stations" step or on the Playback page). Every option, with the
+optional `default_station` set:
 
 ```json
 {
