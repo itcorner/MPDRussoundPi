@@ -36,7 +36,6 @@
             "label": "Stereo Front",
             "port": 6601,
             "sink": "stereo_front",
-            "default_station": "radio886",
             "default_gain_db": -7.1
         },
         {
@@ -50,28 +49,39 @@
             "label": "Stereo Rear",
             "port": 6603,
             "sink": "stereo_rear",
-            "default_station": "tunein:s8007",
             "default_gain_db": -0.6
         }
     ],
     "stations": [
         {
-            "key": "radio886",
+            "key": "tunein:s25744",
             "name": "Radio 88.6",
-            "type": "url",
-            "url": "https://edge85.streamonkey.net/radio886-onair/stream/mp3?aggregator=886Website"
-        },
-        {
-            "key": "tunein:s8235",
-            "name": "ORF Radio FM4",
             "type": "tunein",
-            "station_id": "s8235"
+            "station_id": "s25744"
         },
         {
             "key": "tunein:s8007",
-            "name": "ORF Hitradio OE3",
+            "name": "ORF Hitradio Ö3",
             "type": "tunein",
             "station_id": "s8007"
+        },
+        {
+            "key": "tunein:s44255",
+            "name": "ORF Radio Wien",
+            "type": "tunein",
+            "station_id": "s44255"
+        },
+        {
+            "key": "tunein:s131131",
+            "name": "LoungeFM Wien",
+            "type": "tunein",
+            "station_id": "s131131"
+        },
+        {
+            "key": "tunein:s9211",
+            "name": "ENERGY ÖSTERREICH",
+            "type": "tunein",
+            "station_id": "s9211"
         }
     ]
 }

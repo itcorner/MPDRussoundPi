@@ -14,7 +14,7 @@ const model = (overrides = {}) => ({
 });
 
 test("the steps end with the review; nothing before it saves", () => {
-  assert.deepEqual(SETUP_STEPS.map((step) => step.id), ["welcome", "password", "connection", "controllers", "zones", "inputs", "review"]);
+  assert.deepEqual(SETUP_STEPS.map((step) => step.id), ["welcome", "password", "connection", "controllers", "zones", "inputs", "stations", "review"]);
 });
 
 test("each step checks only its own values", () => {
@@ -136,4 +136,64 @@ test("without the Pi's status only the save is known; no result claims sound", (
   assert.deepEqual(Object.keys(RESULT_STATES), ["pass", "fail", "pending", "unknown", "skipped"]);
   const all = [setupResults(overview(), SAVED), setupResults(null, SAVED)].flat().map((result) => result.detail).join(" ");
   assert.doesNotMatch(all, /audible|playing|verified/i);
+});
+
+
+// Radio stations at the first start.
+const { stationOutputs, stationFavorites, stationOperation, stationReviewLines, stationResult } = require("../web/static/config_setup.js");
+const CONFIG = "a".repeat(64), CONTROL = "b".repeat(64);
+const playback = (overrides = {}) => ({ agents: [{
+  agent_id: "musicpi", status: "ok",
+  write_operations: ["play", "stop", "select_favorite", "set_tunein_station"],
+  snapshot: {
+    config_revision: CONFIG,
+    favorites: { stations: [{ key: "radio886", name: "Radio 88.6" }, { key: "tunein:s8235", name: "ORF Radio FM4" }] },
+    outputs: [
+      { id: "stereo_front", label: "Stereo Front", control_revision: CONTROL, selection: { key: null } },
+      { id: "stereo_rear", label: "Stereo Rear", control_revision: CONTROL, selection: { key: "tunein:s8007", station_name: "ORF Hitradio OE3" } },
+    ],
+  },
+  ...overrides }] });
+
+test("the outputs and favorites the setup offers", () => {
+  const outputs = stationOutputs(playback());
+  assert.deepEqual(outputs.map((item) => [item.output_id, item.label, item.current?.name || null]),
+    [["stereo_front", "Stereo Front", null], ["stereo_rear", "Stereo Rear", "ORF Hitradio OE3"]]);
+  assert.deepEqual(stationFavorites(playback(), "musicpi").map((item) => item.key), ["radio886", "tunein:s8235"]);
+  assert.deepEqual(stationOutputs(playback({ status: "unavailable" })), [], "an unavailable agent offers nothing");
+  assert.deepEqual(stationOutputs(playback({ write_operations: ["play"] })), [], "without control nothing either");
+  assert.deepEqual(stationOutputs(null), []);
+});
+
+test("each choice becomes exactly one operation with the current revisions, or none", () => {
+  const [front, rear] = stationOutputs(playback());
+  const favorite = stationOperation(playback(), front, { kind: "favorite", key: "radio886", name: "Radio 88.6" }, "k1");
+  assert.equal(favorite.path, "/api/playback/agents/musicpi/outputs/stereo_front/operations");
+  assert.deepEqual(favorite.body, { action: "select_favorite", key: "radio886", expected_config_revision: CONFIG,
+    expected_control_revision: CONTROL, idempotency_key: "k1" });
+  const tunein = stationOperation(playback(), front, { kind: "tunein", id: "s1234", name: "Some FM" }, "k2");
+  assert.deepEqual([tunein.body.action, tunein.body.station_id, tunein.body.station_name], ["set_tunein_station", "s1234", "Some FM"]);
+  assert.equal(stationOperation(playback(), rear, { kind: "none" }, "k3").body.action, "stop");
+  assert.equal(stationOperation(playback(), front, { kind: "none" }, "k4"), null, "nothing plays: nothing to stop");
+  assert.equal(stationOperation(playback(), rear, { kind: "keep" }, "k5"), null);
+  assert.equal(stationOperation(playback(), rear, { kind: "favorite", key: "tunein:s8007" }, "k6"), null, "already playing it");
+  assert.equal(stationOperation(playback(), front, undefined, "k7"), null, "no choice: nothing");
+});
+
+test("review and result of the stations, never claiming sound", () => {
+  const outputs = stationOutputs(playback());
+  const chosen = { outputs, skipped: false, choices: { "musicpi/stereo_front": { kind: "favorite", key: "radio886", name: "Radio 88.6" } } };
+  assert.deepEqual(stationReviewLines(chosen), ["Stereo Front: Radio 88.6", "Stereo Rear: keeps ORF Hitradio OE3"]);
+  assert.deepEqual(stationReviewLines({ ...chosen, skipped: true }), ["Skipped: choose them later on the Playback page."]);
+  assert.deepEqual(stationReviewLines({ outputs: [], choices: {} }), ["No playback outputs: nothing to choose."]);
+  assert.equal(stationResult({ ...chosen, skipped: true }, {}).state, "skipped");
+  assert.equal(stationResult(chosen, {}).detail, "Nothing to change.");
+  const pending = stationResult(chosen, { a: { label: "Stereo Front", text: "Radio 88.6", status: "queued" } });
+  assert.equal(pending.state, "pending");
+  const done = stationResult(chosen, { a: { label: "Stereo Front", text: "Radio 88.6", status: "applied" } });
+  assert.deepEqual([done.state, done.detail], ["pass", "Stereo Front: Radio 88.6 selected."]);
+  const failed = stationResult(chosen, { a: { label: "Stereo Front", text: "Radio 88.6", status: "error", message: "refused (409)" } });
+  assert.equal(failed.state, "fail");
+  assert.match(failed.detail, /Stereo Front: refused \(409\)\. Choose them on the Playback page\./);
+  assert.doesNotMatch(JSON.stringify([done, pending, failed]), /audible|playing/i);
 });

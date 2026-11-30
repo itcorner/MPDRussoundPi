@@ -879,6 +879,17 @@ first-run exposure as before (the configuration was open while no password
 existed), now ended by the first visit instead of a later SSH command. The
 installer no longer asks for the SSH password command, only names it for a reset.
 
+**Radio stations at the first start (2026-11-30, owner's request after the
+fresh-card pre-flight):** the reference profile no longer names a
+`default_station`, so a new installation stays silent. A step "Radio stations"
+after the inputs offers, per playback output, the agent's favorites, stations
+found with the TuneIn search and "No station"; "Skip, choose later on the
+Playback page" leaves them. The choice appears in the review and is sent after
+**Save setup** as one agent operation per changed output (`select_favorite`,
+`set_tunein_station` or `stop`, each with the current revisions, one after
+another and followed until it ends); the results show "Radio stations: … selected"
+or the failure, never that anything is audible.
+
 Dependency order is I0 -> I1 -> I2 -> I3. I4 follows I3 for the conservative
 implementation sequence; I5 follows I4; I6 follows I5; I7 integrates all batches.
 This intentionally serial order keeps the initial work easy to review rather than
