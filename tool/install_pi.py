@@ -13,22 +13,31 @@ Runs, from the Pi's folder ``~/.config/russound/<host>/`` (tool/install_host.py)
 4. ``deploy-web-tls.yml`` with the proxy started
 5. ``deploy-updater.yml``
 6. ``install-pi-target.yml``: directories, web configuration, baseline, preflight
-7. the first operator ``deploy`` of the selected release: **you approve it** in the terminal
+7. the first operator ``deploy`` of the selected release
 8. ``deploy-web-tls.yml`` again, now checking the web app through the proxy
 9. the audio side (``audio-deploy``: PipeWire, MPD, supervisor, and with the agent its TLS
-   proxy and stream filter): **you approve it**
-10. the playback page's connection to the agent (``tool.connect_playback``): **you approve** its
-    update with the running images
+   proxy and stream filter)
+10. the playback page's connection to the agent (``tool.connect_playback``): its update with
+    the running images
 11. the installer marker is removed: the Pi counts as installed
 
 Every step can run again; after an interruption (for example a network error) the same
 command continues. Steps 2, 7, 9 and 10 are skipped when the Pi already has them; ``--no-audio``
-skips 9 and 10 (a Pi without a sound card). Nothing is approved on your behalf; only the new
-Pi reboots by itself, for the image's updates.
+skips 9 and 10 (a Pi without a sound card). Only the new Pi reboots by itself, for the
+image's updates.
+
+Steps 7, 9 and 10 show their review and are approved automatically when the review is
+exactly what a first installation of the chosen release must look like (``expectations``:
+the selected images, no adoption, the first audio activation that creates everything, the
+named playback connection); nothing on a new Pi can be interrupted, and you chose the release
+when starting the installer. The plan is printed and kept in the evidence, bound to its
+digest. Any difference, or ``--review``, makes you approve it yourself as usual. Updates
+from the Status page and the manual operator commands always ask.
 """
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -37,6 +46,8 @@ from typing import Any, Callable
 
 import yaml
 
+from tool.deployment_audio import proxy_url
+from tool.deployment_compose import PLAYBACK_LAYOUT_CHANGE
 from tool.install_host import BASE, HostError, add_audio, folder
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,8 +63,8 @@ class InstallError(RuntimeError):
 class Installer:
     def __init__(self, host: str, *, base: Path = BASE, version: str | None = None, channel: str = "stable",
                  verbose: bool = False, run: Callable[..., Any] = subprocess.run,
-                 say: Callable[[str], None] | None = None, audio: bool = True) -> None:
-        self.host, self.base, self.audio = host, base, audio
+                 say: Callable[[str], None] | None = None, audio: bool = True, review: bool = False) -> None:
+        self.host, self.base, self.audio, self.review = host, base, audio, review
         self.folder = folder(host, base)
         if not (self.folder / "inventory.yaml").is_file():
             raise InstallError(f"No files for {host}; run 'python -m tool.install_host init' first")
@@ -147,10 +158,10 @@ class Installer:
             ("HTTPS proxy and certificate", lambda: self.ansible("deploy-web-tls.yml", "web_tls_start=true")),
             ("Updater service", self.updater),
             ("Data, configuration, baseline and preflight", self.target),
-            ("First deploy (you approve it)", self.deploy),
+            ("First deploy", self.deploy),
             ("HTTPS check through the proxy", lambda: self.ansible("deploy-web-tls.yml", "web_tls_start=true")),
-            ("Audio and playback (you approve it)", self.audio_side),
-            ("Playback page connection (you approve it)", self.connect_playback),
+            ("Audio and playback", self.audio_side),
+            ("Playback page connection", self.connect_playback),
             ("Finishing", self.finish),
         ]
         for number, (name, step) in enumerate(steps, 1):
@@ -175,6 +186,17 @@ class Installer:
         audio = [f"updater_audio_spec={self.audio_file}"] if self.audio and self.audio_file.exists() else []
         self.ansible("deploy-updater.yml", f"updater_target_spec={self.spec_file}", *audio)
 
+    def expect(self, name: str, reason: str, plan: dict[str, Any]) -> list[str]:
+        """``--expect`` for the operator: the review this step of a first installation must have."""
+        if self.review:
+            return []
+        path = self.folder / f"expect-{name}.json"
+        path.unlink(missing_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as output:
+            output.write(json.dumps({"reason": reason, "plan": plan}, indent=2) + "\n")
+        return ["--expect", str(path)]
+
     def audio_spec(self) -> dict[str, Any]:
         from tool.deployment_audio import specification
         return specification(json.loads(self.audio_file.read_text()))
@@ -190,7 +212,12 @@ class Installer:
         argv = [str(BIN / "python"), "-m", "tool.deployment_operator", "audio-deploy", "--host", self.address,
                 "--user", self.user, "--known-hosts", str(self.folder / "known_hosts"),
                 "--spec", str(self.audio_file), "--evidence", str(self.folder / "evidence")] + (
-                    ["--verbose"] if self.verbose else [])
+                    ["--verbose"] if self.verbose else []) + self.expect("audio", "first activation of the audio side", {
+                        "kind": "audio-activation-review", "action": "activate", "mode": "first-install",
+                        "recorded": False, "deployment": spec["deployment"], "revision": self.revision,
+                        "units": {"stop": []}, "components": {"*": {"keep": [], "regenerate": []}},
+                        **({"agent": {"proxy": proxy_url(spec["agent"]), "certificate": "create"}}
+                           if spec["schema_version"] == 2 else {})})
         if self.run(argv, cwd=ROOT, check=False).returncode != 0:
             raise InstallError("The audio activation did not complete; read its message and the guide's section on "
                                "recovering it (audio-recover) before running the same command again")
@@ -207,8 +234,15 @@ class Installer:
             self.say("Playback page already connected; skipped")
             return
         from tool.connect_playback import ConnectError, Connection
+        agent = self.audio_spec()["agent"]
+        url = proxy_url(agent)
+        expect = self.expect("connection", "first connection of the playback page", {
+            "deployment": spec["deployment"], "selection": json.loads(self.selection_file.read_text()),
+            "scope": {"adoption": False, "playback_acceptance": True,
+                      "layout_change": PLAYBACK_LAYOUT_CHANGE.format(agent=agent["id"], url=url)}})
         try:
-            Connection(self.host, base=self.base, verbose=self.verbose, run=self.run, say=self.say).connect()
+            Connection(self.host, base=self.base, verbose=self.verbose, run=self.run, say=self.say,
+                       expect=expect).connect()
         except ConnectError as error:
             raise InstallError(f"The playback connection did not complete: {error}") from None
 
@@ -241,6 +275,10 @@ class Installer:
                 "--user", self.user, "--known-hosts", str(self.folder / "known_hosts"),
                 "--spec", str(self.spec_file), "--evidence", str(self.folder / "evidence"),
                 "--selection", str(self.selection_file)] + (["--verbose"] if self.verbose else [])
+        spec = json.loads(self.spec_file.read_text())
+        argv += self.expect("deploy", "first installation of the release you chose", {
+            "deployment": spec["deployment"], "selection": json.loads(self.selection_file.read_text()),
+            "scope": {"adoption": False, "layout_change": None, "playback_acceptance": spec["require_playback"]}})
         if self.run(argv, cwd=ROOT, check=False).returncode != 0:
             raise InstallError("The first deploy did not complete; keep the evidence folder and read its message")
 
@@ -255,11 +293,14 @@ def main() -> int:
     parser.add_argument("--channel", choices=("stable", "dev"), default="stable",
                         help="dev: the newest develop build, for development and test installations")
     parser.add_argument("--verbose", action="store_true", help="detailed progress of the deploys")
+    parser.add_argument("--review", action="store_true",
+                        help="approve each deploy step yourself instead of automatically when it is as expected")
     parser.add_argument("--no-audio", action="store_true",
                         help="install without the audio side and playback (a Pi without a sound card)")
     args = parser.parse_args()
     try:
-        Installer(args.host, version=args.version, channel=args.channel, verbose=args.verbose, audio=not args.no_audio).install()
+        Installer(args.host, version=args.version, channel=args.channel, verbose=args.verbose, audio=not args.no_audio,
+                  review=args.review).install()
     except (InstallError, HostError, OSError, ValueError, KeyError) as error:
         print(f"Installation stopped: {error}", file=sys.stderr)
         return 1
