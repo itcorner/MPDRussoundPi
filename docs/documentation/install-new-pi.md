@@ -1,14 +1,11 @@
 # Install a new Raspberry Pi
 
 This guide takes a new Raspberry Pi from an empty SD card to a running
-MPDRussoundPi with HTTPS and the Russound controller on a USB serial adapter.
-You run two commands on your computer and approve one step; the installer
-does the rest and can be run again after any interruption.
-
-**Not included yet:** audio playback (MPD, PipeWire and the playback agent)
-and the Host card on the Status page; both come with the next part of the
-installer ([plan](../plans/general_open_installer.md)). The web app, the
-Russound control and updates from the Status page work.
+MPDRussoundPi with HTTPS, the Russound controller on a USB serial adapter and
+audio playback on a USB sound device. You run two commands on your computer;
+the installer does the rest, including the audio side and the playback page,
+and can be run again after any interruption. The configuration (controllers,
+zones, inputs, the administrator password) follows in the browser.
 
 ## What you need
 
@@ -102,6 +99,7 @@ It installs the newest **Stable** release. Options:
 - `--channel dev` installs the newest development build, for test
   installations; such a Pi follows the Development channel by itself;
 - `--verbose` shows details of the deployment steps;
+- `--review` lets you approve the three deploy steps yourself (see below);
 - `--no-audio` installs without the audio side and the playback page, for a
   Pi without a USB sound device.
 
@@ -115,16 +113,33 @@ The installer prints one line per step:
 | 4. HTTPS | Creates the Pi's own certificate authority and certificate, starts the HTTPS proxy, copies the CA certificate to the Pi's folder | 1 min |
 | 5. Updater | Installs the service behind updates from the Status page and the daily security updates | 1 min |
 | 6. Data and checks | Creates the data folders (without a web configuration: the browser sets it up), renders the container setup, checks the Pi read-only (including the USB serial adapter) | 1 min |
-| 7. First deploy | Shows the plan and **asks you to approve it** (below) | 2–5 min |
+| 7. First deploy | Shows the plan and approves it when it is exactly as expected (below) | 2–5 min |
 | 8. HTTPS check | Checks the web app through the HTTPS proxy | seconds |
-| 9. Audio and playback | Shows the audio plan and **asks you to approve it** (below): PipeWire for the USB sound device, one MPD per output, the supervisor, the playback agent with its TLS proxy and the stream filter | 2–4 min |
-| 10. Playback page | Connects the web app to the agent: shows the deploy plan with the running images and **asks you to approve it** | 1–2 min |
+| 9. Audio and playback | Shows the audio plan and approves it when it is exactly as expected (below): PipeWire for the USB sound device, one MPD per output, the supervisor, the playback agent with its TLS proxy and the stream filter | 2–4 min |
+| 10. Playback page | Connects the web app to the agent: shows the deploy plan with the running images and approves it when it is exactly as expected | 1–2 min |
 | 11. Finishing | Marks the Pi as installed; the installer refuses it from now on | seconds |
 
-### Approving the first deploy
+### The three deploy steps and their approval
 
-In step 7 the operator prints the plan as JSON and asks you to type
-`approve <operation-id>`. Check before you type it:
+Steps 7, 9 and 10 each print their plan as JSON. On a new Pi nothing can be
+interrupted and you chose the release when you started the installer, so the
+installer approves a plan by itself when it is **exactly** what a first
+installation must look like, and prints "Approved automatically: …":
+
+- step 7: the images you selected, no adoption of an existing installation,
+  no other layout change;
+- step 9: the first audio activation (`"mode": "first-install"`), which only
+  creates files and stops no service, with the agent reached by its name;
+- step 10: the running images and exactly the change "connects the web app to
+  the playback agent … at https://mpdrussoundpi-agent:8443".
+
+The plan stays in the Pi's `evidence/` folder, and the approval is bound to
+its digest. If anything differs, the installer lists what and asks you to type
+`approve <operation-id>`, as it does for every step with `--review`. Updates
+from the Status page and the manual operator commands always ask. What to look
+for when you approve yourself:
+
+#### The first deploy
 
 - `"host"`: your Pi's host name;
 - `"deployment"` and, under `"scope"`, `"project"`: `russound`;
@@ -135,7 +150,7 @@ Progress lines follow ("Pulling the images…", "Checks passed", "Done").
 Typing anything else cancels without changing the Pi; run the installer again
 to get a new plan.
 
-### Approving the audio side and the playback page
+#### The audio side and the playback page
 
 In step 9 the plan has `"kind": "audio-activation-review"` and
 `"mode": "first-install"`. Check the outputs, `"untouched"` (only `docker`
@@ -299,5 +314,6 @@ where it stopped and skips what is done.
 | "The audio activation did not complete" | Read its message; recover with `audio-recover` (section 7) before running the installer again |
 | "The playback connection did not complete" | Read its message; the same command continues (finished parts are skipped) |
 
-The installer never deletes anything on the Pi and never approves a deploy for
-you.
+The installer never deletes anything on the Pi. It approves a deploy step only
+when its plan is exactly that of a first installation (see above), never an
+update.

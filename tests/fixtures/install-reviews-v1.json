@@ -1,0 +1,368 @@
+{
+  "_note": "The three reviews of a first installation on the fresh card (2026-11-30, develop 385b598), as tool.deployment_operator received them; expectations of tool.install_pi must accept them.",
+  "plans": {
+    "deploy": {
+      "automatic_rollback": false,
+      "deployment": "russound",
+      "host": "musicpi-test",
+      "interrupt_writers": true,
+      "kind": "development-run-review",
+      "operation": "324d5386-dc9c-4ab0-811c-48177ef7b184",
+      "protected_inputs": [
+        "compose"
+      ],
+      "recovery_roots": [
+        "data",
+        "deployment"
+      ],
+      "required_apply": [
+        "apply"
+      ],
+      "required_checks": [
+        "containers",
+        "http",
+        "backend",
+        "playback"
+      ],
+      "schema_version": 1,
+      "scope": {
+        "adoption": false,
+        "backend": {
+          "RUSSOUND_BACKEND_HOST": "russound-ser2net",
+          "RUSSOUND_BACKEND_PORT": "6666"
+        },
+        "configuration": "absent: the web app opens the guided setup in the browser",
+        "controller_acceptance": true,
+        "existing_data_and_secrets": "preserved",
+        "listener": {
+          "host": "127.0.0.1",
+          "port": 8000
+        },
+        "native_services": "untouched",
+        "offhost_free_bytes_required": 67108864,
+        "playback_acceptance": false,
+        "project": "russound",
+        "services": [
+          "russound-ser2net",
+          "russound-web"
+        ]
+      },
+      "selection": {
+        "channel": "dev",
+        "gateway": "managed",
+        "images": {
+          "ser2net": {
+            "config_digest": "sha256:c91eefc4e6bab27b9e6969d804242ba77206f59ec66795d499c4426df42e440b",
+            "fetched_at": null,
+            "index_digest": "sha256:89e541d305ad642306797a34b6c321a0b4ac98b6a8d9929a826d457734014d7d",
+            "platform_digest": "sha256:0d62b4150c01e901d8353c427a19da5468bb54114b491c166552910777edae15",
+            "reference": "itcornernet/mpdrussoundpi-ser2net@sha256:89e541d305ad642306797a34b6c321a0b4ac98b6a8d9929a826d457734014d7d",
+            "repository": "itcornernet/mpdrussoundpi-ser2net",
+            "revision": "385b5982087930f7d01ceeae6a8691d67b332f97"
+          },
+          "web": {
+            "config_digest": "sha256:6cce97cec761a982e7c6528db86fa05a08825f260154417fcd8689e69f2058ba",
+            "fetched_at": null,
+            "index_digest": "sha256:3434b96e41cfd41809eded3d4a2469952696e335c1c4a554b1d1b02572ca9ec5",
+            "platform_digest": "sha256:05635b27c1a2f59bbdea9ad97b8bf83a23f05aa21d08d50d86fa388cb00911c8",
+            "reference": "itcornernet/mpdrussoundpi-web@sha256:3434b96e41cfd41809eded3d4a2469952696e335c1c4a554b1d1b02572ca9ec5",
+            "repository": "itcornernet/mpdrussoundpi-web",
+            "revision": "385b5982087930f7d01ceeae6a8691d67b332f97"
+          }
+        },
+        "kind": "development-image-candidate",
+        "platform": "linux/arm64",
+        "resolved_at": "2026-11-29T23:17:24.415133+00:00",
+        "revision": "385b5982087930f7d01ceeae6a8691d67b332f97",
+        "schema_version": 1
+      }
+    },
+    "audio": {
+      "action": "activate",
+      "agent": {
+        "allowed_sources": [
+          "172.18.0.0/16",
+          "127.0.0.1/32"
+        ],
+        "certificate": "create",
+        "egress_resolvers": [
+          "192.168.1.1"
+        ],
+        "id": "musicpi-test",
+        "listener": "127.0.0.1:8081",
+        "operations": true,
+        "proxy": "https://mpdrussoundpi-agent:8443",
+        "tunein": true,
+        "web_secrets": [
+          "/srv/russound/secrets/musicpi-test-playback-token",
+          "/srv/russound/secrets/musicpi-test-proxy.crt"
+        ]
+      },
+      "automatic_rollback": false,
+      "components": {
+        "agent": {
+          "create": [
+            "/home/musicpi/.config/systemd/user/mpdrussoundpi-playback-agent.service",
+            "/home/musicpi/.config/mpdrussoundpi-agent",
+            "/home/musicpi/.local/state/mpdrussoundpi-agent",
+            "/home/musicpi/.local/share/mpdrussoundpi-agent"
+          ],
+          "keep": [],
+          "regenerate": []
+        },
+        "configuration": {
+          "create": [
+            "/home/musicpi/.config/mpdrussoundpi/config.json"
+          ],
+          "seed": "reference hardware profile (mpdrussoundpi/russound/config.json)"
+        },
+        "control": {
+          "create": [
+            "/home/musicpi/.config/systemd/user/mpd_meta_control.service",
+            "/home/musicpi/.config/systemd/user/mpd_playback_supervisor.service"
+          ],
+          "regenerate": []
+        },
+        "egress": {
+          "create": [
+            "/home/musicpi/.config/systemd/user/mpd_stereo_front.service.d/50-egress.conf",
+            "/home/musicpi/.config/systemd/user/mpd_stereo_centerlfe.service.d/50-egress.conf",
+            "/home/musicpi/.config/systemd/user/mpd_stereo_rear.service.d/50-egress.conf",
+            "/home/musicpi/.config/systemd/user/mpdstreams.slice",
+            "/etc/systemd/system/mpdrussoundpi-egress.service",
+            "/usr/local/lib/mpdrussoundpi-egress"
+          ],
+          "regenerate": []
+        },
+        "linger": {
+          "create": [
+            "/var/lib/systemd/linger/musicpi"
+          ],
+          "regenerate": []
+        },
+        "mpd": {
+          "create": [
+            "/home/musicpi/.config/mpd/mpd_stereo_front.conf",
+            "/home/musicpi/.config/systemd/user/mpd_stereo_front.service",
+            "/home/musicpi/.config/mpd/mpd_stereo_centerlfe.conf",
+            "/home/musicpi/.config/systemd/user/mpd_stereo_centerlfe.service",
+            "/home/musicpi/.config/mpd/mpd_stereo_rear.conf",
+            "/home/musicpi/.config/systemd/user/mpd_stereo_rear.service"
+          ],
+          "regenerate": []
+        },
+        "pipewire": {
+          "create": [
+            "/home/musicpi/.config/pipewire/pipewire.conf.d/remapped-sinks.conf",
+            "/home/musicpi/.config/wireplumber/wireplumber.conf.d/card-modes.conf",
+            "/home/musicpi/.local/share/wireplumber/scripts/lib/mpdrussoundpi-usb-target.lua",
+            "/home/musicpi/.local/share/wireplumber/scripts/mpdrussoundpi/usb-target-hook.lua"
+          ],
+          "regenerate": []
+        },
+        "proxy": {
+          "create": [
+            "/etc/caddy/mpdrussoundpi-playback-agent.Caddyfile",
+            "/etc/systemd/system/mpdrussoundpi-playback-agent-proxy.service",
+            "/etc/caddy/certs/mpdrussoundpi-playback-agent.crt",
+            "/etc/caddy/certs/mpdrussoundpi-playback-agent.key"
+          ],
+          "regenerate": []
+        },
+        "state": {
+          "create": [
+            "/home/musicpi/.local/state/mpdrussoundpi/playback.json"
+          ]
+        },
+        "web": {
+          "create": [
+            "/srv/russound/secrets/musicpi-test-playback-token",
+            "/srv/russound/secrets/musicpi-test-proxy.crt"
+          ],
+          "regenerate": []
+        }
+      },
+      "config_sha256": "52d5f98731f3abb409a5d2eaee264d60e03f955a3623b61b3bbbf3ae3b956c02",
+      "deployment": "russound-audio",
+      "host": "musicpi-test",
+      "interruption": "Playback on all outputs stops for about one to two minutes; Russound control and the web app keep running.",
+      "kind": "audio-activation-review",
+      "mode": "first-install",
+      "offhost_backup_required": true,
+      "operation": "49f2e031-e338-4a75-8c76-e070dee8cecf",
+      "outputs": {
+        "stereo_centerlfe": 6602,
+        "stereo_front": 6601,
+        "stereo_rear": 6603
+      },
+      "recorded": false,
+      "revision": "385b5982087930f7d01ceeae6a8691d67b332f97",
+      "scope": {
+        "offhost_free_bytes_required": 67108864
+      },
+      "units": {
+        "start": [
+          "pipewire.socket",
+          "pipewire-pulse.socket",
+          "pipewire.service",
+          "wireplumber.service",
+          "pipewire-pulse.service",
+          "mpd_stereo_front.service",
+          "mpd_stereo_centerlfe.service",
+          "mpd_stereo_rear.service",
+          "mpd_meta_control.service",
+          "mpd_playback_supervisor.service",
+          "mpdrussoundpi-egress.service",
+          "mpdrussoundpi-playback-agent.service",
+          "mpdrussoundpi-playback-agent-proxy.service"
+        ],
+        "stop": []
+      },
+      "untouched": [
+        "docker",
+        "packages"
+      ],
+      "user": "musicpi"
+    },
+    "connection": {
+      "automatic_rollback": false,
+      "deployment": "russound",
+      "host": "musicpi-test",
+      "interrupt_writers": true,
+      "kind": "development-run-review",
+      "operation": "520d9730-9e32-4550-bc79-2e2a068bcefc",
+      "protected_inputs": [
+        "compose"
+      ],
+      "recovery_roots": [
+        "data",
+        "deployment"
+      ],
+      "required_apply": [
+        "apply"
+      ],
+      "required_checks": [
+        "containers",
+        "http",
+        "backend",
+        "playback"
+      ],
+      "schema_version": 1,
+      "scope": {
+        "adoption": false,
+        "backend": {
+          "RUSSOUND_BACKEND_HOST": "russound-ser2net",
+          "RUSSOUND_BACKEND_PORT": "6666"
+        },
+        "configuration": "absent: the web app opens the guided setup in the browser",
+        "controller_acceptance": true,
+        "existing_data_and_secrets": "preserved",
+        "layout_change": "connects the web app to the playback agent musicpi-test at https://mpdrussoundpi-agent:8443",
+        "listener": {
+          "host": "127.0.0.1",
+          "port": 8000
+        },
+        "native_services": "untouched",
+        "offhost_free_bytes_required": 877043964,
+        "playback_acceptance": true,
+        "project": "russound",
+        "services": [
+          "russound-ser2net",
+          "russound-web"
+        ]
+      },
+      "selection": {
+        "channel": "dev",
+        "gateway": "managed",
+        "images": {
+          "ser2net": {
+            "config_digest": "sha256:c91eefc4e6bab27b9e6969d804242ba77206f59ec66795d499c4426df42e440b",
+            "fetched_at": null,
+            "index_digest": "sha256:89e541d305ad642306797a34b6c321a0b4ac98b6a8d9929a826d457734014d7d",
+            "platform_digest": "sha256:0d62b4150c01e901d8353c427a19da5468bb54114b491c166552910777edae15",
+            "reference": "itcornernet/mpdrussoundpi-ser2net@sha256:89e541d305ad642306797a34b6c321a0b4ac98b6a8d9929a826d457734014d7d",
+            "repository": "itcornernet/mpdrussoundpi-ser2net",
+            "revision": "385b5982087930f7d01ceeae6a8691d67b332f97"
+          },
+          "web": {
+            "config_digest": "sha256:6cce97cec761a982e7c6528db86fa05a08825f260154417fcd8689e69f2058ba",
+            "fetched_at": null,
+            "index_digest": "sha256:3434b96e41cfd41809eded3d4a2469952696e335c1c4a554b1d1b02572ca9ec5",
+            "platform_digest": "sha256:05635b27c1a2f59bbdea9ad97b8bf83a23f05aa21d08d50d86fa388cb00911c8",
+            "reference": "itcornernet/mpdrussoundpi-web@sha256:3434b96e41cfd41809eded3d4a2469952696e335c1c4a554b1d1b02572ca9ec5",
+            "repository": "itcornernet/mpdrussoundpi-web",
+            "revision": "385b5982087930f7d01ceeae6a8691d67b332f97"
+          }
+        },
+        "kind": "development-image-candidate",
+        "platform": "linux/arm64",
+        "resolved_at": "2026-11-29T23:17:24.415133+00:00",
+        "revision": "385b5982087930f7d01ceeae6a8691d67b332f97",
+        "schema_version": 1
+      }
+    }
+  },
+  "spec": {
+    "schema_version": 1,
+    "deployment": "russound",
+    "project": "russound",
+    "compose": "/etc/mpdrussoundpi-deploy/russound-compose.json",
+    "data_dir": "/srv/russound",
+    "uid": 1000,
+    "gid": 1000,
+    "gateway": "managed",
+    "platform": "linux/arm64",
+    "publish_host": "127.0.0.1",
+    "publish_port": 8000,
+    "serial_device": "/dev/ttyUSB0",
+    "serial_gid": 20,
+    "require_controller": true,
+    "require_playback": false,
+    "adopt": false
+  },
+  "audio": {
+    "schema_version": 2,
+    "deployment": "russound-audio",
+    "user": "musicpi",
+    "agent": {
+      "id": "musicpi-test",
+      "proxy_host": "192.168.1.97",
+      "access": "local"
+    },
+    "web": {
+      "project": "russound",
+      "secrets_dir": "/srv/russound/secrets",
+      "uid": 1000,
+      "gid": 1000
+    }
+  },
+  "selection": {
+    "schema_version": 1,
+    "kind": "development-image-candidate",
+    "channel": "dev",
+    "gateway": "managed",
+    "platform": "linux/arm64",
+    "revision": "385b5982087930f7d01ceeae6a8691d67b332f97",
+    "resolved_at": "2026-11-29T23:17:24.415133+00:00",
+    "images": {
+      "web": {
+        "repository": "itcornernet/mpdrussoundpi-web",
+        "reference": "itcornernet/mpdrussoundpi-web@sha256:3434b96e41cfd41809eded3d4a2469952696e335c1c4a554b1d1b02572ca9ec5",
+        "index_digest": "sha256:3434b96e41cfd41809eded3d4a2469952696e335c1c4a554b1d1b02572ca9ec5",
+        "platform_digest": "sha256:05635b27c1a2f59bbdea9ad97b8bf83a23f05aa21d08d50d86fa388cb00911c8",
+        "config_digest": "sha256:6cce97cec761a982e7c6528db86fa05a08825f260154417fcd8689e69f2058ba",
+        "revision": "385b5982087930f7d01ceeae6a8691d67b332f97",
+        "fetched_at": null
+      },
+      "ser2net": {
+        "repository": "itcornernet/mpdrussoundpi-ser2net",
+        "reference": "itcornernet/mpdrussoundpi-ser2net@sha256:89e541d305ad642306797a34b6c321a0b4ac98b6a8d9929a826d457734014d7d",
+        "index_digest": "sha256:89e541d305ad642306797a34b6c321a0b4ac98b6a8d9929a826d457734014d7d",
+        "platform_digest": "sha256:0d62b4150c01e901d8353c427a19da5468bb54114b491c166552910777edae15",
+        "config_digest": "sha256:c91eefc4e6bab27b9e6969d804242ba77206f59ec66795d499c4426df42e440b",
+        "revision": "385b5982087930f7d01ceeae6a8691d67b332f97",
+        "fetched_at": null
+      }
+    }
+  }
+}
