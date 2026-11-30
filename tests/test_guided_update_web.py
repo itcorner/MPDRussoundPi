@@ -51,6 +51,9 @@ class GuidedWebTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
+        # Runs before the directory goes: a review a test started waits for approval in the
+        # updater's thread and writes its record here (seen as a flaky "Directory not empty").
+        self.addCleanup(self.settle)
         self.root = Path(directory.name).resolve()
         (self.root / "evidence").mkdir(mode=0o700)
         password = self.root / "admin.scrypt"
@@ -73,6 +76,17 @@ class GuidedWebTests(unittest.TestCase):
         self.web = RussoundHTTPServer(None, None, admin=self.auth, updater=UpdaterClient(socket_path))
         self.addCleanup(self.web.server_close)
         self.client = self.web.app.test_client()
+
+    def settle(self):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            status = self.updater.status()
+            if status.get("phase") in ("awaiting_approval", "restore_awaiting_approval"):
+                self.updater.cancel(status.get("operation"))
+            elif not status.get("busy"):
+                return
+            time.sleep(0.05)
+        self.fail("the updater did not settle")
 
     def login(self):
         self.assertEqual(self.client.post("/api/admin/login", json={"password": PASSWORD}).status_code, 200)
