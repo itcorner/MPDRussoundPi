@@ -514,7 +514,8 @@ keeps the reference Pi's update path intact.
 
 Collected 2026-11-29; each is small and independent unless noted.
 
-- **Updater bytecode cache.** The updater service runs as root with
+- ~~**Updater bytecode cache.**~~ Done 2026-11-30: `Environment=PYTHONDONTWRITEBYTECODE=1`
+  in the unit (applies to the processes it starts too). The updater service runs as root with
   `UMask=0077` and writes `__pycache__` files (mode `600`, two directories
   `700`) into `/opt/mpdrussoundpi-deploy` on its first import after a restart
   (seen after the update to 73df2ee: 18 entries). Harmless (other users

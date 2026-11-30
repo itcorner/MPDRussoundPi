@@ -740,6 +740,8 @@ class PlayTests(unittest.TestCase):
         self.assertIn("exactly one", json.dumps(play["pre_tasks"]))
         unit = (root / "ansible/templates/mpdrussoundpi-updater.service.j2").read_text()
         self.assertIn("RuntimeDirectory=mpdrussoundpi-updater-public\nRuntimeDirectoryMode=0755\n", unit)
+        self.assertIn("UMask=0077\n", unit)
+        self.assertIn("\nEnvironment=PYTHONDONTWRITEBYTECODE=1\n", unit, "no root-only caches in the tooling")
         self.assertEqual(updater_module.PUBLIC_STATUS.parent.name, "mpdrussoundpi-updater-public")
 
 
