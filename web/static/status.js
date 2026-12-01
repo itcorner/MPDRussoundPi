@@ -602,7 +602,8 @@ function renderPartsTable(box, available) {
     guidedRow(table, "Tooling", "Deployment tools and the updater", partVersion(tooling, "installed"),
       availableVersion(tooling, target), tooling.moves ? (tooling.own_files_changed ? "Changed" : "New audio code") : restingLabel(tooling),
       tooling.moves ? "warning" : "ok", tooling.moves ? "No interruption"
-        : tooling.state === "ahead" ? "Waits for a release that contains it" : "Nothing to do");
+        : tooling.state === "ahead" ? "Waits for a release that contains it"
+          : tooling.state === "unknown" ? "Reported by a newer updater; the web app update shows it" : "Nothing to do");
   }
   const capabilities = status.capabilities;
   const audio = checked.audio && (!capabilities || (capabilities.steps || []).includes("audio")) ? checked.audio : null;
@@ -610,6 +611,7 @@ function renderPartsTable(box, available) {
     const [badge, level, note] = audio.state === "changed" ? ["Changed", "warning", "Playback stops for about 1 to 2 minutes"]
       : audio.state === "unchanged" ? [restingLabel(audio), "ok", "Nothing to do, playback keeps running"]
         : audio.state === "ahead" ? [restingLabel(audio), "ok", "Waits for a release that contains it"]
+        : audio.state === "unknown" ? [restingLabel(audio), "unknown", "Reported by a newer updater; the web app update shows it"]
         : ["Not activated", "unknown", "Activate audio from the controller first"];
     guidedRow(table, "Audio and playback", "PipeWire, MPD, supervisor, agent, proxy, stream filter",
       partVersion(audio, "installed"), availableVersion(audio, target), badge, level, note);
@@ -1209,6 +1211,7 @@ function maybeCheckParts() {
 // "Unchanged" when a newer version exists that leaves this part as it is (nothing to do either way).
 function restingLabel(part) {
   if (part.state === "ahead") return "Newer installed";  // waits for a release that contains it
+  if (part.state === "unknown") return "Not known";  // a state from a newer updater: update the web app
   return part.installed && part.installed === part.target ? "Up to date" : "Unchanged";
 }
 
