@@ -96,6 +96,55 @@ esac
         self.assertIn("SuccessExitStatus=SIGKILL\n", dropin)
 
 
+PAGES = ROOT / "ansible/files/comitup-web"
+
+
+def page(name, **values):
+    """As comitup-web renders it: Flask's Jinja environment autoescapes .html templates."""
+    from jinja2 import DictLoader, Environment as Jinja, select_autoescape
+    files = {path.name: path.read_text() for path in PAGES.iterdir()}
+    files["_mpdrussoundpi_host.html"] = "musicpi"
+    return Jinja(loader=DictLoader(files), autoescape=select_autoescape(["html"]),
+                 undefined=StrictUndefined).get_template(name).render(**values)
+
+
+class Pages(unittest.TestCase):
+    """The variables are those comitup-web 1.43 passes (create_app in comitupweb.py)."""
+
+    def test_the_list_offers_each_network_and_a_hidden_one(self):
+        html = page("index.html", can_blink=True, points=[
+            {"ssid": "Home <5G>", "ssid_encoded": "Home%20%3C5G%3E", "security": "encrypted"},
+            {"ssid": "Cafe", "ssid_encoded": "Cafe", "security": "unencrypted"}])
+        self.assertIn('href="confirm?ssid=Home%20%3C5G%3E&amp;encrypted=encrypted"', html)
+        self.assertIn("Home &lt;5G&gt;", html, "network names are escaped")
+        self.assertIn('<span class="tag">open</span>', html)
+        self.assertIn('name="ssid"', html)
+        self.assertIn("Locate this Pi", html)
+        self.assertNotIn("Comitup", html.replace("comitup-web", ""), "no Comitup branding shown")
+        self.assertNotIn("http", html.replace("https://", "").split("<style>")[0] + html.split("</style>")[1],
+                         "self-contained: the phone has no Internet")
+        empty = page("index.html", can_blink=False, points=[])
+        self.assertIn("No networks found yet", empty)
+        self.assertNotIn("Locate", empty)
+
+    def test_confirm_asks_for_the_password_only_when_needed(self):
+        secured = page("confirm.html", ssid="Home", ssid_encoded="Home", encrypted="encrypted", mode="single",
+                       can_blink=False)
+        self.assertIn('type="password" name="password"', secured)
+        self.assertIn('<form action="/connect" method="POST"', secured)
+        self.assertIn('name="ssid" value="Home"', secured)
+        self.assertIn("closes and your phone leaves it", secured)
+        open_network = page("confirm.html", ssid="Cafe", ssid_encoded="Cafe", encrypted="unencrypted",
+                            mode="single", can_blink=False)
+        self.assertIn('<input type="hidden" name="password" value="">', open_network)
+
+    def test_connect_names_the_next_step_and_never_the_password(self):
+        html = page("connect.html", ssid="Home", password=b"secret-passphrase")
+        self.assertIn("https://musicpi.local", html)
+        self.assertIn("Connect this phone (or any device) to <strong>Home</strong>", html)
+        self.assertNotIn("secret", html)
+
+
 class Play(unittest.TestCase):
     def names(self):
         return [task["name"] for task in play()["tasks"]]
@@ -116,6 +165,18 @@ class Play(unittest.TestCase):
         cleanup = block["always"][0]
         self.assertEqual(cleanup["ansible.builtin.file"], {"path": "/usr/sbin/policy-rc.d", "state": "absent"})
         self.assertIn("not wifi_setup_policy.stat.exists", cleanup["when"])
+
+    def test_comitups_pages_are_diverted_before_ours_are_installed(self):
+        names = self.names()
+        self.assertLess(names.index("Install Comitup without starting it yet"),
+                        names.index("Keep Comitup's own setup pages beside ours, also across package updates"))
+        self.assertLess(names.index("Keep Comitup's own setup pages beside ours, also across package updates"),
+                        names.index("Install the setup pages in the look of the web app"))
+        divert = next(task for task in play()["tasks"] if task["name"].startswith("Keep Comitup's own"))
+        self.assertEqual(divert["ansible.builtin.command"]["argv"][:4], ["dpkg-divert", "--local", "--rename", "--divert"])
+        self.assertEqual(DEFAULTS["wifi_setup_pages"], ["index.html", "confirm.html", "connect.html"])
+        self.assertEqual({path.name for path in PAGES.iterdir()},
+                         {*DEFAULTS["wifi_setup_pages"], "_mpdrussoundpi_base.html"})
 
     def test_scripts_are_root_owned_and_executable(self):
         files = next(task for task in play()["tasks"] if task["name"].startswith("Install the Ethernet check"))

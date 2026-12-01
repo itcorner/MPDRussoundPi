@@ -1,0 +1,31 @@
+{#- Managed by MPDRussoundPi; component=wifi-setup; schema=1. Replaces Comitup's index.html
+    (dpkg-divert). Variables from comitup-web 1.43: points (ssid, ssid_encoded, security), can_blink. -#}
+{% extends "_mpdrussoundpi_base.html" %}
+{% block heading %}Choose the Wi-Fi network{% endblock %}
+{% block content %}
+<p class="muted">This music system has no network connection yet. Choose the Wi-Fi it should use; you need
+that network's password.</p>
+<div class="panel">
+  {% if points %}
+  <ul class="networks">
+    {% for point in points %}
+    <li><a href="confirm?ssid={{ point.ssid_encoded }}&amp;encrypted={{ point.security }}">
+      <span>{{ point.ssid }}</span>
+      <span class="tag">{{ "password" if point.security == "encrypted" else "open" }}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No networks found yet. Reload this page in a moment.</p>
+  {% endif %}
+</div>
+<form action="/confirm" class="panel">
+  <label for="ssid">Network not listed (hidden)?</label>
+  <input type="hidden" name="encrypted" value="encrypted">
+  <div class="row">
+    <input class="grow" id="ssid" required placeholder="Network name" type="text" name="ssid" autocapitalize="none" autocorrect="off">
+    <button type="submit">Next</button>
+  </div>
+</form>
+<div class="row"><a class="button secondary wide" href="/">Search again</a></div>
+{% endblock %}

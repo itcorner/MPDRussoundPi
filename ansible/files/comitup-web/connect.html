@@ -1,0 +1,16 @@
+{#- Managed by MPDRussoundPi; component=wifi-setup; schema=1. Replaces Comitup's connect.html
+    (dpkg-divert). Variables from comitup-web 1.43: ssid (password is passed too and never shown). -#}
+{% extends "_mpdrussoundpi_base.html" %}
+{% block title %}Connecting{% endblock %}
+{% block heading %}Connecting to {{ ssid }}…{% endblock %}
+{% block content %}
+<div class="panel">
+  <p>The Pi is joining <strong>{{ ssid }}</strong>. This can take a minute; the setup network closes now.</p>
+  <ol>
+    <li>Connect this phone (or any device) to <strong>{{ ssid }}</strong>.</li>
+    <li>Open <code>https://{% include "_mpdrussoundpi_host.html" %}.local</code>.</li>
+  </ol>
+</div>
+<p class="muted">If the setup network appears again, the connection failed (for example a wrong password):
+connect to it and try again.</p>
+{% endblock %}

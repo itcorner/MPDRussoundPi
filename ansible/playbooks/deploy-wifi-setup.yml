@@ -99,6 +99,41 @@
             state: absent
           when: wifi_setup_policy is defined and not wifi_setup_policy.stat.exists
 
+    - name: Read the installed Comitup version
+      ansible.builtin.package_facts:
+
+    - name: Note a Comitup version the setup pages were not written for
+      ansible.builtin.debug:
+        msg: >-
+          Comitup {{ ansible_facts.packages['comitup'][0].version }} is installed; the setup pages were
+          written for {{ wifi_setup_pages_for }}. Check them on a phone.
+      when: not ansible_facts.packages['comitup'][0].version.startswith(wifi_setup_pages_for)
+
+    - name: Keep Comitup's own setup pages beside ours, also across package updates
+      ansible.builtin.command:
+        argv: [dpkg-divert, --local, --rename, --divert, "{{ wifi_setup_templates }}/{{ item }}.comitup",
+               --add, "{{ wifi_setup_templates }}/{{ item }}"]
+      loop: "{{ wifi_setup_pages }}"
+      register: wifi_setup_divert
+      changed_when: "'Adding' in wifi_setup_divert.stdout"
+
+    - name: Install the setup pages in the look of the web app
+      ansible.builtin.copy:
+        src: "../files/comitup-web/{{ item }}"
+        dest: "{{ wifi_setup_templates }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ wifi_setup_pages + ['_mpdrussoundpi_base.html'] }}"
+
+    - name: Name this Pi on the last setup page
+      ansible.builtin.copy:
+        content: "{{ ansible_facts['hostname'] }}"
+        dest: "{{ wifi_setup_templates }}/_mpdrussoundpi_host.html"
+        owner: root
+        group: root
+        mode: "0644"
+
     - name: Install the NetworkManager hook that follows the Ethernet cable
       ansible.builtin.template:
         src: ../templates/wifi-setup-dispatcher.j2

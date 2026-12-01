@@ -98,6 +98,14 @@ On the test card, Ethernet connected as the fallback:
   (about 1.5 min), the hotspot disappeared, the web UI answered by address and
   as `musicpi-test.local`, and radio played. Comitup stores the chosen network
   as a profile of its own.
+- **Setup pages in the look of the web app** (user, 2026-12-01): Comitup has no
+  theming setting and a fixed template path. The play diverts its three pages
+  (`dpkg-divert --local --rename`, originals kept as `*.comitup`, so package
+  updates do not overwrite ours) and installs our own (`ansible/files/comitup-web`:
+  self-contained, the app's colours, no Comitup branding, "Locate this Pi" kept,
+  the last page names `https://<host>.local`). Written for the variables of
+  comitup-web 1.43; the play notes another version, and a test renders the pages
+  with those variables.
 
 ## Goal
 
