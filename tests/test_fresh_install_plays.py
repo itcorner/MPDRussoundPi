@@ -7,7 +7,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYS = ROOT / "ansible/playbooks"
-PI_PLAYS = ("deploy-mdns", "deploy-web-tls", "remove-playback-agent", "setup-musicpi",
+PI_PLAYS = ("deploy-mdns", "deploy-web-tls", "deploy-wifi-setup", "remove-playback-agent", "setup-musicpi",
             "deploy-playback-agent", "deploy-playback-agent-proxy", "deploy-playback-egress")
 
 

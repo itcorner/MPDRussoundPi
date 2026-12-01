@@ -123,7 +123,7 @@ LAN address). Verified beforehand on the fresh card: the web container reaches
 the proxy on the host's Docker address (`172.17.0.1:8443`). New installations
 connect by name at once (`install_host` writes `"access": "local"`); an installed
 Pi switches with `audio-deploy` and `tool.connect_playback` (install guide,
-section 8).
+section 9).
 
 **Proposed direction (2026-11-29): a fixed name through the Docker host gateway.**
 For the single-Pi layout (web app and agent on the same Pi, today's only
