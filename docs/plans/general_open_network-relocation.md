@@ -1,8 +1,8 @@
 # Idea: moving the installation to another network
 
-Status: **open** (2026-12-01; idea since 2026-11-21). Two aspects are implemented
-(below); the others remain proposals without a decision: egress DNS resolver
-(aspect 3), Docker ranges versus the new LAN (4), clock (5), operator and user
+Status: **open** (2026-12-01; idea since 2026-11-21). Three aspects are implemented
+(below: web certificate, agent by name, egress DNS resolver); the others remain
+proposals without a decision: Docker ranges versus the new LAN (4), clock (5), operator and user
 access (6), special networks (7) and the Wi-Fi hotspot interaction (8).
 Proposed designs for the web UI certificate and the web to agent path were added
 on 2026-11-29 ([aspect 9](#9-web-ui-certificate-follows-the-addresses-proposed-2026-11-29)
@@ -158,6 +158,22 @@ version (verified only by version here) and how the split layout is tested.
 - **Certificate lifetime** belongs here too (see the adjacent finding).
 
 ### 3. Egress filter and DNS (item 5)
+
+**Implemented 2026-12-01** (the "follow the network automatically" direction,
+constrained to what NetworkManager writes). The egress unit no longer names a
+resolver: `playbackegress --resolv-conf /etc/resolv.conf` reads the name servers
+the network announced each time it installs the filter (IPv4 and IPv6, scoped
+link-local addresses skipped, no resolver = filter without a DNS exception). A
+NetworkManager dispatcher hook,
+`/etc/NetworkManager/dispatcher.d/90-mpdrussoundpi-egress` (root, `0755`, part of
+the egress component, so backed up and restored with it), runs
+`systemctl --no-block try-restart mpdrussoundpi-egress.service` on `up`, `down`,
+`dhcp4-change`, `dhcp6-change`, `dns-change` and `connectivity-change`. The
+nftables table is replaced atomically, so MPD keeps running. The trust is the
+same as at install time (the resolver the network announces); only port 53 to
+it is allowed, every private range stays blocked. Installed Pis get it with the
+next audio step. Use case behind it: a Pi prepared at home and delivered to
+another network.
 
 The unit contains a fixed resolver, `192.168.1.1`. Resolver addresses on other
 networks differ (home routers use different gateways, mobile hotspots use their
