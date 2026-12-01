@@ -443,7 +443,11 @@ class RussoundServerTests(unittest.TestCase):
                 self.assertNotIn(b"Zone sound controls", response.data)
             with client.get("/status") as response:
                 self.assertEqual(response.status_code, 200)
-                self.assertIn(b"13 components", response.data)
+                self.assertIn(b"24 components", response.data)
+                table = response.data.split(b'class="license-table"')[1].split(b"</tbody>")[0]
+                self.assertEqual(table.count(b"<tr>") - 1, 24, "the count names every row")
+                for name in (b"Comitup", b"NetworkManager", b"Docker Engine", b"Ansible (ansible-core)"):
+                    self.assertIn(name, table)
                 self.assertIn(b"python-mpd2", response.data)
                 self.assertIn(b"netcat-openbsd", response.data)
                 self.assertIn(b"GPL-2.0 with OpenSSL exception", response.data)
