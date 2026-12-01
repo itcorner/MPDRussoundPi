@@ -19,7 +19,7 @@ import time
 from types import FrameType
 from typing import Any, Generator, cast
 
-from flask import Flask, Response, abort, jsonify, request, send_from_directory, stream_with_context
+from flask import Flask, Response, abort, jsonify, redirect, request, send_from_directory, stream_with_context
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -308,18 +308,25 @@ class RussoundHTTPServer:
         def _set_session_cookie(response: Response) -> Response:
             return self._ensure_session_cookie(response)
 
+        # Without a configuration every page leads to the guided setup (owner's decision
+        # 2026-11-29; /config does it in config_setup.js). An invalid file is repaired on /config.
+        def page(name: str) -> Response:
+            if self.controller.setup_required():
+                return self._no_store(redirect("/setup", code=302))
+            return send_from_directory(WEB_STATIC, name)
+
         @app.get("/")
         @app.get("/index.html")
         def index():
-            return send_from_directory(WEB_STATIC, "index.html")
+            return page("index.html")
 
         @app.get("/playback")
         def playback_page():
-            return send_from_directory(WEB_STATIC, "playback.html")
+            return page("playback.html")
 
         @app.get("/status")
         def status_page():
-            return send_from_directory(WEB_STATIC, "status.html")
+            return page("status.html")
 
         @app.get("/config")
         def config_page():
