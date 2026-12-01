@@ -1,6 +1,9 @@
 # Plan: installer for new installations (target 1.0.0)
 
-Status: **open** (plan written 2026-11-28; idea of the same day). The
+Status: **open** (2026-12-01): parts 1 to 3 are implemented and passed two pre-flight
+installations on a freshly flashed card with `--channel dev` (2026-11-29 and
+2026-11-30); what remains is the [acceptance for 1.0.0](#acceptance-for-100) from a
+release candidate. Plan written 2026-11-28 (idea of the same day). The
 [fresh installation acceptance](general_done_fresh-install-acceptance.md)
 showed what a new Pi needs; its small gaps (5 to 13) are fixed. What remains is
 the installer itself: from an empty Raspberry Pi OS Lite card to a working
@@ -526,10 +529,12 @@ Collected 2026-11-29; each is small and independent unless noted.
   2026-11-29: the target's own refusal reaches the Status page).
 - **Progress lines for recovery and native operations**, like the deploy has.
 - ~~Web UI certificate follows the addresses~~ and ~~web to agent path by
-  name~~ (both done 2026-11-29): [network relocation idea](general_idea_network-relocation.md)
+  name~~ (both done 2026-11-29): [network relocation idea](general_open_network-relocation.md)
   (aspects 9 and 2).
 - **Q4:** inspect the reference Pi's audio configuration read-only.
 - **Rollback of a committed audio deployment.**
+- **An automatic security installation seen on the Status page** (the last item of
+  the Pi system updates plan): passive, needs the next Debian security update.
 - **Restart a single service without a reboot** and **updates or restarts on
   other hosts** (split layouts): the two items of the update status plan that no
   plan took up (moved 2026-11-29).

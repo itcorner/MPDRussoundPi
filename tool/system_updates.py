@@ -1,6 +1,6 @@
 """Pi system updates from the Status page: package check, install, restart and shutdown.
 
-See docs/plans/general_open_pi-system-updates.md. Part of the updater service
+See docs/plans/general_done_pi-system-updates.md. Part of the updater service
 (tool/deployment_updater.py), which routes the ``system_*`` requests here; the
 web container never runs anything on the host itself.
 

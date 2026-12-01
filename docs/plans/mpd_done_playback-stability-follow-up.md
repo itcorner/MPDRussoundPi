@@ -1,6 +1,14 @@
 # Playback stability and management follow-up
 
-Status: **open** (created 2026-11-12). Tracks the remaining observations and
+Status: **done** (closed 2026-12-01 by the owner's decision). The system has run
+stably for weeks, first on Wi-Fi and since 2026-11-28 on Ethernet, so the USB and
+reachability observations are settled by that operating experience (the formal
+observation window ended on 2026-11-18 without a recorded evaluation and without
+a finding). Showing the watchdog's events moved as a candidate into the
+[guided diagnostics idea](./general_idea_guided-diagnostics.md). The two deferred
+recovery ideas (signal-level stall detection, automatic USB hub rebind) were never
+authorized and are dropped: nothing in the stable operation calls for them.
+History: created 2026-11-12. Tracks the remaining observations and
 deferred ideas from the completed
 [playback stall watchdog plan](./mpd_done_playback-stall-watchdog.md). The
 watchdog implementation and its controlled 2026-11-02 live validation are
@@ -68,7 +76,7 @@ the November 11 Wi-Fi event is not proof of cause.
 - [ ] Design optional, sanitized agent/web visibility for watchdog events and
   rate-limit/deferral status, compatible with the existing read API, caching,
   freshness, privacy and proxy contracts. Coordinate with
-  [deployment overview](./general_open_deployment-status-overview.md) and
+  [deployment overview](./general_done_deployment-status-overview.md) and
   [guided diagnostics](./general_idea_guided-diagnostics.md).
 - [ ] Test absent, stale, malformed and bounded event history; ensure reads do
   not cause recovery actions and never claim health merely from active units.

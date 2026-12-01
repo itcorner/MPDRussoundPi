@@ -34,7 +34,7 @@ dashboard issue was fixed and rechecked; guided diagnostics can build on it
 with more specific, safe troubleshooting guidance.
 
 Reuse cached observations, effective configuration and shared component
-identity from [deployment status](./general_open_deployment-status-overview.md)
+identity from [deployment status](./general_done_deployment-status-overview.md)
 and [inline overrides](./web_done_effective-config-overrides.md). Provide a
 bounded manual refresh only if its effects are clear, and avoid per-browser
 duplicated polling. Verify whether each existing check is passive or sends
@@ -46,6 +46,14 @@ fallback for that case rather than showing a misleading “web healthy” result
 Protect operational details and redact secrets under the overview's disclosure
 policy. Actual recovery actions belong to the separately authorized
 [restart idea](./general_done_update-status-and-restarts.md), not diagnostics.
+
+## Candidate: watchdog events
+
+From the closed [playback stability follow-up](./mpd_done_playback-stability-follow-up.md)
+(2026-12-01): the playback watchdog restarts frozen outputs and escalates to the
+audio stack, but its bounded history lives only in its state file on the Pi. A
+diagnosis could show it (recent restarts, deferrals, escalations, with their age),
+read-only through the agent's read API and never triggering a recovery itself.
 
 ## Decisions and acceptance
 

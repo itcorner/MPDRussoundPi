@@ -14,7 +14,7 @@ different one, without a keyboard, monitor, Ethernet cable or SSH. Today the
 Pi's address, DNS and certificates all assume one fixed home network; moving
 or re-provisioning means console access. This idea covers only **getting the
 Pi online**. What else must change when the network changes is a separate idea:
-[network relocation](./general_idea_network-relocation.md).
+[network relocation](./general_open_network-relocation.md).
 
 Use cases, in rough order of value:
 
@@ -221,7 +221,7 @@ is ever used, plug in the Ethernet cable first and keep a verified backup.
 
 ## Relationship to other plans
 
-- [Network relocation](./general_idea_network-relocation.md): getting online is
+- [Network relocation](./general_open_network-relocation.md): getting online is
   only the first half of moving to another network.
 - [Guided first-time setup](./general_open_guided-first-time-setup.md): a Pi
   without a network cannot show the setup wizard; this feature would come
