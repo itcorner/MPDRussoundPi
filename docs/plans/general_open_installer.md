@@ -115,7 +115,7 @@ reinstalls it.
   outputs) for the supported device class; the user can edit
   `~/.config/mpdrussoundpi/config.json` before activation. Configuring audio
   outputs in the browser is a later step, not part of 1.0.0.
-- **D5. Wi-Fi bootstrap stays separate** ([idea](general_idea_wifi-bootstrap.md));
+- **D5. Wi-Fi bootstrap stays separate** ([idea](general_open_wifi-bootstrap.md));
   the guide uses the Imager's network settings.
 - **D6. First deploy with an empty web configuration once I4 exists.** Until
   then the installer writes a minimal configuration from inventory values

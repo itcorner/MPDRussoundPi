@@ -1,11 +1,67 @@
-# Idea: Wi-Fi bootstrap on the Raspberry Pi
+# Wi-Fi bootstrap on the Raspberry Pi
 
-Status: **idea, not scheduled or authorized for implementation; no solution
-chosen** (2026-11-21). This page collects the problem, the constraints of this
-installation and the candidate solutions so that a decision can be made on
-evidence. Facts marked *verified* were read from the reference Pi on
-2026-11-21 (read-only). Facts about external projects come from their public
-pages on the same day and are marked *unverified* until tested on the target.
+Status: **open, target 1.0.0** (2026-12-01; idea since 2026-11-21). Decided
+on 2026-12-01 (below): Comitup from the Debian package, an open setup hotspot,
+only while the Pi has no Ethernet connection. Next: a spike on the spare test
+card, then the installer step and the acceptance. Facts marked *verified* were
+read from the reference Pi on 2026-11-21 or the test card on 2026-12-01
+(read-only). Facts about external projects come from their public pages and are
+marked *unverified* until tested on the target.
+
+## Decisions (user, 2026-12-01)
+
+Use case behind them: each Pi is prepared at home and delivered to a network
+whose Wi-Fi credentials are not known beforehand. It must get onto that network
+on site without a laptop, and keep working there
+([network relocation](./general_open_network-relocation.md)).
+
+1. **Comitup** ([candidate A](#a-comitup)) from the Debian package (`comitup`
+   1.43-1 in Debian 13 trixie, *verified* on the test card). Not our own
+   component, no third-party binary.
+2. **Open hotspot** (no WPA2 password): the easiest for whoever sets it up.
+   Accepted risk: while the Pi is offline and the hotspot is up, anyone in range
+   can choose its Wi-Fi network. The hotspot exists only in that state, and the
+   rest of the system (admin password, HTTPS) is unchanged by it.
+3. **Only without Ethernet:** the hotspot may appear when no known Wi-Fi is in
+   reach and no Ethernet cable gives the Pi a connection. With Ethernet, the Pi
+   is reachable on the LAN and Wi-Fi can be changed there.
+4. Saved networks stay (the home network remains known), so the Pi reconnects
+   wherever it knows the network.
+
+## Test card facts (verified 2026-12-01, read-only)
+
+| Fact | Value |
+|---|---|
+| OS | Debian GNU/Linux 13 (trixie), aarch64 |
+| Network stack | NetworkManager 1.52.1; profiles from the Imager through netplan: `netplan-wlan0-heimnetz`, `netplan-eth0` |
+| Comitup | Not installed; candidate `1.43-1`; depends on `python3-networkmanager`, `iw`, `dnsmasq-base`, `avahi-daemon`, `nftables`, `python3-flask` |
+| `iw` | Not installed (comes with Comitup); AP support therefore not read yet |
+| Wi-Fi country | `AT` (`raspi-config`) |
+| Ethernet | Connected (`eth0`), so a spike keeps SSH while Wi-Fi is tested |
+
+## Spike on the test card (next)
+
+With Ethernet connected as the fallback, and the user's approval for each step
+that changes the card:
+
+1. Install `comitup`; read `iw list` (AP mode) and the shipped
+   `/etc/comitup.conf`.
+2. Configure: hotspot name (`musicpi-setup-<nnn>` or the host name), no
+   password, Wi-Fi country, the callback if needed.
+3. Open points to answer: its web server on port 80 in hotspot mode versus
+   Caddy (80/443 on all addresses); its nftables rules versus the egress table
+   and Docker; how it treats the netplan profiles; how "only without Ethernet"
+   is done (a Comitup setting, or a NetworkManager dispatcher hook that stops and
+   starts it on `eth0` up and down); behaviour with a late router (power cut)
+   and a wrong password.
+4. With Ethernet unplugged and the home network out of reach (profile
+   autoconnect off, or the router's Wi-Fi off): the hotspot appears, a phone's
+   captive portal opens (iOS and Android), the Pi joins the chosen network, the
+   hotspot disappears, `https://musicpi.local` works, the certificate gains the
+   new address, DNS follows (#221) and streams play.
+
+Then: an installer step (package, configuration, the hook), the guide (what to
+do on site) and the acceptance on the fresh card.
 
 ## Goal
 
@@ -209,7 +265,7 @@ is ever used, plug in the Ethernet cable first and keep a verified backup.
    the portal is reachable once connected, where credentials are stored.
 7. Install, upgrade and removal as an Ansible play with rollback.
 
-## Decisions needed
+## Decisions needed (before 2026-12-01; answered above)
 
 - Which use cases are required (the four above); relocation and recovery need
   an on-device solution, first install alone does not.
