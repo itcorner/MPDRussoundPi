@@ -1,7 +1,26 @@
 # Deployment and runtime configuration overview
 
-Status: **open** (2026-11-21): the host section is implemented,
-deployed and accepted on the reference Pi; the component and audio sections
+Status: **done** (closed 2026-12-01 by the owner's decision). What the Status page
+shows today covers the supported layout, one Pi with everything on it:
+
+| Topic of this plan | Where it is now | Still needed? |
+|---|---|---|
+| Hosts: network, Wi-Fi, CPU, memory, temperature, disk, clock | Host card from the agent, the updater as fallback; one row per Ethernet and Wi-Fi interface | Done |
+| Web application: runtime, version, image, revision | Web section of the overview | Done |
+| Gateway and controller: endpoint, transport, "reachable" versus "controller responding" | Gateway section | Done |
+| Playback agent: connection, freshness, TLS, outputs; audio route and readiness | Agent and audio sections | Done |
+| Versions of all parts | Software updates, Details table (tooling, audio, web and gateway) | Done |
+| **Topology** (which component runs where, how they connect) | Not built | Only for split layouts (web, gateway or agent on other machines), which the installer does not support; revisit with them |
+| **The web host's own facts** when it is another machine | Not built | Same: on one Pi the host card already describes the web host |
+| **Deployment metadata** per component beyond versions | Not built | No: versions, image digests and revisions are shown; nothing else was asked for |
+| MPD ports and private paths | Not shown | No: the agent contract excludes them on purpose |
+
+Nothing is carried forward; split layouts, if they ever come, need their own plan
+and would bring the topology view with them.
+
+History: the host section is implemented,
+deployed and accepted on the reference Pi, since 2026-11-30 with one row per
+Ethernet and Wi-Fi interface; the component and audio sections
 (second slice) are implemented, deployed and accepted (see
 [Implementation progress](#implementation-progress)); topology, the web host's
 own facts and deployment metadata are not started. Proposed as an idea on
@@ -25,7 +44,7 @@ on**: network connection and address, Wi-Fi signal where applicable, CPU load,
 memory, temperature and similar health facts. On a Pi that streams audio over
 Wi-Fi these are often the first things to check when playback misbehaves, and
 they are the facts the planned
-[network relocation](./general_idea_network-relocation.md) and
+[network relocation](./general_open_network-relocation.md) and
 [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md) work needs to explain.
 
 ## Components and information
@@ -340,7 +359,7 @@ component overview.
   host/container/service observations without exposing secrets. Report any
   unavailable hardware or untested layout rather than claiming full coverage.
 
-Related ideas and plans: [network relocation](./general_idea_network-relocation.md)
+Related ideas and plans: [network relocation](./general_open_network-relocation.md)
 (needs address, DNS and clock facts from the same collectors),
 [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md),
 [agent containerization](./mpd_new_agent-containerization.md)

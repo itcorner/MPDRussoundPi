@@ -610,7 +610,7 @@ socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
 ### Pi system updates
 
 Through the same updater service and with the same availability (see the
-[plan](../docs/plans/general_open_pi-system-updates.md)). The web never runs a
+[plan](../docs/plans/general_done_pi-system-updates.md)). The web never runs a
 command on the host; package names and versions are text.
 
 - `GET /api/status/system-updates` (public): `configured`, `phase` (`idle`,

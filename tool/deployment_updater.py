@@ -42,7 +42,7 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
 - ``system_status``, ``system_check``, ``system_review`` (``kind`` install,
   restart or shutdown), ``system_approve`` and ``system_cancel``: Pi package
   updates, the restart and the shutdown, handled by tool/system_updates.py
-  (docs/plans/general_open_pi-system-updates.md). An image operation and a
+  (docs/plans/general_done_pi-system-updates.md). An image operation and a
   system operation never start at the same time.
 
 The transaction is the operator's own: ``controller()`` here and ``serve`` in a

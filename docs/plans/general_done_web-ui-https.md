@@ -69,7 +69,7 @@ anyway. HTTPS solves all of it.
      certificate when it has less than 60 days left and reloads Caddy. For
      that, the CA key lives on the Pi, root-only (`0400`, outside Caddy's
      data directory). The name constraints make that acceptable;
-   - an IP or name change (see [network relocation](./general_idea_network-relocation.md))
+   - an IP or name change (see [network relocation](./general_open_network-relocation.md))
      needs only a new server certificate, as long as the new address stays
      in the permitted ranges. No device has to trust anything new.
 

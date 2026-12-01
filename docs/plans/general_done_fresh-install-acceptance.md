@@ -123,7 +123,7 @@ check shows "No release published yet"; the updater's status names
 ## Before the 0.9.0 release
 
 - Restart and shut down the Pi from the Status page at any time
-  ([Pi system updates, stage 6](general_open_pi-system-updates.md)); requested
+  ([Pi system updates, stage 6](general_done_pi-system-updates.md)); requested
   during this test because swapping the card needed SSH.
 
 ## Result
