@@ -146,7 +146,7 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
         run: |
-          # docs/plans/general_open_persisted-data-schema-version.md: the updater reads this
+          # docs/plans/general_done_persisted-data-schema-version.md: the updater reads this
           # label before an update; the smoke test checks it against the code in the image.
           if [ "$IMAGE" = web ]; then
             echo "label=net.itcorner.mpdrussoundpi.data-schema=$(python3 -c 'from mpdrussoundpi.common.dataschema import label; print(label())')" >> "$GITHUB_OUTPUT"

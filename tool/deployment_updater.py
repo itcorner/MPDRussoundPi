@@ -393,7 +393,7 @@ class Updater:
     def _schema_refusal(self, candidate: dict[str, Any]) -> str | None:
         """Why the candidate's web image cannot read the data on this host, checked before anything stops.
 
-        docs/plans/general_open_persisted-data-schema-version.md. A restore needs no check: it brings
+        docs/plans/general_done_persisted-data-schema-version.md. A restore needs no check: it brings
         back the old images with their own backed-up data.
         """
         images = candidate.get("images") if isinstance(candidate.get("images"), dict) else {}

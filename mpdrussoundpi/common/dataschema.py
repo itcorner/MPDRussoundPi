@@ -1,6 +1,6 @@
 """Schema versions of the web application's persisted files.
 
-docs/plans/general_open_persisted-data-schema-version.md. Each versioned JSON file
+docs/plans/general_done_persisted-data-schema-version.md. Each versioned JSON file
 carries a top-level ``schema_version``; a file without it is version 1 (the format
 before versions existed). This module is the single source for:
 
