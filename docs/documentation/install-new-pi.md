@@ -22,13 +22,16 @@ zones, inputs, the administrator password) follows in the browser.
 ```sh
 git clone https://github.com/itcorner/MPDRussoundPi.git
 cd MPDRussoundPi
-git checkout develop        # until 1.0.0 the installer lives on develop
+git checkout v1.0.0         # the release you install; a newer one works the same way
 python3 -m venv .venv
 .venv/bin/python -m pip install -r ansible/requirements-deployment.txt
 ```
 
 The installer copies its tooling to the Pi from the commit you have checked
-out, so keep `tool/` and `ansible/` unchanged and the commit pushed.
+out, so keep `tool/` and `ansible/` unchanged and the commit pushed. Check out
+the tag of the release you install (`git tag --list 'v*'` lists them); for a
+release candidate, its own tag (`v1.0.0-rc.1`) together with
+`--version 1.0.0-rc.1` below.
 
 ## 2. Flash the SD card
 

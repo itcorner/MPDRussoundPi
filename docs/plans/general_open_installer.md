@@ -503,11 +503,21 @@ On the spare card, from a freshly flashed image:
 - the guide and one installer command lead to a running system with HTTPS,
   the Russound controller over USB and audio playback on all outputs;
 - the browser setup configures rooms, inputs and the playback mapping;
-- an update to a later release candidate works from the Status page, including
-  the audio side if A6 is in;
-- the channel switch works on the Status page: development → stable waits for a
-  release that contains the installed build, stable → development offers the
-  newest development build (moved from the release channels plan, stage 5);
+- updates work from the Status page in all three steps (tooling, audio, web
+  app). Release candidates are not a channel ([release channels, decision
+  3](general_done_release-channels.md#decisions-confirmed-by-the-user-on-2026-11-27))): a Pi installed with
+  `--version 1.0.0-rc.1` is never offered a later candidate, so the update is
+  checked through the channels instead (decided 2026-12-01):
+  1. on Stable the candidate is up to date (`0.9.1` is older and never
+     offered);
+  2. after at least one merge to `develop` since the candidate, stable →
+     development offers that newer development build; it installs in all
+     steps, each review showing what is new;
+  3. development → stable waits for a release that contains the installed
+     build (moved from the release channels plan, stage 5);
+  4. that build is tagged as the next candidate (`v1.0.0-rc.2`, the same
+     commit) and the release is made from it, so `v1.0.0` contains the
+     installed build: the Status page offers `1.0.0` and it installs;
 - the reference Pi is not touched and keeps updating normally.
 
 Intermediate releases (`0.10.x`) can ship parts as they are accepted; each
