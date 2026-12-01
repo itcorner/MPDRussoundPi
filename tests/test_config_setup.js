@@ -205,3 +205,18 @@ test("the control revision of an output in a snapshot", () => {
   assert.equal(controlRevision(null, front), null);
   assert.equal(controlRevision(playback(), { agent_id: "other", output_id: "stereo_front" }), null);
 });
+
+test("revisiting with only names or stations changed never leaves the impact empty", () => {
+  const baseline = { firstSetup: false, fields, zones: [zone(1, "Kitchen")], sources: [source(1, "Radio")] };
+  const renamed = setupReview(model({ zones: [zone(1, "Kitchen and dining")], sources: [source(1, "Radio")], dirty: true }), baseline);
+  assert.deepEqual(renamed.impact, ["Saves the changes above; nothing is removed and the connection stays as it is."]);
+  const outputs = stationOutputs(playback());
+  const stations = { outputs, skipped: false, choices: {
+    "musicpi/stereo_front": { kind: "favorite", key: "radio886", name: "Radio 88.6" },
+    "musicpi/stereo_rear": { kind: "keep" } } };
+  const withStations = setupReview(model({ zones: baseline.zones, sources: baseline.sources, dirty: false, stations }), baseline);
+  assert.deepEqual(withStations.impact, ["No changes: the saved configuration stays as it is.",
+    "After saving, the chosen stations start on Stereo Front."]);
+  assert.equal(setupReview(model({ stations: { ...stations, skipped: true } }), { firstSetup: true }).impact.length, 1,
+    "skipped stations start nothing");
+});

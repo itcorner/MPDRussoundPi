@@ -248,7 +248,20 @@ function setupReview(model, baseline) {
         impact.push(`Shortcut "${shortcut.name || shortcut.id}" refers to a zone or input that is no longer enabled.`);
       }
     }
-    if (!impact.length && !model.dirty) impact.push("No changes: the saved configuration stays as it is.");
+    if (!impact.length) {
+      // Names, visibility, poll interval or mappings only: nothing is removed and nothing reconnects.
+      impact.push(model.dirty ? "Saves the changes above; nothing is removed and the connection stays as it is."
+        : "No changes: the saved configuration stays as it is.");
+    }
+  }
+  const starting = model.stations && !model.stations.skipped
+    ? model.stations.outputs.filter((output) => {
+      const choice = model.stations.choices[`${output.agent_id}/${output.output_id}`];
+      return choice && choice.kind !== "keep" && !(choice.kind === "none" && !output.current)
+        && !(choice.kind === "favorite" && output.current?.key === choice.key);
+    }) : [];
+  if (starting.length) {
+    impact.push(`After saving, the chosen stations start on ${starting.map((output) => output.label).join(", ")}.`);
   }
   return { sections, impact };
 }
@@ -427,7 +440,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
       item.textContent = line;
       impactList.appendChild(item);
     }
-    nodes.push(impactList);
+    if (impact.length) nodes.push(impactList);  // never an empty box
     review.replaceChildren(...nodes);
   }
 
