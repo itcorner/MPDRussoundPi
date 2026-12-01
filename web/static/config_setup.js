@@ -166,6 +166,13 @@ function stationOperation(playback, output, choice, key) {
   return { path: `/api/playback/agents/${encodeURIComponent(output.agent_id)}/outputs/${encodeURIComponent(output.output_id)}/operations`, body };
 }
 
+// The output's current control revision in a /api/playback snapshot (null when unknown). The agent
+// moves it on with every applied operation, for all outputs: the next operation needs the new one.
+function controlRevision(playback, output) {
+  const agent = (playback?.agents || []).find((item) => item.agent_id === output.agent_id);
+  return (agent?.snapshot?.outputs || []).find((item) => item.id === output.output_id)?.control_revision || null;
+}
+
 function choiceText(output, choice) {
   if (!choice || choice.kind === "keep") return output.current ? `keeps ${output.current.name}` : "no station";
   if (choice.kind === "none") return output.current ? `stops ${output.current.name}` : "no station";
@@ -322,7 +329,7 @@ function setupResults(overview, savedAt) {
 
 if (typeof module !== "undefined") {
   module.exports = { SETUP_STEPS, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults,
-    stationOutputs, stationFavorites, stationOperation, stationReviewLines, stationResult };
+    stationOutputs, stationFavorites, stationOperation, stationReviewLines, stationResult, controlRevision };
 }
 
 if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
@@ -502,39 +509,66 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
 
   // After saving: one operation per output that changes, one after another (each needs the
   // current revisions), each followed until it ends. Results show the outcome.
+  async function fetchPlayback() {
+    try {
+      const response = await apiFetch("/api/playback");
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  const pause = (milliseconds) => new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+
+  // The web app's snapshot follows the agent a moment later: after an applied operation (or a
+  // conflict), wait until the output's control revision moved on from ``used`` (5 s at most).
+  async function freshPlayback(output, used) {
+    let playback = await fetchPlayback();
+    for (let attempt = 0; used && attempt < 10 && controlRevision(playback, output) === used; attempt += 1) {
+      await pause(500);
+      playback = await fetchPlayback();
+    }
+    return playback;
+  }
+
+  // After saving: one operation per output that changes, one after another (each needs the
+  // current revisions), each followed until it ends. A revision conflict (409: the snapshot was
+  // older than the agent) is retried with fresh revisions and a new key, up to three times.
   async function applyStations() {
     outcomes = {};
     if (!stations || stations.skipped) return;
+    let used = null;  // the control revision of the last operation sent
     for (const output of stations.outputs) {
       const choice = stations.choices[outputKey(output)];
-      let fresh = null;
-      try {
-        const response = await apiFetch("/api/playback");
-        fresh = response.ok ? await response.json() : null;
-      } catch {
-        fresh = null;
-      }
-      const operation = stationOperation(fresh, output, choice, randomKey());
-      if (!operation) continue;
       const key = outputKey(output);
-      outcomes[key] = { label: output.label, text: choiceText(output, choice), status: "queued" };
-      renderAllResults();
-      try {
-        const response = await apiFetch(operation.path, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(operation.body) });
-        const body = await response.json();
-        if (response.status !== 202) throw new Error(body?.error?.message || `refused (${response.status})`);
-        const identity = body.operation?.id;
-        const started = Date.now();
-        let status = body.operation?.status || "queued";
-        while (!["applied", "failed", "expired", "superseded", "outcome_unknown"].includes(status) && Date.now() - started < 30000) {
-          await new Promise((resolve) => window.setTimeout(resolve, 1000));
-          const poll = await apiFetch(`/api/playback/agents/${encodeURIComponent(output.agent_id)}/operations/${encodeURIComponent(identity)}`);
-          status = (await poll.json())?.operation?.status || status;
+      let attempts = 0;
+      for (;;) {
+        attempts += 1;
+        const fresh = await freshPlayback(output, used);
+        const operation = stationOperation(fresh, output, choice, randomKey());
+        if (!operation) break;
+        outcomes[key] = outcomes[key] || { label: output.label, text: choiceText(output, choice), status: "queued" };
+        renderAllResults();
+        try {
+          const response = await apiFetch(operation.path, { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(operation.body) });
+          const body = await response.json();
+          used = operation.body.expected_control_revision;
+          if (response.status === 409 && attempts < 3) continue;
+          if (response.status !== 202) throw new Error(body?.error?.message || `refused (${response.status})`);
+          const identity = body.operation?.id;
+          const started = Date.now();
+          let status = body.operation?.status || "queued";
+          while (!["applied", "failed", "expired", "superseded", "outcome_unknown"].includes(status) && Date.now() - started < 30000) {
+            await pause(1000);
+            const poll = await apiFetch(`/api/playback/agents/${encodeURIComponent(output.agent_id)}/operations/${encodeURIComponent(identity)}`);
+            status = (await poll.json())?.operation?.status || status;
+          }
+          outcomes[key].status = ["applied", "failed", "expired", "superseded", "outcome_unknown"].includes(status) ? status : "outcome_unknown";
+        } catch (problem) {
+          Object.assign(outcomes[key], { status: "error", message: problem.message || "the request failed" });
         }
-        outcomes[key].status = ["applied", "failed", "expired", "superseded", "outcome_unknown"].includes(status) ? status : "outcome_unknown";
-      } catch (problem) {
-        Object.assign(outcomes[key], { status: "error", message: problem.message || "the request failed" });
+        break;
       }
       renderAllResults();
     }

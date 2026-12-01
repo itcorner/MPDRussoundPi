@@ -197,3 +197,11 @@ test("review and result of the stations, never claiming sound", () => {
   assert.match(failed.detail, /Stereo Front: refused \(409\)\. Choose them on the Playback page\./);
   assert.doesNotMatch(JSON.stringify([done, pending, failed]), /audible|playing/i);
 });
+
+test("the control revision of an output in a snapshot", () => {
+  const { controlRevision } = require("../web/static/config_setup.js");
+  const [front] = stationOutputs(playback());
+  assert.equal(controlRevision(playback(), front), CONTROL);
+  assert.equal(controlRevision(null, front), null);
+  assert.equal(controlRevision(playback(), { agent_id: "other", output_id: "stereo_front" }), null);
+});
