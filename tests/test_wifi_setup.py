@@ -117,15 +117,15 @@ class Pages(unittest.TestCase):
             {"ssid": "Cafe", "ssid_encoded": "Cafe", "security": "unencrypted"}])
         self.assertIn('href="confirm?ssid=Home%20%3C5G%3E&amp;encrypted=encrypted"', html)
         self.assertIn("Home &lt;5G&gt;", html, "network names are escaped")
-        self.assertIn('<span class="tag">open</span>', html)
+        self.assertEqual(html.count('class="lock"'), 1, "a lock only for the network that needs a password")
+        self.assertIn('aria-label="needs a password"', html)
         self.assertIn('name="ssid"', html)
-        self.assertIn("Locate this Pi", html)
+        self.assertNotIn("blink", html.lower(), "no Locate button (user, 2026-12-01)")
         self.assertNotIn("Comitup", html.replace("comitup-web", ""), "no Comitup branding shown")
         self.assertNotIn("http", html.replace("https://", "").split("<style>")[0] + html.split("</style>")[1],
                          "self-contained: the phone has no Internet")
         empty = page("index.html", can_blink=False, points=[])
         self.assertIn("No networks found yet", empty)
-        self.assertNotIn("Locate", empty)
 
     def test_confirm_asks_for_the_password_only_when_needed(self):
         secured = page("confirm.html", ssid="Home", ssid_encoded="Home", encrypted="encrypted", mode="single",

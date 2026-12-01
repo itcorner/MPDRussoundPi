@@ -102,8 +102,9 @@ On the test card, Ethernet connected as the fallback:
   theming setting and a fixed template path. The play diverts its three pages
   (`dpkg-divert --local --rename`, originals kept as `*.comitup`, so package
   updates do not overwrite ours) and installs our own (`ansible/files/comitup-web`:
-  self-contained, the app's colours, no Comitup branding, "Locate this Pi" kept,
-  the last page names `https://<host>.local`). Written for the variables of
+  self-contained, the app's colours, no Comitup branding, a lock for networks
+  that need a password, no "Locate" button, the last page names
+  `https://<host>.local`). Written for the variables of
   comitup-web 1.43; the play notes another version, and a test renders the pages
   with those variables.
 

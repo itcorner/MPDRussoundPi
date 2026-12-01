@@ -25,7 +25,7 @@
                 border-radius: 10px; background: var(--panel-accent); color: var(--text); text-decoration: none;
                 font-weight: 500; overflow-wrap: anywhere; }
   .networks a:active, .networks a:focus-visible { outline: 2px solid var(--accent); }
-  .tag { color: var(--muted); font-size: 0.8rem; font-weight: 400; white-space: nowrap; }
+  .lock { flex: none; width: 18px; height: 18px; color: var(--muted); }
   label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 0.9rem; }
   input[type=text], input[type=password] { width: 100%; padding: 12px; border-radius: 10px; font: inherit;
                 border: 1px solid var(--panel-accent); background: var(--bg); color: var(--text); }
@@ -37,8 +37,6 @@
   .wide { width: 100%; }
   .grow { flex: 1; }
   .empty { color: var(--muted); padding: 6px 2px; }
-  .locate { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
-  .locate img { width: 20px; height: 20px; }
   ol { margin: 0; padding-left: 20px; }
   ol li { margin: 4px 0; }
   code { background: var(--panel-accent); padding: 1px 6px; border-radius: 6px; overflow-wrap: anywhere; }
@@ -51,14 +49,6 @@
     <h1>{% block heading %}{% endblock %}</h1>
   </header>
   {% block content %}{% endblock %}
-  {% if can_blink is defined and can_blink %}
-  <div class="locate">
-    <button type="button" class="secondary" onclick="blink()">Locate this Pi</button>
-    <img src="img/ledoff.gif" id="ledimg" alt="">
-    <span class="muted">blinks its green light</span>
-  </div>
-  <script src="js/blink.js"></script>
-  {% endif %}
 </main>
 </body>
 </html>
