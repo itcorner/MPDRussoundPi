@@ -19,7 +19,8 @@ Runs, from the Pi's folder ``~/.config/russound/<host>/`` (tool/install_host.py)
    proxy and stream filter)
 10. the playback page's connection to the agent (``tool.connect_playback``): its update with
     the running images
-11. the installer marker is removed: the Pi counts as installed
+11. ``deploy-wifi-setup.yml``: the Wi-Fi setup hotspot (Comitup), skipped with ``--no-wifi-setup``
+12. the installer marker is removed: the Pi counts as installed
 
 Every step can run again; after an interruption (for example a network error) the same
 command continues. Steps 2, 7, 9 and 10 are skipped when the Pi already has them; ``--no-audio``
@@ -63,8 +64,10 @@ class InstallError(RuntimeError):
 class Installer:
     def __init__(self, host: str, *, base: Path = BASE, version: str | None = None, channel: str = "stable",
                  verbose: bool = False, run: Callable[..., Any] = subprocess.run,
-                 say: Callable[[str], None] | None = None, audio: bool = True, review: bool = False) -> None:
+                 say: Callable[[str], None] | None = None, audio: bool = True, review: bool = False,
+                 wifi_setup: bool = True) -> None:
         self.host, self.base, self.audio, self.review = host, base, audio, review
+        self.wifi_setup = wifi_setup
         self.folder = folder(host, base)
         if not (self.folder / "inventory.yaml").is_file():
             raise InstallError(f"No files for {host}; run 'python -m tool.install_host init' first")
@@ -162,6 +165,8 @@ class Installer:
             ("HTTPS check through the proxy", lambda: self.ansible("deploy-web-tls.yml", "web_tls_start=true")),
             ("Audio and playback", self.audio_side),
             ("Playback page connection", self.connect_playback),
+            # Last before finishing: Comitup's first start drops Wi-Fi for a moment.
+            ("Wi-Fi setup hotspot", self.wifi_hotspot),
             ("Finishing", self.finish),
         ]
         for number, (name, step) in enumerate(steps, 1):
@@ -171,6 +176,9 @@ class Installer:
         if not self.config_file.exists():
             self.say("Open it right away: the guided setup asks for the administrator password first (whoever "
                      "opens it first sets it), then for controllers, zones and inputs.")
+        if self.wifi_setup:
+            self.say(f"Wi-Fi on site: without a cable and away from known networks the Pi opens the open "
+                     f"hotspot {self.host}-setup; choose the network there (guide, 'On site').")
         if json.loads(self.selection_file.read_text()).get("kind") == "development-image-candidate":
             # Without a stored choice the updater follows the installed version's channel
             # (tool/deployment_updater.py, channel()), so nothing needs to be selected.
@@ -282,6 +290,12 @@ class Installer:
         if self.run(argv, cwd=ROOT, check=False).returncode != 0:
             raise InstallError("The first deploy did not complete; keep the evidence folder and read its message")
 
+    def wifi_hotspot(self) -> None:
+        if not self.wifi_setup:
+            self.say("Skipped (--no-wifi-setup)")
+            return
+        self.ansible("deploy-wifi-setup.yml")
+
     def finish(self) -> None:
         self.ssh(f"sudo -n rm -f {INSTALL_DIR}/pending")
 
@@ -297,10 +311,12 @@ def main() -> int:
                         help="approve each deploy step yourself instead of automatically when it is as expected")
     parser.add_argument("--no-audio", action="store_true",
                         help="install without the audio side and playback (a Pi without a sound card)")
+    parser.add_argument("--no-wifi-setup", action="store_true",
+                        help="install without the Wi-Fi setup hotspot (a Pi that always uses Ethernet)")
     args = parser.parse_args()
     try:
         Installer(args.host, version=args.version, channel=args.channel, verbose=args.verbose, audio=not args.no_audio,
-                  review=args.review).install()
+                  review=args.review, wifi_setup=not args.no_wifi_setup).install()
     except (InstallError, HostError, OSError, ValueError, KeyError) as error:
         print(f"Installation stopped: {error}", file=sys.stderr)
         return 1

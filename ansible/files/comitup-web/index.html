@@ -1,0 +1,37 @@
+{#- Managed by MPDRussoundPi; component=wifi-setup; schema=1. Replaces Comitup's index.html
+    (dpkg-divert). Variables from comitup-web 1.43: points (ssid, ssid_encoded, security); can_blink is not used. -#}
+{% extends "_mpdrussoundpi_base.html" %}
+{% block heading %}Choose the Wi-Fi network{% endblock %}
+{% block content %}
+<p class="muted">This music system has no network connection yet. Choose the Wi-Fi it should use; you need
+that network's password.</p>
+<div class="panel">
+  {% if points %}
+  <ul class="networks">
+    {% for point in points %}
+    <li><a href="confirm?ssid={{ point.ssid_encoded }}&amp;encrypted={{ point.security }}">
+      <span>{{ point.ssid }}</span>
+      {% if point.security == "encrypted" %}<svg class="lock" viewBox="0 0 24 24" role="img" aria-label="needs a password"
+        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>{% endif %}
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No networks found yet. Reload this page in a moment.</p>
+  {% endif %}
+</div>
+{#- Collapsed: captive-portal browsers (iOS) focus the first text field when the page opens,
+    which scrolled past the list (acceptance 2026-12-01). A closed <details> has no focusable field. -#}
+<details class="panel hidden-network">
+  <summary>Network not listed (hidden)?</summary>
+  <form action="/confirm">
+    <input type="hidden" name="encrypted" value="encrypted">
+    <div class="row">
+      <input class="grow" aria-label="Network name" required placeholder="Network name" type="text" name="ssid"
+             autocapitalize="none" autocorrect="off">
+      <button type="submit">Next</button>
+    </div>
+  </form>
+</details>
+<div class="row"><a class="button secondary wide" href="/">Search again</a></div>
+{% endblock %}
