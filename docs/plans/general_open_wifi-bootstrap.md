@@ -114,6 +114,12 @@ On the test card, Ethernet connected as the fallback:
   browser focused it when the page opened and scrolled past the list. Written for the variables of
   comitup-web 1.43; the play notes another version, and a test renders the pages
   with those variables.
+- **Wi-Fi radio off on a card flashed without Wi-Fi** (rc.1 acceptance,
+  2026-12-02): Raspberry Pi OS keeps the radio soft-blocked (systemd-rfkill
+  state `…mmcnr:wlan` = 1, NetworkManager `WirelessEnabled=false`, `wlan0`
+  "unavailable") until Wi-Fi is configured; Imager does that only when given a
+  network. The hotspot could never open. The play now switches the radio on
+  (`nmcli radio wifi on`, kept across reboots) before it enables Comitup.
 
 ## Goal
 
