@@ -21,7 +21,7 @@ with the user's decisions; service restarts and other hosts stay here.
 ## Goal
 
 Incorporate update information into the proposed
-[deployment status overview](./general_open_deployment-status-overview.md).
+[deployment status overview](./general_done_deployment-status-overview.md).
 Show whether the Pi base system or deployed Docker images have updates
 available, keep results in a backend-managed cache refreshed regularly, and
 provide a manual **Check for updates** button. Also offer explicitly authorized
@@ -149,7 +149,7 @@ implement; the decisions above stay open for everything else.
   restart/reboot actions are out of scope.
 - **Identity:** what the image was published as, baked in by CI
   (`RUSSOUND_BUILD_IMAGE`, `RUSSOUND_BUILD_VERSION`, see the
-  [overview plan](./general_open_deployment-status-overview.md)). Local builds and
+  [overview plan](./general_done_deployment-status-overview.md)). Local builds and
   builds without that identity are reported as not checked, never as up to date.
 - **Channels (decision 3):** a development image (`dev-<commit>`) is compared
   with the `dev` tag, which CI moves to every new `develop` build; a newer `dev`
