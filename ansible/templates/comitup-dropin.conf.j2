@@ -1,0 +1,5 @@
+# Managed by MPDRussoundPi; component=wifi-setup; schema=1
+[Service]
+ExecCondition={{ wifi_setup_tool_dir }}/no-ethernet
+# Comitup stops with SIGKILL (its KillSignal): a stop by the Ethernet hook is not a failure.
+SuccessExitStatus=SIGKILL

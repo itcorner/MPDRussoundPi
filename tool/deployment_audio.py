@@ -49,7 +49,9 @@ PROXY_FILES = (
     "/etc/caddy/certs/mpdrussoundpi-playback-agent.crt",
     "/etc/caddy/certs/mpdrussoundpi-playback-agent.key",
 )
-EGRESS_FILES = ("/etc/systemd/system/" + EGRESS_UNIT,)
+EGRESS_DISPATCHER = "/etc/NetworkManager/dispatcher.d/90-mpdrussoundpi-egress"
+NETWORK_CHANGE_MARKER = "/run/mpdrussoundpi-network-changed"  # read by the playback watchdog
+EGRESS_FILES = ("/etc/systemd/system/" + EGRESS_UNIT, EGRESS_DISPATCHER)
 EGRESS_TREE = "/usr/local/lib/mpdrussoundpi-egress"
 MAX_HASHED_BYTES = 8 * 1024 * 1024
 
@@ -686,9 +688,9 @@ def egress_dropin() -> bytes:
             "mpdrussoundpi.russound.playbackegress --wait\n").encode()
 
 
-def egress_unit(user: str, uid: int, resolvers: list[str]) -> bytes:
-    arguments = "".join(f" --resolver {resolver}" for resolver in resolvers)
-    return (f"""# Managed by MPDRussoundPi; component=egress; schema=1
+def egress_unit(user: str, uid: int) -> bytes:
+    """The filter reads the announced name servers at each start (network relocation, aspect 3)."""
+    return (f"""# Managed by MPDRussoundPi; component=egress; schema=2
 [Unit]
 Description=Public-only MPD outbound stream enforcement
 Requires=user@{uid}.service
@@ -700,11 +702,28 @@ PartOf=user@{uid}.service
 Type=oneshot
 RemainAfterExit=yes
 Environment=PYTHONPATH={EGRESS_TREE}
-ExecStart=/usr/bin/python3 -P -m mpdrussoundpi.russound.playbackegress --user {user} --uid {uid}{arguments}
+ExecStart=/usr/bin/python3 -P -m mpdrussoundpi.russound.playbackegress --user {user} --uid {uid} --resolv-conf /etc/resolv.conf
 
 [Install]
 WantedBy=multi-user.target
 """).encode()
+
+
+# NetworkManager runs this after it wrote resolv.conf for a connection change; root-owned and
+# not writable by others, or it is ignored. try-restart: only an installed, running filter.
+EGRESS_DISPATCHER_SCRIPT = f"""#!/bin/sh
+# Managed by MPDRussoundPi; component=egress; schema=2
+# MPD may resolve names only through the name servers the network announced: reload the
+# egress filter when the connection or its DNS changes (another router, another network).
+# The marker tells the playback watchdog to restart streams that stopped with the old
+# connection within seconds (mpdrussoundpi/russound/lib/playbackwatchdog.py).
+case "$2" in
+  up|down|dhcp4-change|dhcp6-change|dns-change|connectivity-change)
+    /usr/bin/touch {NETWORK_CHANGE_MARKER}
+    exec /usr/bin/systemctl --no-block try-restart {EGRESS_UNIT} ;;
+esac
+exit 0
+""".encode()
 
 
 def agent_unit(home: Path, uid: int, venv: Path, agent_id: str, config: Path) -> bytes:
@@ -1276,7 +1295,7 @@ class AudioDeployment:
 
     def _apply_egress(self) -> None:
         from tool.deployment_progress import report
-        report("Installing the egress filter", ", ".join(self.facts["resolvers"]))
+        report("Installing the egress filter", "DNS follows the network; now " + ", ".join(self.facts["resolvers"]))
         user, uid, root, group = self.spec["user"], self.uid, self.system_owner, self.system_group
         tree = self._system(EGRESS_TREE)
         ensure_directory(tree, owner=root, group=group, mode=0o755)
@@ -1297,8 +1316,15 @@ class AudioDeployment:
             install_file(dropins / "50-egress.conf", egress_dropin(), owner=uid, group=self.gid, mode=0o644,
                          directory_owner=uid, operation=self.operation)
         unit = self._system(EGRESS_FILES[0])
-        install_file(unit, egress_unit(user, uid, self.facts["resolvers"]), owner=root, group=group, mode=0o644,
+        install_file(unit, egress_unit(user, uid), owner=root, group=group, mode=0o644,
                      directory_owner=root, operation=self.operation)
+        dispatcher = self._system(EGRESS_DISPATCHER)
+        if dispatcher.parent.parent.is_dir():  # NetworkManager is installed (Raspberry Pi OS)
+            ensure_directory(dispatcher.parent, owner=root, group=group, mode=0o755)
+            install_file(dispatcher, EGRESS_DISPATCHER_SCRIPT, owner=root, group=group, mode=0o755,
+                         directory_owner=root, operation=self.operation)
+        else:
+            report("No NetworkManager", "the egress filter follows DNS changes only when it restarts")
         _checked(self.run, ["systemd-analyze", "verify", str(unit)], "Checking the egress unit")
         _checked(self.run, ["systemctl", "daemon-reload"], "Reloading systemd")
         _checked(self.run, _user_systemctl(user, "daemon-reload"), "Reloading the user units")

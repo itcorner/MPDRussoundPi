@@ -104,7 +104,9 @@ It installs the newest **Stable** release. Options:
 - `--verbose` shows details of the deployment steps;
 - `--review` lets you approve the three deploy steps yourself (see below);
 - `--no-audio` installs without the audio side and the playback page, for a
-  Pi without a USB sound device.
+  Pi without a USB sound device;
+- `--no-wifi-setup` installs without the Wi-Fi setup hotspot (section 7), for a
+  Pi that always uses Ethernet.
 
 The installer prints one line per step:
 
@@ -120,7 +122,8 @@ The installer prints one line per step:
 | 8. HTTPS check | Checks the web app through the HTTPS proxy | seconds |
 | 9. Audio and playback | Shows the audio plan and approves it when it is exactly as expected (below): PipeWire for the USB sound device, one MPD per output, the supervisor, the playback agent with its TLS proxy and the stream filter | 2–4 min |
 | 10. Playback page | Connects the web app to the agent: shows the deploy plan with the running images and approves it when it is exactly as expected | 1–2 min |
-| 11. Finishing | Marks the Pi as installed; the installer refuses it from now on | seconds |
+| 11. Wi-Fi setup hotspot | Installs Comitup for choosing a Wi-Fi network on site (section 7). Wi-Fi drops for a moment when it starts; with a cable plugged in it does not start | 1–2 min |
+| 12. Finishing | Marks the Pi as installed; the installer refuses it from now on | seconds |
 
 ### The three deploy steps and their approval
 
@@ -202,7 +205,49 @@ The installer ends with the address and the command to reset the admin password 
 
 Later updates of the app and of the Pi's packages come from the Status page.
 
-## 7. Activate audio by hand
+## 7. On site: join another Wi-Fi network
+
+A Pi prepared at home keeps the home network, but at its final place it needs
+that network's Wi-Fi. You do not need its password in advance, nor a computer:
+
+1. **Power the Pi on without an Ethernet cable.** It tries the networks it
+   knows. When none is in reach, after about half a minute it opens the **open
+   Wi-Fi network `musicpi-setup`** (`<host name>-setup`).
+2. **Connect a phone to `musicpi-setup`.** The setup page opens by itself
+   (a captive portal). If it does not, open `http://10.41.0.1`.
+3. **Choose the network** and enter its password. The phone loses the setup
+   network; the Pi joins the chosen one (it may take a minute and a second
+   attempt). Then `musicpi-setup` disappears.
+4. **Open `https://musicpi.local`** from a device on that network. Its
+   certificate gains the new address within five minutes, and radio streams use
+   the network's own DNS server; nothing else needs to change. Each new device
+   trusts the Pi's certificate authority once (section 6, step 1).
+
+Good to know:
+
+- **No `musicpi-setup`?** With an Ethernet cable plugged in it never appears
+  (the Pi is on the network through the cable; unplug it, or change Wi-Fi there).
+  It also does not appear while a known network is in reach.
+- **While `musicpi-setup` is up** the Pi has no Internet: radio stops, and the
+  web app is not reachable (the setup page uses its port). Everything resumes
+  once the Pi has joined a network. Rooms keep working from the Russound
+  keypads.
+- **It keeps trying.** While it waits, the Pi looks for known networks every
+  few minutes, so after a power cut it rejoins a router that starts later. The
+  home network stays known, so the Pi joins it again at home.
+- **Anyone in range can use `musicpi-setup`** while it is up, because it has no
+  password (decided for easy setup). It exists only while the Pi has no network;
+  the administrator password protects everything else.
+- **A Pi installed before the hotspot existed** gets it from the controller:
+
+  ```sh
+  .venv/bin/ansible-playbook -i ~/.config/russound/musicpi/inventory.yaml \
+    ansible/playbooks/deploy-wifi-setup.yml
+  ```
+
+  With Wi-Fi as the only connection it drops for a moment when Comitup starts.
+
+## 8. Activate audio by hand
 
 The installer does this in step 9; use this section for a Pi installed before
 that step existed, or to activate again after a recovery. It runs from
@@ -258,10 +303,10 @@ The recovery shows its own review. It puts the backed-up files back, moves the
 files the activation created aside to `<name>.failed-<recovery>` (nothing is
 deleted) and starts the units that ran before.
 
-## 8. Connect the playback page by hand
+## 9. Connect the playback page by hand
 
 The installer does this in step 10. By hand, after a successful activation
-with the agent (section 7), connect the web app to it:
+with the agent (section 8), connect the web app to it:
 
 ```sh
 .venv/bin/python -m tool.connect_playback --host musicpi --verbose
@@ -285,7 +330,7 @@ another network do not break the playback page. `audio.json` says so with
 
 **A Pi connected by address** (installed before 2026-11-29, `audio.json` without
 `access`): add `"access": "local"` to the agent in `~/.config/russound/musicpi/audio.json`,
-run `audio-deploy` (section 7; the review shows the new proxy certificate for the
+run `audio-deploy` (section 8; the review shows the new proxy certificate for the
 name and the address, `certificate: replace`), then run `tool.connect_playback`
 again. It writes `russound-compose-playback-name.json`, keeps the previous
 `target.json` as `target.json.before-agent-name`, and its review names the switch
@@ -314,7 +359,7 @@ where it stopped and skips what is done.
 | "tool/ or ansible/ has local changes" / "is not pushed" | Commit and push, or check out the unchanged commit |
 | "The Pi's tooling is at …, not this checkout's …" | Check out the commit the installation started with |
 | "The first deploy did not complete" | Read the message and the files in the Pi's `evidence/` folder before anything else |
-| "The audio activation did not complete" | Read its message; recover with `audio-recover` (section 7) before running the installer again |
+| "The audio activation did not complete" | Read its message; recover with `audio-recover` (section 8) before running the installer again |
 | "The playback connection did not complete" | Read its message; the same command continues (finished parts are skipped) |
 
 The installer never deletes anything on the Pi. It approves a deploy step only

@@ -26,6 +26,11 @@ class WatchdogConfig:
     restart_window_s: float = 1800.0
     restart_grace_s: float = 90.0
     escalation_window_s: float = 3600.0
+    # After a network change (NetworkManager hook, NETWORK_CHANGE_MARKER) streams that stopped
+    # with the old connection are restarted within seconds instead of after stall_threshold_s.
+    network_change_window_s: float = 60.0
+    network_change_threshold_s: float = 10.0
+    network_change_probe_s: float = 2.0
 
 
 @dataclass(frozen=True)
