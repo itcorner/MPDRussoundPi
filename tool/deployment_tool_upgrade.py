@@ -328,9 +328,12 @@ def reconcile(
     _revision(old_revision)
     _revision(new_revision)
     stage = _stage_path(new_revision, owner_uid=owner_uid)
-    _verify_lock(tools, state_root, operation, owner_uid)
     active = _git(tools, "rev-parse", "--verify", "HEAD")
     stage_exists = os.path.lexists(stage)
+    # The lock is verified with the tooling this rollback goes back to: after a switch to a
+    # tooling that cannot read the deployment state (found 2026-12-01: an older tooling after a
+    # channel switch), checking with the active one would block the very rollback that fixes it.
+    _verify_lock(stage if active == new_revision and stage_exists else tools, state_root, operation, owner_uid)
     if active == old_revision:
         if stage_exists:
             _checkout(stage, new_revision, owner_uid)
