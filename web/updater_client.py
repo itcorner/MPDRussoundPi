@@ -126,14 +126,18 @@ def _names_list(value: object, limit: int, length: int = 40) -> list[str]:
 
 
 def _part(value: object) -> dict[str, Any] | None:
-    if not isinstance(value, dict) or value.get("state") not in PART_STATES:
+    if not isinstance(value, dict):
         return None
+    # A state a newer updater knows and this web app does not (the guided update installs the
+    # tooling with the updater before the web image): shown as unknown, never hidden and never
+    # offered; found 2026-12-01 when "ahead" made the audio step disappear.
+    known = value.get("state") in PART_STATES
     return {
-        "state": value["state"], "installed": _revision(value.get("installed")), "target": _revision(value.get("target")),
+        "state": value["state"] if known else "unknown", "installed": _revision(value.get("installed")), "target": _revision(value.get("target")),
         "installed_version": _release(value.get("installed_version")),
         "target_version": _release(value.get("target_version")),
         "changed_paths": _names_list(value.get("changed_paths"), 10),
-        "moves": value.get("moves") is True, "own_files_changed": value.get("own_files_changed") is True,
+        "moves": known and value.get("moves") is True, "own_files_changed": value.get("own_files_changed") is True,
     }
 
 
