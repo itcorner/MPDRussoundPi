@@ -1,9 +1,9 @@
 # Schema version for persisted application data
 
-**Status:** open (2026-12-01). Stages 1 to 3 implemented on 2026-11-27 and rolled
+**Status:** done (2026-12-01). Stages 1 to 3 implemented on 2026-11-27 and rolled
 out with the releases since `v0.9.0` (the image carries the data-schema label, the
 update review refuses a newer schema); stage 4, the cross-version rehearsal on a
-Pi, is open (whether before or after 1.0.0 is the owner's decision). Proposed on 2026-11-27 together with
+spare Pi, passed on 2026-12-01 ([result](#rehearsal-result-2026-12-01)). Proposed on 2026-11-27 together with
 [Release channels](./general_done_release-channels.md), which depends on it.
 Decision B (below) confirmed by the user on 2026-11-27: an application that
 finds newer data keeps running read-only for that file instead of refusing to
@@ -63,7 +63,8 @@ The playback agent on the Pi is native, has its own API version
    cannot read the data on the Pi: "This version cannot read the settings
    written by the installed version (schema 3, it reads up to 2)." Restores are
    unaffected in the normal case, because a restore brings back the old images
-   *with their own backed-up data*.
+   *with their own backed-up data*. A restore exists only for an update that
+   failed; a completed update is not undone (see the rehearsal result).
 5. **The application refuses to overwrite newer data (decision B, confirmed).**
    As the last line of defence (an SSH deployment, a manual image change), an
    application that finds a file with a newer schema than it knows keeps
@@ -99,9 +100,10 @@ The playback agent on the Pi is native, has its own API version
   the schema in the candidate and the review summary.
 - [x] **3. Migration framework** (implemented 2026-11-27, no migration yet). One-step migrations with tests from recorded
   version-N files; a first real migration only when a change needs it.
-- [ ] **4. Cross-version rehearsal on the reference Pi** (the deferred item of
-  the image update plan): update to a build with a test schema step on a
-  disposable copy, verify the refusal of the older image, and restore.
+- [x] **4. Cross-version rehearsal** (the deferred item of the image update
+  plan; passed 2026-12-01 on the spare test Pi instead of the reference Pi):
+  update to a build with a test schema step, verify the refusal of the older
+  image, and go back. Result below.
 
 ## Implementation notes (2026-11-27)
 
@@ -135,6 +137,44 @@ The playback agent on the Pi is native, has its own API version
   file is not a newer format; the application reports it. A restore needs no
   check.
 - **Contributor rule** in [Development workflow](../documentation/development-workflow.md#persisted-data-formats).
+
+## Rehearsal result (2026-12-01)
+
+On the spare test Pi (fresh install, development channel), with a local build
+from a test branch that was never merged: `config` at `current=2` with an
+identity migration from 1.
+
+1. **Test build deployed** over the operator CLI with an upload bundle (data at
+   version 1, backup taken). Reading the settings did not change the file.
+2. **Saving migrated**: after one save on the configuration page the settings
+   file had `schema_version: 2`; room state and lockout file stayed at 1.
+3. **Older application over newer data (decision B)**: the published build
+   `440d4af` (reads up to 1), deployed over the operator CLI, which does not
+   check. It showed the settings read-only ("The settings were saved by a newer
+   version of this application (format 2; this version reads up to 1) …"),
+   refused saves (`config_writable: false`) and left the file at version 2.
+4. **Updater refusal**: the Status page offered the next development build
+   `bc1b5ad`; the web app step stopped before anything was interrupted: "The new
+   version bc1b5ad cannot read the data on this Pi: the settings (format 2; that
+   version reads up to 1). Nothing was interrupted." The running version stayed
+   `440d4af`.
+5. **Going back**: the operator `recover` refused both completed operations
+   ("Recovery requires the matching failed operation"): a recovery exists only
+   for an update that failed and left the deployment blocked, by design. Data a
+   newer version has written is not taken back by a restore; the way forward is
+   an update to a version that reads it. On the test Pi the version number was
+   set back to 1 by hand (the test migration changed nothing else), after which
+   the settings were writable again.
+
+Found and fixed during the rehearsal, before it could continue:
+
+- the channel switch to stable moved the tooling backwards (#215: tooling and
+  audio never move backwards; an installed part newer than the target is shown
+  as "Newer installed");
+- the tooling rollback verified the host lock with the new tooling and blocked
+  itself (#216);
+- an older web app dropped part states it did not know, which hid the audio
+  step (#217: shown as "Not known").
 
 ## Related
 

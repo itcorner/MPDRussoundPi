@@ -95,7 +95,7 @@ in `mpdrussoundpi/common/dataschema.py`, which also produces the web image's
 `net.itcorner.mpdrussoundpi.data-schema` label; the updater refuses an update
 whose image cannot read the data on the host, before anything stops, and an
 application that finds a newer file shows it read-only and never rewrites it
-([plan](../plans/general_open_persisted-data-schema-version.md)).
+([plan](../plans/general_done_persisted-data-schema-version.md)).
 
 - A purely additive, optional field needs no new version: older versions ignore
   unknown top-level keys.

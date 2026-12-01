@@ -53,7 +53,7 @@ When the status changes, rename the file with `git mv` and update the links to i
 | Plan | Status |
 |---|---|
 | [Installer for new installations](./plans/general_open_installer.md) | Open, target 1.0.0: implemented and passed two fresh-card pre-flights; the acceptance from a release candidate remains |
-| [Schema version for persisted application data](./plans/general_open_persisted-data-schema-version.md) | Open: stages 1 to 3 rolled out since `v0.9.0`; the cross-version rehearsal remains |
+| [Schema version for persisted application data](./plans/general_done_persisted-data-schema-version.md) | Done 2026-12-01: version field, image label, updater refusal and read-only newer data; the cross-version rehearsal passed on the spare Pi |
 | [Release channels: stable and development](./plans/general_done_release-channels.md) | Done 2026-11-29: release publication, channel selection on the Status page, releases `v0.9.0` and `v0.9.1`; the channel acceptance moved to the 1.0.0 acceptance |
 | [Fresh installation acceptance on a spare SD card](./plans/general_done_fresh-install-acceptance.md) | Done 2026-11-28 before `v0.9.0`; its gaps led to the installer plan |
 | [Progress output for the manual operator](./plans/general_done_operator-progress.md) | Done 2026-11-28 for the Docker update and the first install |

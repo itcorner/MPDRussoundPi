@@ -3,7 +3,7 @@
 Status: **done** (2026-11-29). All five stages are implemented, rolled out and
 accepted; the follow-up below (the reason when an update stops) is done too. The
 one deferred item, the cross-version data rehearsal, lives on as stage 4 of the
-[schema version plan](./general_open_persisted-data-schema-version.md). Audio
+[schema version plan](./general_done_persisted-data-schema-version.md). Audio
 updates from the Status page came later with the installer (A6, see the
 [installer plan](./general_open_installer.md)).
 
@@ -395,7 +395,7 @@ secrets beyond the documented directory names.
 ### Cross-version restore (deferred)
 
 Deferred on 2026-11-25 (planned on 2026-11-27 in
-[Schema version for persisted data](./general_open_persisted-data-schema-version.md)).
+[Schema version for persisted data](./general_done_persisted-data-schema-version.md)).
 Persisted data (configuration, state, password file) has
 no schema version yet, so a rehearsal could only show that today's formats
 happen to match; it could not detect an incompatible change. Add a schema
