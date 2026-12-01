@@ -67,7 +67,7 @@ from pathlib import Path
 import platform
 import sys
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 
 def require(condition, message):
@@ -95,11 +95,31 @@ for directory in ("/config", "/data", "/logs"):
 require(not Path("/config/russound_config.json").exists(), "Config volume was not empty")
 require(not Path("/data/russound_state.json").exists(), "State volume was not empty")
 
-for path, marker in (
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def location(path):
+    """Where a page sends the browser (urlopen would follow it)."""
+    try:
+        build_opener(NoRedirect).open("http://127.0.0.1:8000" + path, timeout=10)
+    except HTTPError as error:
+        return error.code, error.headers.get("Location")
+    return 200, None
+
+
+PAGES = (
     ("/", 'id="zones"'),
-    ("/config", 'id="saveConfigButton"'),
     ("/playback", "Russound playback"),
     ("/status", "License"),
+)
+# Without a configuration every page leads to the guided setup.
+for path, _ in PAGES:
+    require(location(path) == (302, "/setup"), f"{path}: does not lead to the setup without a configuration")
+for path, marker in (
+    ("/setup", 'id="saveConfigButton"'),
+    ("/config", 'id="saveConfigButton"'),
     ("/static/config.js", "config_required"),
 ):
     require(marker in request(path), f"{path}: expected UI content missing")
@@ -140,6 +160,8 @@ persisted = json.loads(Path("/config/russound_config.json").read_text())
 require(persisted["backend"]["host"] == "127.0.0.1", "Saved backend was not persisted")
 require(persisted["backend"]["port"] == 9, "Saved backend port was not persisted")
 require(json.loads(request("/api/rooms"))["config_required"] is False, "Rooms snapshot did not leave setup")
+for path, marker in PAGES:
+    require(marker in request(path), f"{path}: expected UI content missing after the setup")
 try:
     request("/api/config", setup, revision)
 except HTTPError as error:
