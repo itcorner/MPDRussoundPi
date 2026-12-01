@@ -601,13 +601,15 @@ function renderPartsTable(box, available) {
   if (tooling) {
     guidedRow(table, "Tooling", "Deployment tools and the updater", partVersion(tooling, "installed"),
       availableVersion(tooling, target), tooling.moves ? (tooling.own_files_changed ? "Changed" : "New audio code") : restingLabel(tooling),
-      tooling.moves ? "warning" : "ok", tooling.moves ? "No interruption" : "Nothing to do");
+      tooling.moves ? "warning" : "ok", tooling.moves ? "No interruption"
+        : tooling.state === "ahead" ? "Waits for a release that contains it" : "Nothing to do");
   }
   const capabilities = status.capabilities;
   const audio = checked.audio && (!capabilities || (capabilities.steps || []).includes("audio")) ? checked.audio : null;
   if (audio) {
     const [badge, level, note] = audio.state === "changed" ? ["Changed", "warning", "Playback stops for about 1 to 2 minutes"]
       : audio.state === "unchanged" ? [restingLabel(audio), "ok", "Nothing to do, playback keeps running"]
+        : audio.state === "ahead" ? [restingLabel(audio), "ok", "Waits for a release that contains it"]
         : ["Not activated", "unknown", "Activate audio from the controller first"];
     guidedRow(table, "Audio and playback", "PipeWire, MPD, supervisor, agent, proxy, stream filter",
       partVersion(audio, "installed"), availableVersion(audio, target), badge, level, note);
@@ -1206,6 +1208,7 @@ function maybeCheckParts() {
 // A part the newest version does not change: "Up to date" when that version is the installed one,
 // "Unchanged" when a newer version exists that leaves this part as it is (nothing to do either way).
 function restingLabel(part) {
+  if (part.state === "ahead") return "Newer installed";  // waits for a release that contains it
   return part.installed && part.installed === part.target ? "Up to date" : "Unchanged";
 }
 

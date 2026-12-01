@@ -146,7 +146,7 @@ class UpdaterToolingTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.restarts = []
 
-    def updater(self, *, moves=True, steps=None, retained=A):
+    def updater(self, *, moves=True, steps=None, retained=A, state=None):
         from tool.deployment_updater import Updater
         test = self
 
@@ -155,7 +155,8 @@ class UpdaterToolingTests(unittest.TestCase):
             installed_tooling = staticmethod(lambda: A)
             installed_audio = staticmethod(lambda status: A)
             compare = staticmethod(lambda installed, target, **kwargs: {
-                "tooling": {"moves": moves, "own_files_changed": moves, "changed_paths": ["tool"] if moves else []},
+                "tooling": {"moves": moves, "own_files_changed": moves, "changed_paths": ["tool"] if moves else [],
+                            **({"state": state} if state else {})},
                 "audio": {"changed": False}})
 
         class Tooling:
@@ -210,6 +211,24 @@ class UpdaterToolingTests(unittest.TestCase):
         updater.handle({"op": "tooling_review", "actor": ACTOR})
         self.assertEqual(self.wait(updater, ("up_to_date",))["phase"], "up_to_date")
         self.assertEqual(self.restarts, [])
+
+    def test_an_older_target_waits_for_a_release_instead_of_moving_back(self):
+        updater = self.updater(moves=False, state="ahead")
+        updater.handle({"op": "tooling_review", "actor": ACTOR})
+        self.assertEqual(self.wait(updater, ("waiting_for_release",))["phase"], "waiting_for_release")
+        self.assertEqual(self.restarts, [])
+
+    def test_the_updater_gives_the_comparison_its_history_check(self):
+        seen = {}
+        updater = self.updater()
+        updater._parts_source = type("Recording", (), {
+            "target_commit": staticmethod(lambda channel, version: B), "installed_tooling": staticmethod(lambda: A),
+            "installed_audio": staticmethod(lambda status: A),
+            "compare": staticmethod(lambda installed, target, **kwargs: seen.update(kwargs) or {
+                "tooling": {"moves": False, "state": "ahead"}, "audio": {"changed": False}})})
+        updater.handle({"op": "tooling_review", "actor": ACTOR})
+        self.wait(updater, ("waiting_for_release",))
+        self.assertIs(seen.get("contains"), updater._contains, "the comparison checks the history (never backwards)")
 
     def test_cancel_changes_nothing_and_failure_is_reported(self):
         updater = self.updater()

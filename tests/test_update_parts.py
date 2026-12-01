@@ -103,6 +103,26 @@ class CompareTests(unittest.TestCase):
         self.assertTrue(result["tooling"]["moves"])
         self.assertFalse(result["tooling"]["own_files_changed"], "step 1 says the tooling itself is unchanged")
 
+    def test_parts_never_move_backwards(self):
+        # 2026-12-01: after the switch to Stable the target (v0.9.1) was older than the installed
+        # development tooling, and the guided update installed it. A target that does not contain
+        # the installed commit leaves the part "ahead", with nothing offered.
+        git = FakeGit({A: tree(), B: tree(tool="2" * 40, mpdrussoundpi="4" * 40)})
+        asked = []
+        older = parts.compare({"tooling": A, "audio": A}, B, target_version="0.9.1",
+                              installed_versions={"tooling": None, "audio": None}, git=git, cache=self.cache,
+                              contains=lambda target, installed: asked.append((target, installed)) or False)
+        self.assertEqual((older["tooling"]["state"], older["audio"]["state"]), ("ahead", "ahead"))
+        self.assertFalse(older["tooling"]["moves"], "never back to an older tooling")
+        self.assertEqual((older["tooling"]["changed_paths"], older["audio"]["changed"]), ([], False))
+        self.assertIn((B, A), asked)
+        newer = parts.compare({"tooling": A, "audio": A}, B, target_version="1.0.1", installed_versions={},
+                              git=git, cache=self.cache, contains=lambda target, installed: True)
+        self.assertTrue(newer["tooling"]["moves"], "a target that contains the installed commit still moves")
+        same = parts.compare({"tooling": B, "audio": B}, B, target_version=None, installed_versions={},
+                             git=git, cache=self.cache, contains=lambda target, installed: False)
+        self.assertEqual(same["tooling"]["state"], "unchanged", "the installed commit itself is never ahead")
+
     def test_an_audio_side_that_was_never_activated(self):
         git = FakeGit({A: tree(), B: tree()})
         result = self.compare(git, {"tooling": A, "audio": None})

@@ -1162,6 +1162,12 @@ test("guided update: the parts and steps come first; the web app update waits fo
   const releaseText = renderUpdates(view, availableUpdates, release).detailsBox.allText();
   assert.match(releaseText, /Tooling\s+Deployment tools and the updater\s+1\.0\.0\s+1\.0\.1\s+Unchanged/);
   assert.doesNotMatch(releaseText, /1\.0\.0\s+1\.0\.0/);
+  // A development build after the switch to Stable: the parts are newer than the release and wait.
+  const ahead = guidedStatus({ toolingMoves: false, audio: "ahead" });
+  ahead.parts.parts.tooling.state = "ahead";
+  const aheadText = renderUpdates(view, availableUpdates, ahead).detailsBox.allText();
+  assert.match(aheadText, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+\S+\s+Newer installed\s+Waits for a release that contains it/);
+  assert.match(aheadText, /Audio and playback .*Newer installed\s+Waits for a release that contains it/);
   assert.equal(button(audioUnchanged, "Review step 2: audio and playback"), null, "nothing to approve");
   assert.ok(button(audioUnchanged, "Update to dev-ccccccc"), "step 3 is the normal image update");
 });
