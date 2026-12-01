@@ -55,3 +55,20 @@ test("session data never reaches innerHTML", () => {
     assert.match(call[1], /SHIELD_SVG|LOCK_SVG|KEY_SVG|svg/, call[0]);
   }
 });
+
+test("frame corners: desktop default, phone square with the toolbar and rounded without it", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const source = fs.readFileSync(path.join(__dirname, "../web/static/admin.js"), "utf8");
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf("const PHONE_SCREEN_RADIUS"), source.indexOf("function updateFrameCorners(")), context);
+  const corners = (view) => context.frameCorners(view);
+  assert.equal(corners({ coarse: false, screenWidth: 1920, screenHeight: 1080, viewportHeight: 900 }), null, "desktop: CSS default");
+  assert.equal(corners({ coarse: true, screenWidth: 1024, screenHeight: 1366, viewportHeight: 1200 }), null, "tablet: CSS default");
+  assert.deepEqual({ ...corners({ coarse: true, screenWidth: 412, screenHeight: 915, viewportHeight: 790 }) },
+    { top: "0px", bottom: "0px" }, "phone with the browser toolbar below");
+  assert.deepEqual({ ...corners({ coarse: true, screenWidth: 412, screenHeight: 915, viewportHeight: 891 }) },
+    { top: "0px", bottom: "36px" }, "phone with the toolbar hidden: the screen's corners");
+});
