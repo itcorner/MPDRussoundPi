@@ -184,6 +184,16 @@ class Play(unittest.TestCase):
         self.assertEqual({path.name for path in PAGES.iterdir()},
                          {*DEFAULTS["wifi_setup_pages"], "_mpdrussoundpi_base.html"})
 
+    def test_the_wifi_radio_is_switched_on_before_comitup_starts(self):
+        # A card flashed without Wi-Fi settings has the radio off (rc.1 acceptance, 2026-12-02).
+        names = self.names()
+        switch = "Switch the Wi-Fi radio on (off on a Pi flashed without Wi-Fi settings)"
+        self.assertLess(names.index("Read whether the Wi-Fi radio is on"), names.index(switch))
+        self.assertLess(names.index(switch), names.index("Enable Comitup"))
+        task = next(task for task in play()["tasks"] if task["name"] == switch)
+        self.assertEqual(task["ansible.builtin.command"]["argv"], ["/usr/bin/nmcli", "radio", "wifi", "on"])
+        self.assertIn("wifi_setup_radio.stdout | trim != 'enabled'", task["when"])
+
     def test_scripts_are_root_owned_and_executable(self):
         files = next(task for task in play()["tasks"] if task["name"].startswith("Install the Ethernet check"))
         modes = {item["template"]: item["mode"] for item in files["loop"]}
