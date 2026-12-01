@@ -964,7 +964,7 @@ Related: [safe configuration changes](./web_open_safe-configuration-changes.md),
 [guided diagnostics](./general_idea_guided-diagnostics.md),
 [deployment simplification](./general_done_simplify-deployment-configuration.md),
 [deployment status](./general_done_deployment-status-overview.md),
-[Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md) (a Pi without a network
+[Wi-Fi bootstrap](./general_open_wifi-bootstrap.md) (a Pi without a network
 cannot show this wizard) and
 [network relocation](./general_open_network-relocation.md) (the access boundary
 and setup page after a move).

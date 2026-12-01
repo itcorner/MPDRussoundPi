@@ -73,7 +73,7 @@ When the status changes, rename the file with `git mv` and update the links to i
 | [Simplify deployment and configuration](./plans/general_done_simplify-deployment-configuration.md) | S0–S5 complete; Pi handover and rollback validated; six-hour observation passed |
 | [Package layout and single module names](./plans/general_done_package-layout.md) | Done 2026-11-20; one module name, installable package, deployed; transition bootstrap removed |
 | [Guided first-time setup](./plans/general_open_guided-first-time-setup.md) | Open, implemented for 1.0.0: `/setup` with the first admin password, radio stations and results; the I7 acceptance remains, I2 and the I3 remainder move to the safe configuration plan |
-| [Wi-Fi bootstrap on the Raspberry Pi](./plans/general_idea_wifi-bootstrap.md) | Idea; no solution chosen; options (Comitup, wifi-connect, own component, out-of-band) and a test plan collected |
+| [Wi-Fi bootstrap on the Raspberry Pi](./plans/general_open_wifi-bootstrap.md) | Open, target 1.0.0: Comitup (Debian package), open hotspot only without Ethernet (decided 2026-12-01); spike on the test card next |
 | [Moving the installation to another network](./plans/general_open_network-relocation.md) | Open: the web certificate follows the Pi's addresses and the web app reaches the agent by name (2026-11-29); egress DNS, Docker ranges, clock, access and special networks undecided |
 | [Guided diagnostics](./plans/general_idea_guided-diagnostics.md) | Idea, not scheduled; reuse deployment health observations |
 | [Safe configuration change handling](./plans/web_open_safe-configuration-changes.md) | Open; required revision checks and durable single-file writes implemented; preview, external writers and config/state transaction remain |

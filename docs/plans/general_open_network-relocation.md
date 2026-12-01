@@ -16,7 +16,7 @@ changes); items marked *to verify* are inferences that still need a test.
 
 Let the system keep working, with a small and reviewed set of actions or none
 at all, when the network around it changes. Getting the Pi onto the new Wi-Fi
-is a separate problem: [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md).
+is a separate problem: [Wi-Fi bootstrap](./general_open_wifi-bootstrap.md).
 This idea starts after the Pi is online and asks what else has to follow.
 
 ## What counts as a network change
@@ -354,7 +354,7 @@ On a rehearsal system, not the live Pi:
 
 ## Relationship to other plans
 
-- [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md): getting onto the new
+- [Wi-Fi bootstrap](./general_open_wifi-bootstrap.md): getting onto the new
   network.
 - [Playback egress hardening](./mpd_done_playback-egress-hardening.md): the
   filter whose resolver exception is network specific.
