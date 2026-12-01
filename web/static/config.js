@@ -748,12 +748,18 @@ function collectSourceSlots() {
   }));
 }
 
+// An output without a station: named by its label, so several outputs stay distinguishable
+// (on a new installation nothing plays yet, and every entry read "No station selected").
+function noStationText(output) {
+  return output?.label ? `${output.label} – no station selected` : "No station selected";
+}
+
 function populatePlaybackOutputs(row, binding) {
   const select = row.querySelector('[data-field="playback-output"]');
   select.add(new Option("Not mapped", "null"));
   for (const output of configPayload.playback_outputs || []) {
     const value = JSON.stringify({ agent_id: output.agent_id, output_id: output.output_id });
-    select.add(new Option(`${output.station_name || "No station selected"} [${output.agent_id} / ${output.output_id}]${output.available ? "" : " (unavailable)"}`, value));
+    select.add(new Option(`${output.station_name || noStationText(output)} [${output.agent_id} / ${output.output_id}]${output.available ? "" : " (unavailable)"}`, value));
   }
   const value = binding ? JSON.stringify({ agent_id: binding.agent_id, output_id: binding.output_id }) : "null";
   if (!Array.from(select.options).some((option) => option.value === value)) {
@@ -773,9 +779,9 @@ function updatePlaybackPreview(row) {
     input.id === Number(row.dataset.sourceId) &&
     input.playback_output?.agent_id === binding?.agent_id &&
     input.playback_output?.output_id === binding?.output_id);
-  const station = resolved?.playback_status === "no_station" ? "No station selected"
+  const station = resolved?.playback_status === "no_station" ? noStationText(output)
     : resolved && !["unmapped"].includes(resolved.playback_status) ? resolved.display_name
-    : output?.station_name || (output ? "No station selected" : "Unavailable");
+    : output?.station_name || (output ? noStationText(output) : "Unavailable");
   preview.textContent = binding ? station : "Not mapped";
   select.title = !binding ? "" : resolved?.playback_message ||
     (!output ? "Playback output unavailable; fallback name will be used."
