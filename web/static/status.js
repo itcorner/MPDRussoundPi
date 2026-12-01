@@ -718,6 +718,46 @@ function imagesRow(images) {
   return value;
 }
 
+const PULL_REQUESTS = "https://github.com/itcorner/MPDRussoundPi/pull/";
+
+// The merged pull requests the update brings, read from GitHub by the updater (shown only:
+// the approval covers the plan, not this list). Collapsed, so the review stays short.
+function changesRow(changes) {
+  const value = document.createElement("dd");
+  value.className = "review-changes";
+  if (!changes.available) {
+    value.textContent = "Not available (GitHub could not be reached).";
+    return value;
+  }
+  const entries = changes.entries || [];
+  if (!entries.length) {
+    value.textContent = "No listed changes.";
+    return value;
+  }
+  const more = changes.more > 0 ? changes.more : 0;
+  const count = entries.length + more;
+  const details = document.createElement("details");
+  details.appendChild(textElement("summary", "",
+    `${changes.more < 0 ? "More than " : ""}${count} change${count === 1 ? "" : "s"}`));
+  const list = document.createElement("ul");
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    const link = textElement("a", "", `#${entry.number}`);
+    link.setAttribute("href", PULL_REQUESTS + entry.number);
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    item.append(link, document.createTextNode(` ${entry.title}`));
+    list.appendChild(item);
+  }
+  if (more || changes.more < 0) {
+    list.appendChild(textElement("li", "review-changes-more",
+      more ? `… and ${more} more` : "… and more (GitHub listed only part)"));
+  }
+  details.appendChild(list);
+  value.appendChild(details);
+  return value;
+}
+
 function retentionText(retention) {
   if (!retention || !Number.isInteger(retention.operations) || retention.operations <= 0) {
     return "";
@@ -792,6 +832,9 @@ function renderReview(review) {
   }
   if (!review.part && Object.keys(review.images || {}).length) {
     list.append(textElement("dt", "", "Images"), imagesRow(review.images));
+  }
+  if (review.changes && !isRestore) {
+    list.append(textElement("dt", "", "What's new"), changesRow(review.changes));
   }
   const countdown = textElement("dd", "review-countdown", `${review.expires_in_seconds} s`);
   list.append(textElement("dt", "", "Confirm within"), countdown);

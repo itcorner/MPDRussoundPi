@@ -35,7 +35,7 @@ class AudioUpdateTests(unittest.TestCase):
         evidence = self.root / "evidence"
         evidence.mkdir(mode=0o700, exist_ok=True)
         return Updater({"deployment": "russound", "gateway": "managed", "platform": "linux/arm64"},
-                       evidence, self.root / "state.json", committed=lambda: None,
+                       evidence, self.root / "state.json", changelog=lambda *commits: {"entries": [], "more": 0}, committed=lambda: None,
                        target=lambda: {"deployments": {}, "blocked": False, "reservation": None},
                        transaction=transaction, audio_spec=audio, restart_self=lambda operation: None)
 

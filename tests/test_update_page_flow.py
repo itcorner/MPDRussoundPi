@@ -33,7 +33,7 @@ class PageFlowTests(unittest.TestCase):
         self.auth = AdminAuth(password, None, clock=lambda: self.clock[0])
         self.transaction = FakeTransaction()
         self.updater = Updater(SPEC, self.root / "evidence", self.root / "state.json",
-                               resolve=lambda gateway, platform, channel="dev": candidate(), committed=lambda: candidate(INSTALLED),
+                               changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(), committed=lambda: candidate(INSTALLED),
                                transaction=self.transaction)
         short = tempfile.mkdtemp(prefix="upd", dir="/tmp")
         self.addCleanup(shutil.rmtree, short, True)
@@ -215,7 +215,7 @@ class SystemPageFlowTests(SystemFixture):
         password = self.root / "admin.scrypt"
         password.write_text(hash_password(PASSWORD, **FAST) + "\n")
         self.auth = AdminAuth(password, None)
-        updater = Updater(SPEC, self.evidence, self.root / "state.json", resolve=lambda gateway, platform, channel="dev": candidate(),
+        updater = Updater(SPEC, self.evidence, self.root / "state.json", changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(),
                           committed=lambda: candidate(INSTALLED), transaction=FakeTransaction())
         updater.system = self.make()
         self.system = updater.system
@@ -261,6 +261,12 @@ class SystemPageFlowTests(SystemFixture):
                                      headers=headers)
         self.assertEqual(cancelled.status_code, 202)
         self.assertFalse(self.host.started.is_set())
+        # The cancelled review's thread writes its record after the request returns: wait for it,
+        # or the temporary directory may go first (a flaky "Directory not empty" in CI).
+        deadline = time.monotonic() + 10
+        while self.system.status()["busy"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertFalse(self.system.status()["busy"])
 
     def test_a_long_restart_reason_is_kept_whole(self):
         reason = ("updated since the last start: firmware-atheros, firmware-brcm80211, firmware-libertas, "

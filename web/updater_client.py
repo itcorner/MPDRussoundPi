@@ -209,6 +209,7 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
             "backup": _text(summary.get("backup"), 300),
             "cleanup": _text(summary.get("cleanup"), 300),
             "retention": _text(summary.get("retention"), 300),
+            "changes": _changes(summary.get("changes")),
         }
         if summary.get("part") in ("tooling", "audio"):
             start = summary.get("start")
@@ -225,6 +226,21 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
                 "start": _names_list(start, 16, 60),
             })
     return status
+
+
+def _changes(value: object) -> dict[str, Any] | None:
+    """The merged pull requests a review brings (sourcehistory.changes): numbers and short titles only."""
+    if not isinstance(value, dict):
+        return None
+    if value.get("available") is not True:
+        return {"available": False, "entries": [], "more": 0}
+    entries = [{"number": item["number"], "title": _text(item.get("title"), 120) or ""}
+               for item in (value.get("entries") if isinstance(value.get("entries"), list) else [])[:30]
+               if isinstance(item, dict) and isinstance(item.get("number"), int)
+               and not isinstance(item["number"], bool) and 0 < item["number"] < 1_000_000]
+    more = value.get("more")
+    return {"available": True, "entries": entries,
+            "more": more if isinstance(more, int) and not isinstance(more, bool) and -1 <= more <= 10_000 else 0}
 
 
 SYSTEM_PHASES = {

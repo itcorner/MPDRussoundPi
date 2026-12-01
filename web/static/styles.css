@@ -2592,6 +2592,27 @@ input[type="range"] {
   font-size: 0.85em;
 }
 
+.review-changes summary {
+  cursor: pointer;
+}
+
+.review-changes ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.review-changes li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.review-changes-more {
+  color: var(--muted);
+  list-style: none;
+}
+
 .review-image {
   white-space: nowrap;
 }
