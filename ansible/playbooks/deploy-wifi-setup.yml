@@ -142,6 +142,25 @@
         group: root
         mode: "0755"
 
+    # Raspberry Pi OS keeps the Wi-Fi radio off (rfkill soft block, NetworkManager
+    # WirelessEnabled=false) until Wi-Fi is configured, which Imager only does when it is given
+    # a network. A Pi prepared over Ethernet would then never open the hotspot (rc.1 acceptance,
+    # 2026-12-02). Switching it on through NetworkManager lifts the block and is kept across
+    # reboots (NetworkManager.state and systemd-rfkill).
+    - name: Read whether the Wi-Fi radio is on
+      ansible.builtin.command:
+        argv: [/usr/bin/nmcli, -t, radio, wifi]
+      register: wifi_setup_radio
+      changed_when: false
+      check_mode: false
+
+    - name: Switch the Wi-Fi radio on (off on a Pi flashed without Wi-Fi settings)
+      ansible.builtin.command:
+        argv: [/usr/bin/nmcli, radio, wifi, "on"]
+      when:
+        - wifi_setup_radio.stdout | trim != 'enabled'
+        - not ansible_check_mode
+
     - name: Enable Comitup
       ansible.builtin.systemd_service:
         name: comitup.service

@@ -44,7 +44,8 @@ Use the [Raspberry Pi Imager](https://www.raspberrypi.com/software/):
    - host name: for example `musicpi` (the Pi is then `musicpi.local`);
    - user name: `musicpi` (any name works; use it below), with a password you
      keep (needed once in step 4);
-   - Wi-Fi network and country, if you use Wi-Fi;
+   - Wi-Fi network and country, if you use Wi-Fi (optional: a Pi prepared over
+     Ethernet joins Wi-Fi on site, section 7);
    - time zone and keyboard layout;
    - **Services:** enable SSH with **public-key authentication only** and paste
      your public key.
