@@ -98,12 +98,20 @@ def tree_ids(commit: str, *, git: Git = default_git, cache: Path = CACHE) -> dic
 
 
 def compare(installed: dict[str, str | None], target_commit_: str, *, target_version: str | None,
-            installed_versions: dict[str, str | None], git: Git = default_git, cache: Path = CACHE) -> dict[str, Any]:
+            installed_versions: dict[str, str | None], git: Git = default_git, cache: Path = CACHE,
+            contains: Callable[[str, str], bool] | None = None) -> dict[str, Any]:
     """Each part's installed and target commit, whether it changed, and the version to show.
 
     ``installed`` maps a part to its installed commit (None: the part is not installed, as an
     audio side that was never activated). ``installed_versions`` maps a part to its installed
     release version, if any. A part that did not change keeps its installed version on the page.
+
+    ``contains(target, installed)`` says whether the target commit contains the installed one
+    (sourcehistory.contains). A part whose installed commit the target does not contain is
+    ``ahead``: the target is older (a development build after a switch to Stable) or on another
+    line, and the parts never move backwards; like the images, they wait for a release that
+    contains the installed build. Found 2026-12-01: without it, the switch to Stable installed
+    the older v0.9.1 tooling, which could not read the deployment state.
     """
     target = tree_ids(target_commit_, git=git, cache=cache)
     parts: dict[str, Any] = {}
@@ -121,11 +129,17 @@ def compare(installed: dict[str, str | None], target_commit_: str, *, target_ver
             "installed_version": version, "target_version": target_version if changed else version,
             "state": "changed" if changed else "unchanged",
         }
+    if contains is not None:
+        for part in parts.values():
+            commit = part.get("installed")
+            if commit and commit != target_commit_ and not contains(target_commit_, commit):
+                part.update(state="ahead", changed=False, changed_paths=[], target_version=part.get("installed_version"))
     # The audio code comes from the tooling commit (installer Q1): new audio code needs the tooling
     # commit to move, even when the tooling's own files are unchanged.
     audio = parts["audio"]
     tooling = parts["tooling"]
-    tooling["moves"] = bool(tooling["changed"] or audio["changed"]) and tooling["installed"] != target_commit_
+    tooling["moves"] = (bool(tooling["changed"] or audio["changed"]) and tooling["installed"] != target_commit_
+                        and tooling["state"] != "ahead")
     tooling["own_files_changed"] = bool(tooling["changed"])
     return parts
 

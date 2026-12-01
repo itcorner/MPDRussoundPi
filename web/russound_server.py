@@ -630,7 +630,7 @@ class RussoundHTTPServer:
                 self._updates.request_check(force=True)
             return response
 
-        # Pi system updates through the updater service (docs/plans/general_open_pi-system-updates.md):
+        # Pi system updates through the updater service (docs/plans/general_done_pi-system-updates.md):
         # counts for everyone, packages and actions for the administrator.
         @app.get("/api/status/system-updates")
         def api_status_system_updates():

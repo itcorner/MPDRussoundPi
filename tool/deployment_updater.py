@@ -42,7 +42,7 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
 - ``system_status``, ``system_check``, ``system_review`` (``kind`` install,
   restart or shutdown), ``system_approve`` and ``system_cancel``: Pi package
   updates, the restart and the shutdown, handled by tool/system_updates.py
-  (docs/plans/general_open_pi-system-updates.md). An image operation and a
+  (docs/plans/general_done_pi-system-updates.md). An image operation and a
   system operation never start at the same time.
 
 The transaction is the operator's own: ``controller()`` here and ``serve`` in a
@@ -626,9 +626,12 @@ class Updater:
                            if channel == "stable" else None)
                 target = source.target_commit(channel, version)
                 parts = source.compare({"tooling": installed, "audio": source.installed_audio(self._target())},
-                                       target, target_version=version, installed_versions={})
+                                       target, target_version=version, installed_versions={}, contains=self._contains)
                 if not parts["tooling"].get("moves"):
-                    self._set(phase="up_to_date", error=None, candidate_revision=target, candidate_version=version)
+                    # Never backwards: an installed tooling the target does not contain waits for a release.
+                    waiting = parts["tooling"].get("state") == "ahead"
+                    self._set(phase="waiting_for_release" if waiting else "up_to_date", error=None,
+                              candidate_revision=target, candidate_version=version)
                     return
                 plan = tooling.plan(installed, target, parts, version=version)
         except (OSError, ValueError, KeyError, TypeError, StateError, subprocess.SubprocessError) as error:
@@ -703,7 +706,7 @@ class Updater:
                         for name, commit in installed.items()}
             result.update(state="checked", target={"commit": target, "version": version},
                           parts=source.compare(installed, target, target_version=version,
-                                               installed_versions=versions))
+                                               installed_versions=versions, contains=self._contains))
         except (OSError, ValueError, KeyError, TypeError, StateError, subprocess.SubprocessError) as error:
             logger.warning("Parts could not be compared: %s", error)
             result["error"] = ("Which parts the newest version changes could not be checked: "

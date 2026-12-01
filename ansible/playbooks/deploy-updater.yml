@@ -1,7 +1,7 @@
 ---
 # Installs the updater service for web-triggered Docker image updates
 # (docs/plans/general_done_user-triggered-image-updates.md) and Pi system updates
-# (docs/plans/general_open_pi-system-updates.md). Single-host Docker
+# (docs/plans/general_done_pi-system-updates.md). Single-host Docker
 # installations only. It installs files, the systemd unit and the automatic
 # Debian security updates; it never deploys, stops or restarts the application
 # containers and never upgrades other packages. The web container gets access
@@ -134,7 +134,7 @@
         # Sorts after the package's 50unattended-upgrades and 20auto-upgrades; #clear drops their origins.
         dest: /etc/apt/apt.conf.d/52mpdrussoundpi-unattended-upgrades
         content: |
-          // Managed by deploy-updater.yml (docs/plans/general_open_pi-system-updates.md).
+          // Managed by deploy-updater.yml (docs/plans/general_done_pi-system-updates.md).
           #clear Unattended-Upgrade::Origins-Pattern;
           #clear Unattended-Upgrade::Allowed-Origins;
           Unattended-Upgrade::Origins-Pattern {

@@ -115,7 +115,7 @@ def _backups(value: object) -> list[dict[str, Any]]:
 
 
 KINDS = ("update", "restore", "tooling", "tooling_restore", "audio", "audio_restore")
-PART_STATES = ("changed", "unchanged", "not_installed")
+PART_STATES = ("changed", "unchanged", "not_installed", "ahead")  # ahead: installed is newer than the target
 PARTS_STATES = ("unchecked", "checking", "checked", "failed")
 # What the page offers when the updater predates its capabilities (installer A6, first update).
 DEFAULT_CAPABILITIES = {"steps": ["images"], "parts": False}

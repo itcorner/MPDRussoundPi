@@ -1,9 +1,15 @@
 # Pi system updates from the Status page
 
-**Status:** open (2026-11-26). Decisions 1 to 4 confirmed by the user on
+**Status:** done (2026-12-01). Stages 1 to 6 are implemented, rolled out and
+accepted: check, install from the page, restart, automatic security updates
+(running daily; on the fresh card the last runs found nothing to install), and
+restart and shut down at any time (used by the owner from the page, confirmed
+2026-12-01). The one item left is passive: seeing an automatic run that actually
+installs a security update on the page; it moved to the installer plan's
+follow-ups. History: decisions 1 to 4 confirmed by the user on
 2026-11-26; stages 1 to 4 implemented on 2026-11-26 (`tool/system_updates.py`,
 the "Pi system" section of the Status page, the automatic security updates in
-`deploy-updater.yml`), not yet rolled out. Takes the Pi package part and the reboot
+`deploy-updater.yml`). Takes the Pi package part and the reboot
 action out of [Update status and controlled restarts](./general_done_update-status-and-restarts.md)
 and builds them like the
 [user-triggered image updates](./general_done_user-triggered-image-updates.md):
@@ -121,7 +127,7 @@ security fixes should not wait for someone to remember.
 - [x] **4. Restart the Pi** (implemented 2026-11-26). The button when a restart is needed, the review
   (expected interruption about one to two minutes), the boot ID check and the
   checks after the boot.
-- [ ] **5. Rollout and acceptance on the reference Pi.** The 496 pending
+- [x] **5. Rollout and acceptance on the reference Pi** (the automatic run that installs a security update is still to be seen; moved to the installer follow-ups 2026-12-01). The 496 pending
   packages are the first real install: the check shows them, the install
   succeeds from the page with the containers healthy, the restart from the page
   boots kernel 6.18.60 and everything comes back. Then one automatic security run
@@ -138,11 +144,11 @@ security fixes should not wait for someone to remember.
   - [x] Restart from the page (19:52 UTC): kernel 6.18.60, "restarted", checks
     passed, both containers healthy, all `mpdrussoundpi-*` services active,
     HTTPS 200, `/run/reboot-required` gone.
-  - [ ] One automatic security run seen on the page (needs the next Debian
+  - [ ] One automatic security *installation* seen on the page (moved to the installer follow-ups; the daily runs happen, so far without a security update to install; needs the next Debian
     security update).
 - [x] **6. Restart and shut down at any time** (requested by the user on
   2026-11-28, **before the `0.9.0` release**; implemented 2026-11-28, rollout
-  and acceptance with the next release candidate). Today the administrator can
+  and acceptance with the next release candidate; **accepted**: the owner used both from the page, confirmed 2026-12-01). Today the administrator can
   restart the Pi only when a restart is needed (`409` "no restart needed"
   otherwise), and cannot shut it down at all; swapping the SD card for the
   [fresh installation test](general_done_fresh-install-acceptance.md) needed SSH.
