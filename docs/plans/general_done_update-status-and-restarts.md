@@ -4,7 +4,7 @@ Status: **done, replaced** (2026-11-29). Everything this plan proposed exists,
 in the plans that took it over: the web image check (first slice, below), the
 update installation ([user-triggered image updates](./general_done_user-triggered-image-updates.md)),
 Pi package checks, installation, automatic security updates, restart and shutdown
-([Pi system updates](./general_open_pi-system-updates.md)) and the tooling and
+([Pi system updates](./general_done_pi-system-updates.md)) and the tooling and
 audio steps ([installer](./general_open_installer.md), A6). Two items were never
 taken up and moved to the installer plan's follow-ups: restarting a single service
 without a reboot, and updates or restarts on other hosts (split layouts).
@@ -15,7 +15,7 @@ Pi package updates and every restart or reboot action remain unimplemented and
 still need the decisions below. Proposed as an idea on 2026-11-12.
 *2026-11-26:* checking and installing Pi package updates, automatic security
 updates and the Pi restart moved to
-[Pi system updates from the Status page](./general_open_pi-system-updates.md),
+[Pi system updates from the Status page](./general_done_pi-system-updates.md),
 with the user's decisions; service restarts and other hosts stay here.
 
 ## Goal

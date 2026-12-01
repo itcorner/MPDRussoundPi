@@ -1513,7 +1513,7 @@ async function runUpdateAction(action, body) {
   return accepted;
 }
 
-// Pi system updates (docs/plans/general_open_pi-system-updates.md): everyone sees the counts,
+// Pi system updates (docs/plans/general_done_pi-system-updates.md): everyone sees the counts,
 // the administrator sees the packages and can install them, or restart or shut down the Pi. Like the image
 // review, the review card is built once per review so typing is never cleared.
 const systemPhaseText = {

@@ -1,7 +1,11 @@
 # Idea: GitHub Actions on Node.js 24
 
-Status: **in progress** (2026-11-28, noted by the user during the `v0.9.1` release run).
-Pins updated; verification by a develop run and a release candidate run is open.
+Status: **done** (2026-12-01). All eight pinned actions declare `runs.using: node24`
+(see the update below). The full develop images run of 2026-12-01 (validation,
+images, development publication) has **no** Node.js 20 warning in any job. The
+release jobs (`publication-plan`, `publish-release`) are in the same workflow and
+use the same actions, so a release candidate run adds no further action to
+verify. Noted by the user during the `v0.9.1` release run (2026-11-28).
 
 ## Problem
 

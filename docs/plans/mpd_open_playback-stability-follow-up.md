@@ -1,6 +1,10 @@
 # Playback stability and management follow-up
 
-Status: **open** (created 2026-11-12). Tracks the remaining observations and
+Status: **open** (created 2026-11-12; reviewed 2026-12-01). The USB observation
+window below ended on 2026-11-18 without a recorded evaluation, and the Pi's
+default route moved to Ethernet on 2026-11-28 (wired, as the reachability item
+considered), so both observation items need a fresh window on today's setup
+before they can be decided. Tracks the remaining observations and
 deferred ideas from the completed
 [playback stall watchdog plan](./mpd_done_playback-stall-watchdog.md). The
 watchdog implementation and its controlled 2026-11-02 live validation are

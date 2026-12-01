@@ -1,7 +1,9 @@
 # Schema version for persisted application data
 
-**Status:** open (2026-11-27). Stages 1 to 3 implemented on 2026-11-27, not yet
-rolled out; stage 4 (the rehearsal on the Pi) is open. Proposed on 2026-11-27 together with
+**Status:** open (2026-12-01). Stages 1 to 3 implemented on 2026-11-27 and rolled
+out with the releases since `v0.9.0` (the image carries the data-schema label, the
+update review refuses a newer schema); stage 4, the cross-version rehearsal on a
+Pi, is open (whether before or after 1.0.0 is the owner's decision). Proposed on 2026-11-27 together with
 [Release channels](./general_done_release-channels.md), which depends on it.
 Decision B (below) confirmed by the user on 2026-11-27: an application that
 finds newer data keeps running read-only for that file instead of refusing to

@@ -1,6 +1,9 @@
 # Idea: moving the installation to another network
 
-Status: **idea, not scheduled or authorized for implementation** (2026-11-21).
+Status: **open** (2026-12-01; idea since 2026-11-21). Two aspects are implemented
+(below); the others remain proposals without a decision: egress DNS resolver
+(aspect 3), Docker ranges versus the new LAN (4), clock (5), operator and user
+access (6), special networks (7) and the Wi-Fi hotspot interaction (8).
 Proposed designs for the web UI certificate and the web to agent path were added
 on 2026-11-29 ([aspect 9](#9-web-ui-certificate-follows-the-addresses-proposed-2026-11-29)
 and [aspect 2](#2-proxy-site-certificate-and-allowlist-items-2-to-4)); not implemented. This page inventories everything in the current

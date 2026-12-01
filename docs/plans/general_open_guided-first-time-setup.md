@@ -1,9 +1,14 @@
 # Analysis and implementation plan: guided first-time setup
 
-Status: **open, implementation started** (2026-11-20). The first G1 foundations
-are implemented (see [implementation progress](#implementation-progress)); the
-wizard UI, the recoverable config/state transaction and first-install deployment
-handling are not. The six-hour observation prerequisite is satisfied (section
+Status: **open, implemented for 1.0.0** (2026-12-01). The setup runs on its own page
+`/setup`: first install without configuration (I4), the guided steps with the first
+administrator password and the radio stations (I5), and the results with their age
+(I6) are implemented and passed two fresh-card pre-flights. What remains: the I7
+acceptance with the 1.0.0 release candidate; the recoverable config/state
+transaction (I2, deferred by the owner) and the I3 remainder (server preview,
+structured field errors, conflict comparison) move to the
+[safe configuration changes plan](./web_open_safe-configuration-changes.md) when this
+plan closes. Earlier status (2026-11-20): first G1 foundations implemented. The six-hour observation prerequisite is satisfied (section
 12.1). Deployment and changes to existing installations still need a separately
 reviewed rollout; this document does not authorize one.
 
@@ -742,20 +747,24 @@ after the current observation, and never convert unavailable checks into passes.
 
 ## 11. Remaining decisions and handoff
 
-- [ ] Approve remaining section 3 recommendations, especially sample policy
+- [x] Approve remaining section 3 recommendations, especially sample policy
   and initial supported layouts; memory-only responsive editing is confirmed.
+  (No sample seeding, D3; the installer's single-Pi layout.)
 - [x] Conditional-write compatibility: revision required immediately, no
   transition release (2026-11-20).
 - [ ] Approve the G1 persistence protocol after writer inventory/failure
-  reproductions.
-- [ ] Set bounded diagnostic target/concurrency policy and whether native
-  serial verification remains cached-only for the first release.
-- [ ] Approve unconfigured deployment intent and its post-save activation
-  transition without weakening configured adoption/update acceptance.
-- [ ] Decide whether mDNS ships later (recommended); if included, approve
+  reproductions. (Deferred with I2 by the owner, 2026-11-29.)
+- [x] Set bounded diagnostic target/concurrency policy and whether native
+  serial verification remains cached-only for the first release. (No probes:
+  the results use the cached observations only, D10.)
+- [x] Approve unconfigured deployment intent and its post-save activation
+  transition without weakening configured adoption/update acceptance. (I4,
+  2026-11-29.)
+- [x] Decide whether mDNS ships later (recommended); if included, approve
   advertisement ownership and proven network support before dependencies.
+  (Later; the installer's mDNS name serves people, not the setup.)
 - [ ] Review G6 evidence and remaining hardware/access-control limitations
-  before calling guided setup complete.
+  before calling guided setup complete. (With the 1.0.0 acceptance.)
 
 ### Decisions versus implementation evidence
 
@@ -939,10 +948,10 @@ unchanged. No real playback or volume commands are needed for these checks.
 - [x] Producing batches, dependencies and verification gates documented.
 - [x] Six-hour completion verified against section 12.1; evidence recorded.
 - [x] API migration decision: revision required, no transition release.
-- [ ] Remaining product decisions resolved in I0.
-- [ ] Writer/reader inventory and recovery protocol proven before I2.
-- [ ] Local implementation and disposable acceptance completed through I7.
-- [ ] A separate reviewed Pi rollout is requested and approved.
+- [x] Remaining product decisions resolved in I0 (section 11 above; I2 deferred).
+- [ ] Writer/reader inventory and recovery protocol proven before I2 (deferred with I2).
+- [ ] Local implementation and disposable acceptance completed through I7 (I7 with the 1.0.0 acceptance).
+- [x] A separate reviewed Pi rollout is requested and approved (the fresh-card pre-flights, 2026-11-29/30).
 
 No timer, background implementation agent or automatic deployment is installed
 by this plan. Continue with I0, then deliver the remaining shared foundations
@@ -957,5 +966,5 @@ Related: [safe configuration changes](./web_open_safe-configuration-changes.md),
 [deployment status](./general_open_deployment-status-overview.md),
 [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md) (a Pi without a network
 cannot show this wizard) and
-[network relocation](./general_idea_network-relocation.md) (the access boundary
+[network relocation](./general_open_network-relocation.md) (the access boundary
 and setup page after a move).

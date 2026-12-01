@@ -1,7 +1,8 @@
 # Deployment and runtime configuration overview
 
-Status: **open** (2026-11-21): the host section is implemented,
-deployed and accepted on the reference Pi; the component and audio sections
+Status: **open** (2026-11-21; updated 2026-12-01): the host section is implemented,
+deployed and accepted on the reference Pi, since 2026-11-30 with one row per
+Ethernet and Wi-Fi interface; the component and audio sections
 (second slice) are implemented, deployed and accepted (see
 [Implementation progress](#implementation-progress)); topology, the web host's
 own facts and deployment metadata are not started. Proposed as an idea on
@@ -25,7 +26,7 @@ on**: network connection and address, Wi-Fi signal where applicable, CPU load,
 memory, temperature and similar health facts. On a Pi that streams audio over
 Wi-Fi these are often the first things to check when playback misbehaves, and
 they are the facts the planned
-[network relocation](./general_idea_network-relocation.md) and
+[network relocation](./general_open_network-relocation.md) and
 [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md) work needs to explain.
 
 ## Components and information
@@ -340,7 +341,7 @@ component overview.
   host/container/service observations without exposing secrets. Report any
   unavailable hardware or untested layout rather than claiming full coverage.
 
-Related ideas and plans: [network relocation](./general_idea_network-relocation.md)
+Related ideas and plans: [network relocation](./general_open_network-relocation.md)
 (needs address, DNS and clock facts from the same collectors),
 [Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md),
 [agent containerization](./mpd_new_agent-containerization.md)

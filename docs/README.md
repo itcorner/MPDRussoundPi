@@ -52,12 +52,12 @@ When the status changes, rename the file with `git mv` and update the links to i
 
 | Plan | Status |
 |---|---|
-| [Installer for new installations](./plans/general_open_installer.md) | Open, target 1.0.0: installer, audio and playback activation, guided updates of tooling, audio and web, and the browser setup implemented; the acceptance on a freshly flashed card remains |
-| [Schema version for persisted application data](./plans/general_open_persisted-data-schema-version.md) | Open: schema versions, the refusal in update reviews and the migration framework implemented; the cross-version rehearsal remains |
+| [Installer for new installations](./plans/general_open_installer.md) | Open, target 1.0.0: implemented and passed two fresh-card pre-flights; the acceptance from a release candidate remains |
+| [Schema version for persisted application data](./plans/general_open_persisted-data-schema-version.md) | Open: stages 1 to 3 rolled out since `v0.9.0`; the cross-version rehearsal remains |
 | [Release channels: stable and development](./plans/general_done_release-channels.md) | Done 2026-11-29: release publication, channel selection on the Status page, releases `v0.9.0` and `v0.9.1`; the channel acceptance moved to the 1.0.0 acceptance |
 | [Fresh installation acceptance on a spare SD card](./plans/general_done_fresh-install-acceptance.md) | Done 2026-11-28 before `v0.9.0`; its gaps led to the installer plan |
 | [Progress output for the manual operator](./plans/general_done_operator-progress.md) | Done 2026-11-28 for the Docker update and the first install |
-| [GitHub Actions on Node.js 24](./plans/general_idea_actions-node24.md) | In progress: pins updated, develop runs without the Node 20 warning; a release candidate run remains |
+| [GitHub Actions on Node.js 24](./plans/general_done_actions-node24.md) | Done 2026-12-01: all pinned actions on Node.js 24; no Node.js 20 warning in a full images run |
 | [Logos for plain URL stations](./plans/general_idea_url-station-logos.md) | Idea, not scheduled |
 | [MPD agent containerization](./plans/mpd_new_agent-containerization.md) | Planned; design required before adding an agent image |
 | [CI/CD pipeline and Docker image release path](./plans/general_done_cicd-docker-release.md) | Done 2026-11-29: validation, branch protection, development publication and the release path; releases `v0.9.0` and `v0.9.1` |
@@ -68,20 +68,20 @@ When the status changes, rename the file with `git mv` and update the links to i
 | [Effective configuration and environment overrides](./plans/web_done_effective-config-overrides.md) | Implemented, test-deployed and phone-accepted; release and screen-reader checks follow |
 | [Publish development images only when they changed](./plans/general_done_publish-only-changed-images.md) | Done 2026-11-25: docs-only pushes publish nothing (reason in the `changes` job), web changes publish again; 7-day refresh; `Publish-Images: force` |
 | [Clean up old Docker images after a successful update](./plans/general_done_docker-image-cleanup.md) | Done 2026-11-25: after each verified update (from the page or over SSH) this project's images except the current and previous versions are removed; accepted on the Pi; operation file retention is a separate decision |
-| [Pi system updates from the Status page](./plans/general_open_pi-system-updates.md) | Open: check, install, automatic security updates, restart and shutdown implemented and accepted; one automatic security run still to be seen on the page |
+| [Pi system updates from the Status page](./plans/general_done_pi-system-updates.md) | Done 2026-12-01: check, install, automatic security updates, restart and shutdown accepted; seeing an automatic security installation moved to the installer follow-ups |
 | [Update status and controlled restarts](./plans/general_done_update-status-and-restarts.md) | Done 2026-11-29, replaced by the image update, Pi system update and installer plans; single-service restarts and other hosts moved to the installer follow-ups |
 | [Simplify deployment and configuration](./plans/general_done_simplify-deployment-configuration.md) | S0–S5 complete; Pi handover and rollback validated; six-hour observation passed |
 | [Package layout and single module names](./plans/general_done_package-layout.md) | Done 2026-11-20; one module name, installable package, deployed; transition bootstrap removed |
-| [Guided first-time setup](./plans/general_open_guided-first-time-setup.md) | Open: first install without configuration (I4), the setup on `/setup` with the first admin password (I5) and the results (I6) done; I2 deferred, the I3 remainder and the I7 acceptance open |
+| [Guided first-time setup](./plans/general_open_guided-first-time-setup.md) | Open, implemented for 1.0.0: `/setup` with the first admin password, radio stations and results; the I7 acceptance remains, I2 and the I3 remainder move to the safe configuration plan |
 | [Wi-Fi bootstrap on the Raspberry Pi](./plans/general_idea_wifi-bootstrap.md) | Idea; no solution chosen; options (Comitup, wifi-connect, own component, out-of-band) and a test plan collected |
-| [Moving the installation to another network](./plans/general_idea_network-relocation.md) | Idea; the web certificate follows the Pi's addresses and the web app reaches the agent by name (both done 2026-11-29); egress DNS, Docker ranges, clock and access boundary open |
+| [Moving the installation to another network](./plans/general_open_network-relocation.md) | Open: the web certificate follows the Pi's addresses and the web app reaches the agent by name (2026-11-29); egress DNS, Docker ranges, clock, access and special networks undecided |
 | [Guided diagnostics](./plans/general_idea_guided-diagnostics.md) | Idea, not scheduled; reuse deployment health observations |
 | [Safe configuration change handling](./plans/web_open_safe-configuration-changes.md) | Open; required revision checks and durable single-file writes implemented; preview, external writers and config/state transaction remain |
 | [Operation file retention](./plans/general_done_operation-file-retention.md) | Done 2026-11-26: after each verified update the large files of all but the current and previous operation are removed (backups, image archives, the updater's copies); tooling upgrades keep two previous checkouts; backlog removed (about 11 GB, disk 47% → 29%); accepted with a deliberately failed update and its restore |
 | [User-triggered Docker image updates](./plans/general_done_user-triggered-image-updates.md) | Done 2026-11-29: admin login, updater service, page flow, rollout and acceptance; the cross-version rehearsal moved to the schema version plan |
 | [Administrator mode and protected settings](./plans/web_done_admin-mode-and-protected-settings.md) | Done 2026-11-25. Amber admin mode, login dialog, Status page rework, Restore backup, a protected configuration (read-only for guests) and password change on the page. Accepted on the Pi, on Mac and phone, including idle logout, lockout, password re-entry for a restore, and keyboard and VoiceOver checks |
 | [HTTPS for the web UI](./plans/general_done_web-ui-https.md) | Done 2026-11-23; local CA with name constraints and automatic renewal, Caddy on 443, web listener on loopback, logins only over HTTPS; accepted on Mac and phone |
-| [Playback stability and management follow-up](./plans/mpd_open_playback-stability-follow-up.md) | Open; USB and reachability observation, watchdog visibility and deferred recovery ideas |
+| [Playback stability and management follow-up](./plans/mpd_open_playback-stability-follow-up.md) | Open: USB and reachability observations need a fresh window (the Pi uses Ethernet since 2026-11-28); watchdog visibility and deferred recovery ideas |
 | [MPD playback stall watchdog and USB audio stability](./plans/mpd_done_playback-stall-watchdog.md) | Watchdog implemented and live-validated 2026-11-02; remaining topics moved to follow-up |
 | [Config split](./plans/mpd_done_config-split.md) | Rolled out 2026-10-17 |
 | [Playback egress hardening](./plans/mpd_done_playback-egress-hardening.md) | Deployed 2026-10-17 |
