@@ -505,7 +505,7 @@ On the spare card, from a freshly flashed image:
 - the browser setup configures rooms, inputs and the playback mapping;
 - updates work from the Status page in all three steps (tooling, audio, web
   app). Release candidates are not a channel ([release channels, decision
-  3](general_done_release-channels.md#decisions-confirmed-by-the-user-on-2026-11-27))): a Pi installed with
+  3](general_done_release-channels.md#decisions-confirmed-by-the-user-on-2026-11-27)): a Pi installed with
   `--version 1.0.0-rc.1` is never offered a later candidate, so the update is
   checked through the channels instead (decided 2026-12-01):
   1. on Stable the candidate is up to date (`0.9.1` is older and never
@@ -518,6 +518,16 @@ On the spare card, from a freshly flashed image:
   4. that build is tagged as the next candidate (`v1.0.0-rc.2`, the same
      commit) and the release is made from it, so `v1.0.0` contains the
      installed build: the Status page offers `1.0.0` and it installs;
+- delivery to another network (the use case behind the
+  [Wi-Fi bootstrap](general_open_wifi-bootstrap.md) and
+  [network relocation](general_open_network-relocation.md), added 2026-12-01):
+  with the cable unplugged and no known Wi-Fi in reach the open hotspot
+  `musicpi-setup` appears, the phone opens our setup page (the list at the top),
+  the Pi joins the chosen network, `https://musicpi.local` works there and radio
+  plays (DNS of that network); with a cable plugged in no hotspot appears;
+- pulling the cable while music plays over it: playback continues over Wi-Fi
+  within seconds (the watchdog's network-change check), and plugging it in
+  again does not interrupt it;
 - the reference Pi is not touched and keeps updating normally.
 
 Intermediate releases (`0.10.x`) can ship parts as they are accepted; each
