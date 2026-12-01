@@ -47,6 +47,14 @@ Protect operational details and redact secrets under the overview's disclosure
 policy. Actual recovery actions belong to the separately authorized
 [restart idea](./general_done_update-status-and-restarts.md), not diagnostics.
 
+## Candidate: watchdog events
+
+From the closed [playback stability follow-up](./mpd_done_playback-stability-follow-up.md)
+(2026-12-01): the playback watchdog restarts frozen outputs and escalates to the
+audio stack, but its bounded history lives only in its state file on the Pi. A
+diagnosis could show it (recent restarts, deferrals, escalations, with their age),
+read-only through the agent's read API and never triggering a recovery itself.
+
 ## Decisions and acceptance
 
 - [ ] Define the first supported checks, source and freshness thresholds,

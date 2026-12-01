@@ -5,7 +5,7 @@ implemented per the
 [implementation proposal](#implementation-proposal-stall-watchdog) and
 [live-validated on the Pi on 2026-11-02](#live-validation-2026-11-02).
 Open observation and deferred work, including items 2–4 and web observability,
-are tracked in the [playback stability follow-up](./mpd_open_playback-stability-follow-up.md).
+are tracked in the [playback stability follow-up](./mpd_done_playback-stability-follow-up.md).
 Closing this implementation plan does not assert those follow-ups are complete
 or that the incident's root cause was established.
 
@@ -67,7 +67,7 @@ intention is `playing`:
   `systemctl --user`, then let normal reconciliation restore station and gain.
   Apply a restart rate limit (for example at most 3 per 30 minutes per output)
   and record each restart. Agent snapshot and web health visibility remain in
-  the [follow-up](./mpd_open_playback-stability-follow-up.md#watchdog-observability).
+  the [follow-up](./mpd_done_playback-stability-follow-up.md#watchdog-observability).
 - **Audio-path gate:** do not restart while shared audio readiness reports the
   USB card missing; restart once it is back, as hung instances do not resume
   on their own.
@@ -169,7 +169,7 @@ Follow-up: wired Ethernet remains a possible structural fix (physical task). The
 Ethernet is native GbE (not USB-attached), so it cannot interact with the
 item 3 USB/audio path; NetworkManager prefers the wired link automatically
 once a cable is plugged in. The one-week reachability validation and its results
-are tracked in the [follow-up plan](./mpd_open_playback-stability-follow-up.md#management-reachability).
+are tracked in the [follow-up plan](./mpd_done_playback-stability-follow-up.md#management-reachability).
 
 ## Implementation proposal: stall watchdog
 

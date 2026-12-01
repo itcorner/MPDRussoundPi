@@ -1,10 +1,14 @@
 # Playback stability and management follow-up
 
-Status: **open** (created 2026-11-12; reviewed 2026-12-01). The USB observation
-window below ended on 2026-11-18 without a recorded evaluation, and the Pi's
-default route moved to Ethernet on 2026-11-28 (wired, as the reachability item
-considered), so both observation items need a fresh window on today's setup
-before they can be decided. Tracks the remaining observations and
+Status: **done** (closed 2026-12-01 by the owner's decision). The system has run
+stably for weeks, first on Wi-Fi and since 2026-11-28 on Ethernet, so the USB and
+reachability observations are settled by that operating experience (the formal
+observation window ended on 2026-11-18 without a recorded evaluation and without
+a finding). Showing the watchdog's events moved as a candidate into the
+[guided diagnostics idea](./general_idea_guided-diagnostics.md). The two deferred
+recovery ideas (signal-level stall detection, automatic USB hub rebind) were never
+authorized and are dropped: nothing in the stable operation calls for them.
+History: created 2026-11-12. Tracks the remaining observations and
 deferred ideas from the completed
 [playback stall watchdog plan](./mpd_done_playback-stall-watchdog.md). The
 watchdog implementation and its controlled 2026-11-02 live validation are
