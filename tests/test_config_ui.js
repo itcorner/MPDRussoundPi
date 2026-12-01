@@ -591,3 +591,13 @@ test("an empty shortcuts list keeps the add button off the dividing line", () =>
   const html = fs.readFileSync(path.join(__dirname, "../web/static/config.html"), "utf8");
   assert.match(html, /<div id="configShortcuts"><\/div>\s*<button id="addShortcutButton"/, "button right after the list");
 });
+
+test("an output without a station is named by its label in the stream mapping", () => {
+  const helper = source.slice(source.indexOf("function noStationText("), source.indexOf("function populatePlaybackOutputs("));
+  const context = {};
+  vm.createContext(context);
+  vm.runInContext(helper, context);
+  assert.equal(context.noStationText({ label: "Stereo Front" }), "Stereo Front – no station selected");
+  assert.equal(context.noStationText({ label: "" }), "No station selected");
+  assert.equal(context.noStationText(undefined), "No station selected");
+});
