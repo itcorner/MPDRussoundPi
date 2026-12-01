@@ -525,7 +525,7 @@ enabled; stable/RC publication and deployments remain disabled.
 *2026-11-27:* the release path, the first version number and the channel
 selection on the Status page are worked out in
 [Release channels](./general_done_release-channels.md); its data-compatibility
-part in [Schema version for persisted data](./general_open_persisted-data-schema-version.md).
+part in [Schema version for persisted data](./general_done_persisted-data-schema-version.md).
 
 - [x] Validate the release candidate and stable baseline, including manual
       hardware acceptance where relevant; CI does not certify physical audio.
@@ -548,7 +548,7 @@ part in [Schema version for persisted data](./general_open_persisted-data-schema
       source-based test deployments and release tags for repeatable production.
 - [x] Document rollback and persistent configuration/state compatibility.
       (Restore from the Status page after a failed update; data compatibility in
-      the [schema version plan](./general_open_persisted-data-schema-version.md).)
+      the [schema version plan](./general_done_persisted-data-schema-version.md).)
       Publishing must not automatically redeploy the local or production stack.
 
 Acceptance: the approved release can be pulled and run, prior versions remain

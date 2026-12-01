@@ -455,7 +455,7 @@ class PublicStatusTests(Fixture):
 
 
 class DataSchemaTests(Fixture):
-    """docs/plans/general_open_persisted-data-schema-version.md: refuse an update whose image cannot read the data."""
+    """docs/plans/general_done_persisted-data-schema-version.md: refuse an update whose image cannot read the data."""
 
     def make_with_data(self, config=None, state=None, schemas=None):
         data = self.root / "data"

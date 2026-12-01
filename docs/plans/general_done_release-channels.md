@@ -4,12 +4,12 @@
 releases exist (`v0.9.0-rc.1` to `rc.4`, `v0.9.0`, `v0.9.1-rc.1`, `v0.9.1`). The
 channel acceptance (stage 5) was never recorded on the reference Pi; it moved to
 the [1.0.0 acceptance](./general_open_installer.md#acceptance-for-100), and its
-schema refusal to stage 4 of the [schema version plan](./general_open_persisted-data-schema-version.md).
+schema refusal to stage 4 of the [schema version plan](./general_done_persisted-data-schema-version.md).
 
 History: proposed on 2026-11-27; the user asked to work out
 the channel selection and its implications before implementing it, and
 confirmed decisions 1 to 3 the same day. Builds on
-[Schema version for persisted data](./general_open_persisted-data-schema-version.md)
+[Schema version for persisted data](./general_done_persisted-data-schema-version.md)
 and on stage 6 of the [CI/CD plan](./general_done_cicd-docker-release.md), which
 prepared the release publication.
 
@@ -225,6 +225,6 @@ incompatible target before anything is stopped.
 
 - [CI/CD pipeline and Docker image release path](./general_done_cicd-docker-release.md):
   publication rules and stage 6.
-- [Schema version for persisted data](./general_open_persisted-data-schema-version.md).
+- [Schema version for persisted data](./general_done_persisted-data-schema-version.md).
 - [User-triggered image updates](./general_done_user-triggered-image-updates.md):
   the updater and the review.

@@ -52,7 +52,7 @@ if [[ "$health" != healthy ]]; then
 fi
 
 # The updater decides from this label whether the image can read the data on a host
-# (docs/plans/general_open_persisted-data-schema-version.md): it must match the code.
+# (docs/plans/general_done_persisted-data-schema-version.md): it must match the code.
 labelled=$(docker image inspect --format '{{index .Config.Labels "net.itcorner.mpdrussoundpi.data-schema"}}' "$image")
 expected=$(docker exec "$container" python -c 'from mpdrussoundpi.common.dataschema import label; print(label())')
 if [[ -z "$labelled" || "$labelled" != "$expected" ]]; then
