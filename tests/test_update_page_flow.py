@@ -33,7 +33,7 @@ class PageFlowTests(unittest.TestCase):
         self.auth = AdminAuth(password, None, clock=lambda: self.clock[0])
         self.transaction = FakeTransaction()
         self.updater = Updater(SPEC, self.root / "evidence", self.root / "state.json",
-                               resolve=lambda gateway, platform, channel="dev": candidate(), committed=lambda: candidate(INSTALLED),
+                               changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(), committed=lambda: candidate(INSTALLED),
                                transaction=self.transaction)
         short = tempfile.mkdtemp(prefix="upd", dir="/tmp")
         self.addCleanup(shutil.rmtree, short, True)
@@ -215,7 +215,7 @@ class SystemPageFlowTests(SystemFixture):
         password = self.root / "admin.scrypt"
         password.write_text(hash_password(PASSWORD, **FAST) + "\n")
         self.auth = AdminAuth(password, None)
-        updater = Updater(SPEC, self.evidence, self.root / "state.json", resolve=lambda gateway, platform, channel="dev": candidate(),
+        updater = Updater(SPEC, self.evidence, self.root / "state.json", changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(),
                           committed=lambda: candidate(INSTALLED), transaction=FakeTransaction())
         updater.system = self.make()
         self.system = updater.system

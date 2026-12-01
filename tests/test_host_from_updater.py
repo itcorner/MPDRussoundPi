@@ -46,7 +46,7 @@ class HostFromUpdaterTests(unittest.TestCase):
         root = Path(directory.name)
         (root / "evidence").mkdir(mode=0o700)
         self.updater = Updater(SPEC, root / "evidence", root / "state.json",
-                               resolve=lambda gateway, platform, channel="dev": candidate(),
+                               changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(),
                                committed=lambda: candidate(INSTALLED), transaction=FakeTransaction())
         short = tempfile.mkdtemp(prefix="host", dir="/tmp")
         self.addCleanup(shutil.rmtree, short, True)

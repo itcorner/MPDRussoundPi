@@ -180,7 +180,7 @@ class UpdaterToolingTests(unittest.TestCase):
                     return {"from": active, "to": previous}
         (self.root / "channel.json").write_text('{"channel": "development"}')
         return Updater({"deployment": "russound", "gateway": "managed", "platform": "linux/arm64"},
-                       self.root, self.root / "state.json", committed=lambda: None,
+                       self.root, self.root / "state.json", changelog=lambda *commits: {"entries": [], "more": 0}, committed=lambda: None,
                        target=lambda: {"deployments": {}}, parts_source=Source, tooling=Tooling,
                        restart_self=test.restarts.append)
 

@@ -62,6 +62,7 @@ class GuidedWebTests(unittest.TestCase):
         self.auth = AdminAuth(password, None, clock=lambda: self.clock[0])
         self.restarts = []
         self.updater = Updater(SPEC, self.root / "evidence", self.root / "state.json",
+                               changelog=lambda installed, target: {"entries": [{"number": 7, "title": f"{installed[:1]}..{target[:1]}"}], "more": 0},
                                resolve=lambda gateway, platform, channel="dev": candidate(),
                                committed=lambda: candidate(INSTALLED), transaction=FakeTransaction(),
                                parts_source=Source, tooling=Tooling, restart_self=self.restarts.append,
@@ -119,6 +120,8 @@ class GuidedWebTests(unittest.TestCase):
                          ("tooling", A, B, True))
         self.assertIn("keep running", review["interruption"])
         self.assertEqual(body["kind"], "tooling")
+        self.assertEqual(review["changes"], {"available": True, "entries": [{"number": 7, "title": "a..b"}], "more": 0},
+                         "the pull requests between the installed and the new tooling")
         approved = self.client.post("/api/admin/update/approve", json={"operation": review["operation"],
                                                                      "digest": review["digest"]}, headers=headers)
         self.assertEqual(approved.status_code, 202)
@@ -177,6 +180,16 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual((value["review"]["part"], len(value["review"]["components"]), value["review"]["kept"]),
                          ("audio", 12, "k"))
         self.assertNotIn("evil", value["review"])
+        self.assertIsNone(value["review"]["changes"], "no list from an older updater")
+        changes = sanitize_status({"phase": "awaiting_approval", "review": {"summary": {"changes": {
+            "available": True, "more": 99999, "entries": [{"number": 5, "title": "x" * 300 + "\n"}, {"number": True},
+                                                          {"number": -1}, {"title": "no number"}] + [{"number": 1}] * 40}}}},
+            include_review=True)["review"]["changes"]
+        self.assertEqual((len(changes["entries"]), changes["entries"][0], changes["more"]),
+                         (27, {"number": 5, "title": "x" * 120}, 0), "bounded; bad numbers dropped")
+        failed = sanitize_status({"phase": "awaiting_approval", "review": {"summary": {"changes": {
+            "available": "yes", "entries": [{"number": 1}]}}}}, include_review=True)["review"]["changes"]
+        self.assertEqual(failed, {"available": False, "entries": [], "more": 0})
         self.assertEqual(sanitize_status({"phase": "idle"}, include_review=False)["parts"], {"state": "unchecked"})
 
     def test_capabilities_fall_back_to_images(self):

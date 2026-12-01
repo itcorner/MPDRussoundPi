@@ -241,6 +241,7 @@ class Updater:
                  target_schemas: Callable[[dict[str, Any]], dict[str, tuple[int, int]] | None] | None = None,
                  channel_path: Path | None = None,
                  contains: Callable[[str, str], bool] = sourcehistory.contains,
+                 changelog: Callable[[str, str], dict[str, Any]] = sourcehistory.changes,
                  public_path: Path | None = None, parts_source: Any = None,
                  tooling: Any = None, restart_self: Callable[[str], None] | None = None,
                  audio_spec: dict[str, Any] | None = None) -> None:
@@ -257,6 +258,7 @@ class Updater:
         self.channel_path = channel_path or state_path.parent / "channel.json"
         self.host: Any = None  # a HostCollector, started by main()
         self._contains = contains
+        self._changelog = changelog
         self.public_path = public_path
         self._public_failed = False
         self.system = system
@@ -549,8 +551,16 @@ class Updater:
             operation = self._begin("audio", actor)
         request = {"action": "audio-deploy", "spec": self.audio_spec, "revision": None, "operation": operation}
         self._start(lambda: self._execute(request, operation, restoring=False, summary=_audio_summary,
-                                          progress=False, automatic=_audio_unchanged))
+                                          progress=False, automatic=_audio_unchanged,
+                                          changes=self._audio_changes))
         return {"accepted": True, "operation": operation}
+
+    def _audio_changes(self, plan: dict[str, Any]) -> tuple[Any, Any]:
+        try:
+            installed = self._parts_source.installed_audio(self._target())
+        except (OSError, ValueError, KeyError, TypeError, StateError):
+            installed = None
+        return installed, plan.get("revision")
 
     def audio_restore(self, operation: object, actor: dict[str, str]) -> dict[str, Any]:
         if not self.audio_spec:
@@ -643,7 +653,8 @@ class Updater:
         summary = {"action": "restore" if restoring else "update", "part": "tooling", **{
             key: plan.get(key) for key in ("from", "to", "version", "own_files_changed", "changed_paths",
                                            "brings_audio_code", "interruption", "backup", "on_failure")}}
-        approve = self._bridge(operation, restoring, summary=summary, progress=False)
+        approve = self._bridge(operation, restoring, summary=summary, progress=False,
+                               changes=lambda plan: (plan["from"], plan["to"]))
         if approve({"plan": plan, "digest": digest}) != digest:
             return  # cancelled or expired: recorded by the bridge, nothing changed
         lines: list[str] = []
@@ -826,10 +837,14 @@ class Updater:
             return
         request = {"action": "deploy", "spec": self.spec, "selection": candidate, "operation": operation,
                    "update": True}
-        self._execute(request, operation, restoring=False)
+        installed_revision = installed.get("revision") if isinstance(installed, dict) else None
+        self._execute(request, operation, restoring=False,
+                      changes=lambda plan: (installed_revision, candidate.get("revision")))
 
     def _bridge(self, operation: str, restoring: bool, *, summary: Any = None, progress: bool = True,
-                automatic: Callable[[dict[str, Any]], bool] | None = None) -> Callable[[dict[str, Any]], str | None]:
+                automatic: Callable[[dict[str, Any]], bool] | None = None,
+                changes: Callable[[dict[str, Any]], tuple[Any, Any]] | None = None,
+                ) -> Callable[[dict[str, Any]], str | None]:
         def approve(event: dict[str, Any]) -> str | None:
             plan, digest = event.get("plan") or {}, event.get("digest")
             if plan.get("operation") != operation or not isinstance(digest, str):
@@ -843,8 +858,10 @@ class Updater:
                 return digest
             expires = self._clock() + REVIEW_SECONDS
             shown = summary(plan) if callable(summary) else summary
-            review = {"operation": operation, "digest": digest, "expires_at": expires,
-                      "summary": shown if shown is not None else self._summary(plan, restoring)}
+            shown = dict(shown) if shown is not None else self._summary(plan, restoring)
+            if changes is not None and not restoring:
+                shown["changes"] = self._changes(*changes(plan))
+            review = {"operation": operation, "digest": digest, "expires_at": expires, "summary": shown}
             with self._lock:
                 self._decision = None
                 self.state.update(phase="restore_awaiting_approval" if restoring else "awaiting_approval",
@@ -868,6 +885,16 @@ class Updater:
                 return None
         return approve
 
+    def _changes(self, installed: Any, target: Any) -> dict[str, Any]:
+        """What the update brings, as merged pull requests; read from GitHub, shown only, never approved."""
+        try:
+            if not isinstance(installed, str) or not isinstance(target, str):
+                raise sourcehistory.HistoryError("The installed or the new commit is not known")
+            return {"available": True, **self._changelog(installed, target)}
+        except (sourcehistory.HistoryError, OSError, ValueError) as error:
+            logger.info("The changes could not be listed: %s", error)
+            return {"available": False}
+
     def _summary(self, plan: dict[str, Any], restoring: bool) -> dict[str, Any]:
         selection = plan.get("selection") if isinstance(plan.get("selection"), dict) else {}
         images = selection.get("images") if isinstance(selection.get("images"), dict) else {}
@@ -887,8 +914,10 @@ class Updater:
 
     def _execute(self, request: dict[str, Any], operation: str, *, restoring: bool,
                  recovery: Path | None = None, checksum: str | None = None, summary: Any = None,
-                 progress: bool = True, automatic: Callable[[dict[str, Any]], bool] | None = None) -> None:
-        approve = self._bridge(operation, restoring, summary=summary, progress=progress, automatic=automatic)
+                 progress: bool = True, automatic: Callable[[dict[str, Any]], bool] | None = None,
+                 changes: Callable[[dict[str, Any]], tuple[Any, Any]] | None = None) -> None:
+        approve = self._bridge(operation, restoring, summary=summary, progress=progress, automatic=automatic,
+                               changes=changes)
         done = threading.Event()
         if not restoring and progress:
             threading.Thread(target=self._watch_progress, args=(operation, done), daemon=True,

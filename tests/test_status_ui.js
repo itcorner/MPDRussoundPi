@@ -861,6 +861,27 @@ test("software updates: a successful update says how many old images it removed"
   assert.match(review.allText(), /Old images.*Removed after success; the backup keeps a copy\./);
 });
 
+test("software updates: the review lists what is new, collapsed, with links to the pull requests", () => {
+  const view = renderStatusView(signedIn);
+  const withChanges = (changes, action = "update") => renderUpdates(view, availableUpdates,
+    { ...pendingReview, review: { ...pendingReview.review, action, operation: `op-${Math.random()}`, changes } });
+  const review = withChanges({ available: true, more: 3, entries: [{ number: 216, title: "<b>Reconcile</b> fix" },
+    { number: 215, title: "Never backwards" }] });
+  assert.match(review.allText(), /What's new\s+5 changes\s+#216\s+<b>Reconcile<\/b> fix\s+#215\s+Never backwards\s+… and 3 more/);
+  const details = review.find((node) => node.tagName === "DETAILS");
+  assert.ok(details && !details.open, "collapsed");
+  const link = review.find((node) => node.tagName === "A");
+  assert.equal(link.getAttribute("href"), "https://github.com/itcorner/MPDRussoundPi/pull/216");
+  assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+  assert.match(withChanges({ available: true, more: -1, entries: [{ number: 1, title: "One" }] }).allText(),
+    /More than 1 change\s+#1\s+One\s+… and more/);
+  assert.match(withChanges({ available: false, entries: [], more: 0 }).allText(), /What's new\s+Not available/);
+  assert.match(withChanges({ available: true, entries: [], more: 0 }).allText(), /What's new\s+No listed changes\./);
+  assert.doesNotMatch(withChanges(null).allText(), /What's new/, "an older updater sends no list");
+  assert.doesNotMatch(withChanges({ available: true, entries: [{ number: 1, title: "x" }], more: 0 }, "restore").allText(),
+    /What's new/, "a restore goes back, nothing new");
+});
+
 test("software updates: a successful update also says how many older backups it removed", () => {
   const view = renderStatusView(signedIn);
   const paragraphs = (status) => {

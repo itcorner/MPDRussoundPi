@@ -60,3 +60,41 @@ def contains(release: str, installed: str, *, fetch: Callable[[str], dict[str, A
     if status in ("behind", "diverged"):
         return False
     raise HistoryError("The project history returned an unexpected comparison")
+
+
+MERGE = re.compile(r"Merge pull request #(\d{1,6}) from (\S+)")
+RELEASE_BRANCHES = ("/develop", "/main")
+MAX_CHANGES = 30
+
+
+def changes(installed: str, target: str, *, fetch: Callable[[str], dict[str, Any]] = _fetch) -> dict[str, Any]:
+    """The merged pull requests ``target`` brings over ``installed``, newest first.
+
+    Each merge commit names its pull request on the first line and carries the title after it.
+    Merges of the release branches themselves (develop into main) are not changes of their own.
+    ``more`` counts the entries left out: beyond MAX_CHANGES, and a hint (-1) when GitHub listed
+    only part of a long range.
+    """
+    if not COMMIT.fullmatch(target) or not COMMIT.fullmatch(installed):
+        raise HistoryError("Expected two full commit identifiers")
+    if target == installed:
+        return {"entries": [], "more": 0}
+    value = fetch(f"{API}/compare/{installed}...{target}?per_page=250")
+    commits = value.get("commits")
+    if not isinstance(commits, list):
+        raise HistoryError("The project history returned no commits")
+    entries: list[dict[str, Any]] = []
+    for commit in reversed(commits):
+        message = ((commit or {}).get("commit") or {}).get("message") if isinstance(commit, dict) else None
+        if not isinstance(message, str):
+            continue
+        first, _, rest = message.partition("\n")
+        match = MERGE.match(first)
+        if not match or match.group(2).endswith(RELEASE_BRANCHES):
+            continue
+        title = next((line.strip() for line in rest.splitlines() if line.strip()), "")
+        entries.append({"number": int(match.group(1)), "title": title[:120]})
+    total = value.get("total_commits")
+    partial = isinstance(total, int) and total > len(commits)
+    more = max(0, len(entries) - MAX_CHANGES)
+    return {"entries": entries[:MAX_CHANGES], "more": -1 if partial else more}

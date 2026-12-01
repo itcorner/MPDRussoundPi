@@ -160,7 +160,7 @@ class UpdaterPartsTests(unittest.TestCase):
         (self.root / "channel.json").write_text('{"channel": "%s"}' % channel)
         return Updater({"deployment": "russound", "gateway": "managed", "platform": "linux/arm64"},
                        self.root, self.root / "state.json",
-                       resolve=lambda gateway, platform, channel: {"version": "1.0.1", "revision": B},
+                       changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel: {"version": "1.0.1", "revision": B},
                        committed=lambda: installed, target=lambda: {"deployments": {}},
                        parts_source=source)
 

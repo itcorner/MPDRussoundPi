@@ -91,7 +91,7 @@ class Fixture(unittest.TestCase):
 
     def make(self, transaction=None, resolve=None, clock=None):
         self.transaction = transaction or FakeTransaction()
-        return Updater(SPEC, self.evidence, self.state, resolve=resolve or (lambda gateway, platform, channel="dev": candidate()),
+        return Updater(SPEC, self.evidence, self.state, changelog=lambda *commits: {"entries": [], "more": 0}, resolve=resolve or (lambda gateway, platform, channel="dev": candidate()),
                        committed=lambda: self.installed, transaction=self.transaction, clock=clock or time.time,
                        target=lambda: self.target())
 
@@ -417,7 +417,7 @@ class PublicStatusTests(Fixture):
         path = public / "update-status.json"
         clock = [1_800_000_000.0]
         self.transaction = FakeTransaction()
-        updater = Updater(SPEC, self.evidence, self.state, resolve=lambda gateway, platform, channel="dev": candidate(),
+        updater = Updater(SPEC, self.evidence, self.state, changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(),
                           committed=lambda: self.installed, transaction=self.transaction, clock=lambda: clock[0],
                           target=lambda: self.target(), public_path=path)
         self.assertEqual(json.loads(path.read_text())["phase"], "idle", "written at start")
@@ -447,7 +447,7 @@ class PublicStatusTests(Fixture):
 
     def test_without_the_directory_nothing_is_written(self):
         path = self.root / "missing" / "update-status.json"
-        updater = Updater(SPEC, self.evidence, self.state, resolve=lambda gateway, platform, channel="dev": candidate(),
+        updater = Updater(SPEC, self.evidence, self.state, changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(),
                           committed=lambda: self.installed, transaction=FakeTransaction(), public_path=path)
         updater.handle({"op": "review", "actor": ACTOR})
         self.wait_for(updater, "awaiting_approval")
@@ -476,7 +476,7 @@ class DataSchemaTests(Fixture):
 
         self.transaction = FakeTransaction()
         return Updater({**SPEC, "data_dir": str(data)}, self.evidence, self.state,
-                       resolve=lambda gateway, platform, channel="dev": candidate(), committed=lambda: self.installed,
+                       changelog=lambda *commits: {"entries": [], "more": 0}, resolve=lambda gateway, platform, channel="dev": candidate(), committed=lambda: self.installed,
                        transaction=self.transaction, target=lambda: self.target(), target_schemas=target_schemas)
 
     def test_an_image_that_cannot_read_newer_data_is_refused_before_anything_stops(self):
@@ -536,7 +536,7 @@ class ChannelTests(Fixture):
             return contains
 
         self.transaction = FakeTransaction()
-        return Updater(SPEC, self.evidence, self.state, resolve=resolve, committed=lambda: self.installed,
+        return Updater(SPEC, self.evidence, self.state, changelog=lambda *commits: {"entries": [], "more": 0}, resolve=resolve, committed=lambda: self.installed,
                        transaction=self.transaction, target=lambda: self.target(), contains=check)
 
     def test_without_a_choice_the_channel_follows_the_installed_version(self):
