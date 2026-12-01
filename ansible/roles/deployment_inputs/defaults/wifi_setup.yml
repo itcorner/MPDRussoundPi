@@ -1,0 +1,11 @@
+---
+# Wi-Fi setup hotspot (Comitup): docs/plans/general_open_wifi-bootstrap.md
+deployment_component: wifi_setup
+deployment_boolean_inputs: []
+deployment_port_inputs: []
+# Open hotspot name; Comitup replaces <hostname> (musicpi -> musicpi-setup).
+wifi_setup_ap_name: "<hostname>-setup"
+# Stopped while the hotspot is up: Comitup's portal needs port 80. Started again once connected.
+wifi_setup_web_service: mpdrussoundpi-web-proxy.service
+wifi_setup_tool_dir: /usr/local/lib/mpdrussoundpi-wifi-setup
+wifi_setup_dispatcher: /etc/NetworkManager/dispatcher.d/91-mpdrussoundpi-wifi-setup

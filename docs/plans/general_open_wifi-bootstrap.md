@@ -2,8 +2,10 @@
 
 Status: **open, target 1.0.0** (2026-12-01; idea since 2026-11-21). Decided
 on 2026-12-01 (below): Comitup from the Debian package, an open setup hotspot,
-only while the Pi has no Ethernet connection. Next: a spike on the spare test
-card, then the installer step and the acceptance. Facts marked *verified* were
+only while the Pi has no Ethernet connection. The spike on the spare test card
+passed on 2026-12-01 ([results](#spike-results-2026-12-01)); the installer step
+(`deploy-wifi-setup.yml`, installer step 11, guide section 7) is implemented.
+What remains is the acceptance on the fresh card. Facts marked *verified* were
 read from the reference Pi on 2026-11-21 or the test card on 2026-12-01
 (read-only). Facts about external projects come from their public pages and are
 marked *unverified* until tested on the target.
@@ -62,6 +64,40 @@ that changes the card:
 
 Then: an installer step (package, configuration, the hook), the guide (what to
 do on site) and the acceptance on the fresh card.
+
+## Spike results (2026-12-01)
+
+On the test card, Ethernet connected as the fallback:
+
+- `iw list`: AP mode supported. Comitup leaves the Imager's netplan profiles
+  alone and uses them as known networks.
+- **Port 80:** Comitup's portal (`comitup-web`) binds `0.0.0.0:80`, which Caddy
+  holds. Comitup's own `web_service` setting solves it: in hotspot mode it stops
+  that unit and starts its portal, once connected it starts the unit again. Set
+  to `mpdrussoundpi-web-proxy.service` (the web UI is unreachable offline anyway).
+- **nftables:** Comitup adds its own `COMITUP-OUT` chain in `ip filter` only in
+  hotspot mode (and a NAT chain only in appliance mode, not used); the egress
+  table is untouched.
+- **Only without Ethernet** is not a Comitup feature. Ours: an
+  `ExecCondition` drop-in on `comitup.service` (skips the start while a real
+  Ethernet port is connected) and a NetworkManager dispatcher hook (cable in:
+  stop Comitup, take a hotspot down, start the web proxy; cable out: start
+  Comitup). First version counted Docker's `veth*` devices, which `nmcli` lists
+  as type `ethernet`, "connected (externally)"; only `eth*`/`en*` count now.
+- A stop by the hook left `comitup.service` "failed" (its `KillSignal=SIGKILL`):
+  `SuccessExitStatus=SIGKILL` in the drop-in.
+- Comitup opens its hotspot for about a second at every start before it joins
+  a known network (a short Wi-Fi drop at boot or when the cable is pulled).
+- The first start with the default configuration left a hotspot profile
+  `comitup-<nnn>-0000`: the play writes `/etc/comitup.conf` before the package
+  and keeps the package from starting it (`policy-rc.d`), then starts it last.
+- **Hotspot test** (cable unplugged, home profile pointed at a missing SSID):
+  the open hotspot `musicpi-test-setup` came up 27 s after the unplug (Comitup
+  first tried the saved network for 25 s); the phone opened the portal by
+  itself; after choosing `heimnetz` the Pi joined on the second attempt
+  (about 1.5 min), the hotspot disappeared, the web UI answered by address and
+  as `musicpi-test.local`, and radio played. Comitup stores the chosen network
+  as a profile of its own.
 
 ## Goal
 

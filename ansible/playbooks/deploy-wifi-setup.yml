@@ -1,0 +1,122 @@
+---
+# Wi-Fi setup hotspot: docs/plans/general_open_wifi-bootstrap.md
+#
+#   ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-wifi-setup.yml --limit musicpi
+#
+# Installs Comitup (Debian package). While no known Wi-Fi is in reach and no Ethernet cable
+# connects the Pi, it opens the open hotspot <hostname>-setup with a page to choose a network.
+# Its configuration is written before the package, so its first start already uses it. Starting
+# it at the end makes Wi-Fi drop for a moment (Comitup opens the hotspot briefly, then joins the
+# known network again); with a cable plugged in it does not start at all.
+- name: Install the Wi-Fi setup hotspot
+  hosts: all
+  become: true
+  pre_tasks:
+    - name: Require exactly one selected Pi
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
+      tags: always
+    - name: Validate Wi-Fi setup inputs
+      ansible.builtin.import_role:
+        name: ../roles/deployment_inputs
+        defaults_from: wifi_setup
+      tags: always
+  tasks:
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Require NetworkManager and a Wi-Fi interface
+      ansible.builtin.assert:
+        that:
+          - "'network-manager' in ansible_facts.packages"
+          - ansible_facts['interfaces'] | select('match', '^wl') | list | length > 0
+        fail_msg: "The Wi-Fi setup needs NetworkManager and a Wi-Fi interface (install without it: --no-wifi-setup)."
+
+    - name: Ensure the Comitup unit drop-in and tool directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - /etc/systemd/system/comitup.service.d
+        - "{{ wifi_setup_tool_dir }}"
+        - /etc/NetworkManager/dispatcher.d
+
+    - name: Install the Ethernet check and the Comitup configuration before the package
+      ansible.builtin.template:
+        src: "../templates/{{ item.template }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - {template: wifi-setup-no-ethernet.j2, dest: "{{ wifi_setup_tool_dir }}/no-ethernet", mode: "0755"}
+        - {template: comitup-dropin.conf.j2, dest: /etc/systemd/system/comitup.service.d/50-mpdrussoundpi.conf, mode: "0644"}
+        - {template: comitup.conf.j2, dest: /etc/comitup.conf, mode: "0644"}
+      register: wifi_setup_files
+
+    - name: Reload system service definitions before the package starts Comitup
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Install Comitup without starting it yet
+      when: "'comitup' not in ansible_facts.packages"
+      block:
+        - name: Look for a policy-rc.d of someone else
+          ansible.builtin.stat:
+            path: /usr/sbin/policy-rc.d
+          register: wifi_setup_policy
+        - name: Refuse to replace an existing policy-rc.d
+          ansible.builtin.assert:
+            that:
+              - not wifi_setup_policy.stat.exists
+            fail_msg: "/usr/sbin/policy-rc.d exists; install comitup by hand, then run this play again."
+        # policy-rc.d keeps the package's own start from cutting Wi-Fi in the middle of the play.
+        - name: Hold back service starts by packages
+          ansible.builtin.copy:
+            dest: /usr/sbin/policy-rc.d
+            content: "#!/bin/sh\nexit 101\n"
+            owner: root
+            group: root
+            mode: "0755"
+        - name: Install the Comitup package
+          ansible.builtin.apt:
+            name: comitup
+            state: present
+            install_recommends: false
+            update_cache: true
+            cache_valid_time: 3600
+          register: wifi_setup_package
+      always:
+        - name: Allow service starts by packages again
+          ansible.builtin.file:
+            path: /usr/sbin/policy-rc.d
+            state: absent
+          when: wifi_setup_policy is defined and not wifi_setup_policy.stat.exists
+
+    - name: Install the NetworkManager hook that follows the Ethernet cable
+      ansible.builtin.template:
+        src: ../templates/wifi-setup-dispatcher.j2
+        dest: "{{ wifi_setup_dispatcher }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Enable Comitup
+      ansible.builtin.systemd_service:
+        name: comitup.service
+        enabled: true
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Start Comitup (skipped by its condition while a cable is plugged in)
+      ansible.builtin.systemd_service:
+        name: comitup.service
+        state: "{{ 'restarted' if (wifi_setup_files is changed or wifi_setup_package is changed) else 'started' }}"
+        no_block: true
+      when: not ansible_check_mode

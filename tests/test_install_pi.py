@@ -94,6 +94,7 @@ class InstallPiTests(unittest.TestCase):
             "playback-connect",
             ("deploy-updater.yml", f"updater_target_spec={spec}", f"updater_audio_spec={audio}"),
             "operator-deploy-connection",
+            ("deploy-wifi-setup.yml",),
             "finish",
         ])
         self.assertEqual(json.loads((self.folder / "target.json").read_text())["require_playback"], True)
@@ -174,6 +175,17 @@ class InstallPiTests(unittest.TestCase):
         self.assertIn("operator-audio-deploy", pi.steps)
         self.assertNotIn("playback-connect", pi.steps, "no agent to connect to")
         self.assertTrue(any("No playback agent" in line for line in self.said))
+
+    def test_the_wifi_setup_hotspot_is_installed_last_unless_skipped(self):
+        pi = FakePi()
+        self.installer(pi).install()
+        self.assertEqual(pi.steps[-2:], [("deploy-wifi-setup.yml",), "finish"])
+        self.assertTrue(any("open hotspot musicpi-setup" in line for line in self.said))
+        pi, self.said[:] = FakePi(), []
+        self.installer(pi, wifi_setup=False).install()
+        self.assertNotIn(("deploy-wifi-setup.yml",), pi.steps)
+        self.assertIn("Skipped (--no-wifi-setup)", self.said)
+        self.assertFalse(any("open hotspot" in line for line in self.said), "no on-site hint")
 
     def test_an_older_folder_gets_its_audio_specification(self):
         (self.folder / "audio.json").unlink()
