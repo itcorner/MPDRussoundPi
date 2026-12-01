@@ -1168,6 +1168,11 @@ test("guided update: the parts and steps come first; the web app update waits fo
   const aheadText = renderUpdates(view, availableUpdates, ahead).detailsBox.allText();
   assert.match(aheadText, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+\S+\s+Newer installed\s+Waits for a release that contains it/);
   assert.match(aheadText, /Audio and playback .*Newer installed\s+Waits for a release that contains it/);
+  const unknown = guidedStatus({ toolingMoves: false, audio: "unknown" });
+  unknown.parts.parts.tooling.state = "unknown";
+  const unknownText = renderUpdates(view, availableUpdates, unknown).detailsBox.allText();
+  assert.match(unknownText, /Tooling .*Not known\s+Reported by a newer updater/);
+  assert.match(unknownText, /Audio and playback .*Not known\s+Reported by a newer updater/);
   assert.equal(button(audioUnchanged, "Review step 2: audio and playback"), null, "nothing to approve");
   assert.ok(button(audioUnchanged, "Update to dev-ccccccc"), "step 3 is the normal image update");
 });
