@@ -168,6 +168,9 @@ class SanitizeTests(unittest.TestCase):
                 "interruption": "i", "backup": "b", "evil": "<script>"}}}, include_review=True)
         self.assertEqual(value["kind"], "audio")
         self.assertEqual(set(value["parts"]["parts"]), {"tooling"}, "unknown parts are dropped")
+        ahead = sanitize_status({"phase": "idle", "parts": {"state": "checked", "channel": "stable", "target": {"commit": B},
+                                                           "parts": {"tooling": {"state": "ahead", "installed": A, "target": B}}}}, include_review=False)
+        self.assertEqual(ahead["parts"]["parts"]["tooling"]["state"], "ahead", "an installed part newer than the target")
         self.assertEqual(len(value["parts"]["parts"]["tooling"]["changed_paths"]), 10)
         self.assertIs(value["parts"]["parts"]["tooling"]["moves"], False, "only true counts")
         self.assertEqual(value["tooling"], {"installed": A, "restore_to": None})
