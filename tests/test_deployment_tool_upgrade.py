@@ -153,6 +153,35 @@ class ToolingUpgradeExchangeTests(unittest.TestCase):
         self.assertEqual(upgrade._git(stage, "rev-parse", "HEAD"), new_revision)
         self.assertFalse(self.store.status()["blocked"])
 
+    def test_reconcile_restores_even_when_the_new_tooling_cannot_read_the_state(self):
+        # 2026-12-01 on the test card: the switch went to a tooling that could not read the
+        # deployment state, and reconcile, verifying with it, blocked its own rollback.
+        old_revision = self._repository(self.active, "old")
+        candidate = self.opt / "candidate"
+        new_revision = self._repository(candidate, "new")
+        stage = self.active.with_name(f"{self.active.name}.upgrade-{new_revision}")
+        candidate.rename(stage)
+        operation = upgrade.acquire_lock(self.active, self.state_root, owner_uid=self.owner_uid)
+        real_status = upgrade._state_status
+
+        def status(tools, state_root):
+            if upgrade._git(tools, "rev-parse", "HEAD") == new_revision:
+                raise upgrade.UpgradeError("Deployment state is unreadable; retain the tooling lock and investigate")
+            return real_status(tools, state_root)
+
+        with patch.object(upgrade, "_exchange", side_effect=self._portable_exchange), \
+                patch.object(upgrade, "_fsync_parent"):
+            upgrade.exchange(old_revision, new_revision, new_revision, operation,
+                             owner_uid=self.owner_uid, tools=self.active, state_root=self.state_root)
+            with patch.object(upgrade, "_state_status", side_effect=status):
+                with self.assertRaisesRegex(upgrade.UpgradeError, "unreadable"):
+                    upgrade._verify_lock(self.active, self.state_root, operation, self.owner_uid)
+                result = upgrade.reconcile(old_revision, new_revision, operation,
+                                           owner_uid=self.owner_uid, tools=self.active, state_root=self.state_root)
+        self.assertEqual(result, "original-tooling-restored")
+        self.assertEqual(upgrade._git(self.active, "rev-parse", "HEAD"), old_revision)
+        self.assertFalse(self.store.status()["blocked"], "the reservation is released")
+
     def test_reconcile_without_exchange_keeps_original_and_candidate(self):
         old_revision = self._repository(self.active, "old")
         candidate = self.opt / "candidate"
