@@ -30,7 +30,9 @@ REPOSITORY = SOURCE + ".git"
 CACHE = Path("/var/lib/mpdrussoundpi-updater/source.git")
 TOOLS = Path("/opt/mpdrussoundpi-deploy")
 COMMIT = re.compile(r"[0-9a-f]{40}")
-VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+# A release or a release candidate: an installed candidate is looked up by its own tag
+# (rc.1 acceptance, 2026-12-02: "The newest release has no version to look up").
+VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?")
 PARTS = {
     "tooling": ("tool", "ansible", "compose.dev.yml", "compose.gateway.yml", "web/requirements.txt"),
     "audio": ("mpdrussoundpi", "pyproject.toml"),
@@ -54,7 +56,7 @@ def target_commit(channel: str, version: str | None, *, git: Git = default_git) 
     """The commit the channel's newest version is built from."""
     if channel == "stable":
         if not isinstance(version, str) or not VERSION.fullmatch(version):
-            raise PartsError("The newest release has no version to look up")
+            raise PartsError("The release has no version to look up")
         refs = [f"refs/tags/v{version}", f"refs/tags/v{version}^{{}}"]
     elif channel == "development":
         refs = ["refs/heads/develop"]

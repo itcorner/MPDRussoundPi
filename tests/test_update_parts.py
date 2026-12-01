@@ -58,12 +58,15 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(parts.target_commit("development", None, git=git), C)
         lightweight = FakeGit({}, refs={"refs/tags/v1.0.2": B})
         self.assertEqual(parts.target_commit("stable", "1.0.2", git=lightweight), B)
+        candidate = FakeGit({}, refs={"refs/tags/v1.0.0-rc.1": TAG_OBJECT, "refs/tags/v1.0.0-rc.1^{}": B})
+        self.assertEqual(parts.target_commit("stable", "1.0.0-rc.1", git=candidate), B,
+                         "an installed release candidate is looked up by its own tag")
 
     def test_refusals(self):
         git = FakeGit({}, refs={})
         with self.assertRaisesRegex(parts.PartsError, "no tags/v1.0.1"):
             parts.target_commit("stable", "1.0.1", git=git)
-        for version in (None, "1.0", "1.0.1; rm"):
+        for version in (None, "1.0", "1.0.1; rm", "1.0.0-rc", "1.0.0-beta.1"):
             with self.subTest(version=version), self.assertRaises(parts.PartsError):
                 parts.target_commit("stable", version, git=git)
         with self.assertRaises(parts.PartsError):
