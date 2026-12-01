@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 
 RESTART_START_MARGIN = 60.0
+# Touched by the egress component's NetworkManager hook on every connection or DNS change
+# (tool/deployment_audio.py, EGRESS_DISPATCHER_SCRIPT); its modification time is the change.
+NETWORK_CHANGE_MARKER = Path("/run/mpdrussoundpi-network-changed")
 EVENT_HISTORY = 20
 AUDIO_STACK_UNITS = ("pipewire.service", "pipewire-pulse.service", "wireplumber.service")
 
@@ -77,6 +80,9 @@ class StallWatchdog:
         audio_gate: Callable[[], None],
         state_path: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
+        network_change: Callable[[], float | None] = lambda: None,
+        has_route: Callable[[], bool] = lambda: True,
+        wall: Callable[[], float] = time.time,
     ) -> None:
         self._config = config
         self._probe = probe
@@ -88,12 +94,36 @@ class StallWatchdog:
         self._tracking: dict[str, _Tracking] = {}
         self._escalations: deque[dict[str, str]] = deque(maxlen=EVENT_HISTORY)
         self._last_escalation: float | None = None
+        self._network_change = network_change
+        self._has_route = has_route
+        self._wall = wall
+        self._seen_change: float | None = network_change()  # a change before this start is history
+        self._change_at: float | None = None  # on the monotonic clock
+
+    def _network_window(self, now: float) -> bool:
+        """Notice a new network change; True while its short checks apply.
+
+        Only with a default route: without one (the Wi-Fi setup hotspot, no network) a fresh
+        stream cannot play either, and the normal threshold keeps restarts rare.
+        """
+        change = self._network_change()
+        if change is not None and change != self._seen_change:
+            self._seen_change = change
+            self._change_at = now - max(0.0, self._wall() - change)
+            logging.info("Watchdog: network changed; checking playing outputs every %.0fs",
+                         self._config.network_change_probe_s)
+            for tracking in self._tracking.values():
+                if not tracking.restarts or now - tracking.restarts[-1] >= self._config.restart_grace_s:
+                    tracking.probe_due = min(tracking.probe_due, now)
+        return (self._change_at is not None and now - self._change_at <= self._config.network_change_window_s
+                and self._has_route())
 
     def tick(self, outputs: Iterable[WatchedOutput]) -> tuple[str, ...]:
         """One supervisor iteration; returns the output IDs restarted now."""
         if not self._config.enabled:
             return ()
         now = self._clock()
+        network = self._network_window(now)
         known: dict[str, WatchedOutput] = {output.id: output for output in outputs}
         for identity in set(self._tracking) - set(known):
             del self._tracking[identity]
@@ -104,8 +134,9 @@ class StallWatchdog:
                 self._reset(tracking)
                 continue
             if tracking.stalled is None and now >= tracking.probe_due:
-                tracking.probe_due = now + self._config.probe_interval_s
-                self._evaluate(identity, tracking, self._probe(output), now)
+                tracking.probe_due = now + (self._config.network_change_probe_s if network
+                                            else self._config.probe_interval_s)
+                self._evaluate(identity, tracking, self._probe(output), now, network)
             if tracking.stalled is not None:
                 restarted.extend(self._act(identity, tracking, tuple(known), now))
         return tuple(restarted)
@@ -120,7 +151,8 @@ class StallWatchdog:
         tracking.stalled = None
         tracking.deferred = False
 
-    def _evaluate(self, identity: str, tracking: _Tracking, result: ProbeResult, now: float) -> None:
+    def _evaluate(self, identity: str, tracking: _Tracking, result: ProbeResult, now: float,
+                  network: bool = False) -> None:
         if not result.reachable:
             tracking.failures += 1
             if tracking.first_failure is None:
@@ -148,6 +180,12 @@ class StallWatchdog:
             tracking.stalled = "frozen"
             logging.warning("Watchdog: %s reports play with frozen elapsed %s for %.0fs",
                             identity, result.elapsed, now - tracking.baseline_at)
+        elif (network and self._change_at is not None
+              and now - max(tracking.baseline_at, self._change_at) >= self._config.network_change_threshold_s):
+            # Its stream most likely went with the old connection; a new one uses the current network.
+            tracking.stalled = "network"
+            logging.warning("Watchdog: %s stopped advancing after a network change (elapsed %s)",
+                            identity, result.elapsed)
 
     def _act(self, identity: str, tracking: _Tracking, known: tuple[str, ...], now: float) -> tuple[str, ...]:
         if now < tracking.action_due:
@@ -239,6 +277,34 @@ class StallWatchdog:
             logging.error("Watchdog: cannot write state file: %s", error)
 
 
+def network_changed_at(marker: Path = NETWORK_CHANGE_MARKER) -> float | None:
+    """When the network last changed (the marker's modification time), or None."""
+    try:
+        return marker.stat().st_mtime
+    except OSError:
+        return None
+
+
+def has_default_route(ipv4: Path = Path("/proc/net/route"), ipv6: Path = Path("/proc/net/ipv6_route")) -> bool:
+    """True when the kernel has an IPv4 or IPv6 default route (a way to the Internet)."""
+    try:
+        for line in ipv4.read_text().splitlines()[1:]:
+            parts = line.split()
+            if len(parts) > 3 and parts[1] == "00000000" and int(parts[3], 16) & 0x1:
+                return True
+    except (OSError, ValueError):
+        pass
+    try:
+        for line in ipv6.read_text().splitlines():
+            parts = line.split()
+            if (len(parts) > 9 and parts[0] == "0" * 32 and parts[1] == "00" and parts[9] != "lo"
+                    and int(parts[8], 16) & 0x1):
+                return True
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 def default_state_path() -> Path:
     return (Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
             / "mpdrussoundpi/watchdog.json")
@@ -287,4 +353,5 @@ def create_watchdog(backend: "MPDBackend", config: WatchdogConfig) -> StallWatch
         audio_ready(backend.config_path, enforce_profile=False)
 
     return StallWatchdog(config, probe=probe, restart=restart, escalate=escalate,
-                         audio_gate=gate, state_path=default_state_path())
+                         audio_gate=gate, state_path=default_state_path(),
+                         network_change=network_changed_at, has_route=has_default_route)

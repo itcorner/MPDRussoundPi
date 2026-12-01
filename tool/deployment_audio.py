@@ -50,6 +50,7 @@ PROXY_FILES = (
     "/etc/caddy/certs/mpdrussoundpi-playback-agent.key",
 )
 EGRESS_DISPATCHER = "/etc/NetworkManager/dispatcher.d/90-mpdrussoundpi-egress"
+NETWORK_CHANGE_MARKER = "/run/mpdrussoundpi-network-changed"  # read by the playback watchdog
 EGRESS_FILES = ("/etc/systemd/system/" + EGRESS_UNIT, EGRESS_DISPATCHER)
 EGRESS_TREE = "/usr/local/lib/mpdrussoundpi-egress"
 MAX_HASHED_BYTES = 8 * 1024 * 1024
@@ -711,11 +712,14 @@ WantedBy=multi-user.target
 # NetworkManager runs this after it wrote resolv.conf for a connection change; root-owned and
 # not writable by others, or it is ignored. try-restart: only an installed, running filter.
 EGRESS_DISPATCHER_SCRIPT = f"""#!/bin/sh
-# Managed by MPDRussoundPi; component=egress; schema=1
+# Managed by MPDRussoundPi; component=egress; schema=2
 # MPD may resolve names only through the name servers the network announced: reload the
 # egress filter when the connection or its DNS changes (another router, another network).
+# The marker tells the playback watchdog to restart streams that stopped with the old
+# connection within seconds (mpdrussoundpi/russound/lib/playbackwatchdog.py).
 case "$2" in
   up|down|dhcp4-change|dhcp6-change|dns-change|connectivity-change)
+    /usr/bin/touch {NETWORK_CHANGE_MARKER}
     exec /usr/bin/systemctl --no-block try-restart {EGRESS_UNIT} ;;
 esac
 exit 0

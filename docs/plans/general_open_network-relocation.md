@@ -175,6 +175,15 @@ it is allowed, every private range stays blocked. Installed Pis get it with the
 next audio step. Use case behind it: a Pi prepared at home and delivered to
 another network.
 
+**Streams after a connection change (2026-12-01).** A stream running over a
+connection that goes away stops without an error (seen on the test card when
+Wi-Fi went down with the cable plugged in: MPD reported `play` with a frozen
+position until the watchdog restarted each output after about two minutes). The
+same hook now touches `/run/mpdrussoundpi-network-changed`; the playback watchdog
+then checks every 2 s for 60 s and restarts an output whose position has not
+moved for 10 s since the change, while a default route exists
+([settings](../documentation/mpd-headless-deployment.md)).
+
 The unit contains a fixed resolver, `192.168.1.1`. Resolver addresses on other
 networks differ (home routers use different gateways, mobile hotspots use their
 own, some networks hand out IPv6 or several resolvers), and a router may change

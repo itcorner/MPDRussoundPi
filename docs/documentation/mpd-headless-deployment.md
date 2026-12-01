@@ -96,9 +96,23 @@ watchdog; every field is optional and unknown fields are rejected. Defaults:
   "restart_limit": 3,
   "restart_window_s": 1800,
   "restart_grace_s": 90,
-  "escalation_window_s": 3600
+  "escalation_window_s": 3600,
+  "network_change_window_s": 60,
+  "network_change_threshold_s": 10,
+  "network_change_probe_s": 2
 }
 ```
+
+A stream that was running over a connection that goes away (Wi-Fi drops,
+the cable is pulled) stops without an error: MPD reports `play` with a frozen
+position. The egress component's NetworkManager hook touches
+`/run/mpdrussoundpi-network-changed` on every connection or DNS change; for
+`network_change_window_s` after it the watchdog probes every
+`network_change_probe_s` and restarts an output whose position has not moved
+for `network_change_threshold_s` since the change, so playback continues over
+the current connection within seconds instead of after `stall_threshold_s`.
+This applies only while the Pi has a default route (not while the Wi-Fi setup
+hotspot is up); the restart limits and the grace after a restart still apply.
 
 Only the schema above is supported; there is no compatibility/migration mode.
 
