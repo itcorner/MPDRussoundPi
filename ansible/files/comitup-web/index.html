@@ -20,13 +20,18 @@ that network's password.</p>
   <p class="empty">No networks found yet. Reload this page in a moment.</p>
   {% endif %}
 </div>
-<form action="/confirm" class="panel">
-  <label for="ssid">Network not listed (hidden)?</label>
-  <input type="hidden" name="encrypted" value="encrypted">
-  <div class="row">
-    <input class="grow" id="ssid" required placeholder="Network name" type="text" name="ssid" autocapitalize="none" autocorrect="off">
-    <button type="submit">Next</button>
-  </div>
-</form>
+{#- Collapsed: captive-portal browsers (iOS) focus the first text field when the page opens,
+    which scrolled past the list (acceptance 2026-12-01). A closed <details> has no focusable field. -#}
+<details class="panel hidden-network">
+  <summary>Network not listed (hidden)?</summary>
+  <form action="/confirm">
+    <input type="hidden" name="encrypted" value="encrypted">
+    <div class="row">
+      <input class="grow" aria-label="Network name" required placeholder="Network name" type="text" name="ssid"
+             autocapitalize="none" autocorrect="off">
+      <button type="submit">Next</button>
+    </div>
+  </form>
+</details>
 <div class="row"><a class="button secondary wide" href="/">Search again</a></div>
 {% endblock %}

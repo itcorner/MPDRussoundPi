@@ -120,6 +120,12 @@ class Pages(unittest.TestCase):
         self.assertEqual(html.count('class="lock"'), 1, "a lock only for the network that needs a password")
         self.assertIn('aria-label="needs a password"', html)
         self.assertIn('name="ssid"', html)
+        before_list = html.split('<ul class="networks">')[0]
+        self.assertNotIn("<input", before_list, "nothing to focus above the list")
+        hidden = html.split('<details class="panel hidden-network">')[1].split("</details>")[0]
+        self.assertIn('type="text" name="ssid"', hidden, "the hidden-network field waits behind a closed toggle")
+        self.assertNotIn("autofocus", html)
+        self.assertEqual(html.count('type="text"'), 1)
         self.assertNotIn("blink", html.lower(), "no Locate button (user, 2026-12-01)")
         self.assertNotIn("Comitup", html.replace("comitup-web", ""), "no Comitup branding shown")
         self.assertNotIn("http", html.replace("https://", "").split("<style>")[0] + html.split("</style>")[1],

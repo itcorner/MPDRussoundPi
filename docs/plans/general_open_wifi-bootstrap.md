@@ -98,13 +98,20 @@ On the test card, Ethernet connected as the fallback:
   (about 1.5 min), the hotspot disappeared, the web UI answered by address and
   as `musicpi-test.local`, and radio played. Comitup stores the chosen network
   as a profile of its own.
+- **Second hotspot test** (our pages): hotspot after 26 s, joined on the first
+  attempt 6 s after Connect. Pointing the Imager's netplan profile at another
+  SSID with `nmcli connection modify` crashed NetworkManager once (assertion in
+  `nm-settings-utils.c`, restarted by systemd after 8 s, change applied). Test
+  manipulation only; Comitup's own profiles were created without problems.
 - **Setup pages in the look of the web app** (user, 2026-12-01): Comitup has no
   theming setting and a fixed template path. The play diverts its three pages
   (`dpkg-divert --local --rename`, originals kept as `*.comitup`, so package
   updates do not overwrite ours) and installs our own (`ansible/files/comitup-web`:
   self-contained, the app's colours, no Comitup branding, a lock for networks
   that need a password, no "Locate" button, the last page names
-  `https://<host>.local`). Written for the variables of
+  `https://<host>.local`). The hidden-network field sits behind a closed
+  "Network not listed?" toggle: on the second hotspot test the phone's portal
+  browser focused it when the page opened and scrolled past the list. Written for the variables of
   comitup-web 1.43; the play notes another version, and a test renders the pages
   with those variables.
 
