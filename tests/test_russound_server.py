@@ -423,6 +423,30 @@ class RussoundServerTests(unittest.TestCase):
         finally:
             _close_server(server)
 
+    def test_without_a_configuration_every_page_leads_to_the_setup(self):
+        # Owner's decision 2026-11-29; found missing in the rc.1 acceptance (2026-12-02): the
+        # Status page opened instead of the setup on a fresh installation.
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            server = RussoundHTTPServer(config_path, Path(directory) / "state.json")
+            try:
+                client = server.app.test_client()
+                for path in ("/", "/index.html", "/playback", "/status"):
+                    with self.subTest(path=path), client.get(path) as response:
+                        self.assertEqual(response.status_code, 302)
+                        self.assertEqual(response.headers["Location"], "/setup")
+                        self.assertEqual(response.headers["Cache-Control"], "no-store")
+                for path in ("/setup", "/config"):
+                    with self.subTest(path=path), client.get(path) as response:
+                        self.assertEqual(response.status_code, 200, "the setup itself and /config stay")
+                with client.get("/api/status") as response:
+                    self.assertEqual(response.status_code, 200, "the APIs are not redirected")
+                config_path.write_text("{broken")
+                with client.get("/status") as response:
+                    self.assertEqual(response.status_code, 200, "an invalid file is repaired on /config")
+            finally:
+                _close_server(server)
+
     def test_setup_routes_recover_invalid_config_and_replace_backend(self):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.json"

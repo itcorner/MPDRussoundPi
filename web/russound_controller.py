@@ -107,6 +107,11 @@ class RussoundController:
         """Classify the config file as missing, valid, invalid or unreadable."""
         return self.config_snapshot().load_state
 
+    def setup_required(self) -> bool:
+        """No configuration yet and one can be saved: every page leads to the guided setup."""
+        return (self.config_path is not None and self.config_snapshot().read_only is None
+                and self.config_load_state() == "missing")
+
     def configuration_metadata(self) -> dict[str, str]:
         return {"load_state": self.config_load_state(), "revision": self.config_revision()}
 
