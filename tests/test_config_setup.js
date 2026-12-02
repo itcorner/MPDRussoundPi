@@ -140,7 +140,7 @@ test("without the Pi's status only the save is known; no result claims sound", (
 
 
 // Radio stations at the first start.
-const { stationOutputs, stationFavorites, stationOperation, stationReviewLines, stationResult } = require("../web/static/config_setup.js");
+const { stationOutputs, stationsUnreachable, stationFavorites, stationOperation, stationReviewLines, stationResult } = require("../web/static/config_setup.js");
 const CONFIG = "a".repeat(64), CONTROL = "b".repeat(64);
 const playback = (overrides = {}) => ({ agents: [{
   agent_id: "musicpi", status: "ok",
@@ -163,6 +163,17 @@ test("the outputs and favorites the setup offers", () => {
   assert.deepEqual(stationOutputs(playback({ status: "unavailable" })), [], "an unavailable agent offers nothing");
   assert.deepEqual(stationOutputs(playback({ write_operations: ["play"] })), [], "without control nothing either");
   assert.deepEqual(stationOutputs(null), []);
+});
+
+test("the stations step asks again while outputs may still appear", () => {
+  // rc.2 acceptance (2026-12-02): one failed poll as the step opened showed "No playback outputs" for good.
+  assert.equal(stationsUnreachable(playback()), false);
+  assert.equal(stationsUnreachable(playback({ status: "unavailable" })), true, "an agent that did not answer");
+  assert.equal(stationsUnreachable(playback({ snapshot: null })), true, "an agent without a snapshot yet");
+  assert.equal(stationsUnreachable(null), true, "the playback state could not be read");
+  assert.equal(stationsUnreachable({ agents: [] }), false, "no agent configured: nothing will appear");
+  assert.match(setupStepText("stations", { playbackOutputs: 0, playbackUnreachable: true }).join(" "), /cannot be reached right now; trying again/);
+  assert.match(setupStepText("stations", { playbackOutputs: 0, playbackUnreachable: false }).join(" "), /No playback outputs are connected yet/);
 });
 
 test("each choice becomes exactly one operation with the current revisions, or none", () => {
