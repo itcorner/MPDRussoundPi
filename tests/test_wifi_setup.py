@@ -141,12 +141,14 @@ class Pages(unittest.TestCase):
         html = page("index.html", can_blink=False, points=[])
         power = html.split('<details class="panel power">')[1].split("</details>")[0]
         self.assertIn('<form method="post" action="//10.41.0.1:%d/shutdown">' % DEFAULTS["wifi_setup_power_port"], power,
-                      "posted to the shutdown service on the address the phone used")
+                      "posted to the shutdown service on the hotspot")
         self.assertIn('name="confirm" value="yes"', power)
         self.assertIn("unplugged and plugged in again", power)
-        self.assertIn("//musicpi.local:%d/" % DEFAULTS["wifi_setup_power_port"],
-                      page("index.html", can_blink=False, points=[], request=__import__("types").SimpleNamespace(
-                          host="musicpi.local:80")), "a port in the host is dropped")
+        portal = page("index.html", can_blink=False, points=[], request=__import__("types").SimpleNamespace(
+            host="captive.apple.com"))
+        self.assertIn("//10.41.0.1:%d/shutdown" % DEFAULTS["wifi_setup_power_port"], portal,
+                      "the hotspot's fixed address, whatever name the phone's portal used")
+        self.assertEqual(DEFAULTS["wifi_setup_pages_for"], "1.43", "10.41.0.1 is Comitup 1.43's hotspot address")
 
     def test_confirm_asks_for_the_password_only_when_needed(self):
         secured = page("confirm.html", ssid="Home", ssid_encoded="Home", encrypted="encrypted", mode="single",
