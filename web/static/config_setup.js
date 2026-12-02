@@ -65,6 +65,9 @@ function setupStepText(step, context) {
       return context.playbackOutputs > 0 ? [
         "Choose the radio station each playback output starts with, from the favorites or a TuneIn search. Nothing plays until you choose.",
         "The stations start when you save the setup. You can skip this and choose them later on the Playback page.",
+      ] : context.playbackUnreachable ? [
+        "The playback outputs cannot be reached right now; trying again every few seconds.",
+        "You can also skip this and choose the stations later on the Playback page.",
       ] : [
         "No playback outputs are connected yet, so there is nothing to choose. Stations are chosen later on the Playback page.",
       ];
@@ -142,6 +145,14 @@ function stationOutputs(playback) {
     }
   }
   return outputs;
+}
+
+// Whether outputs may still appear: the playback state could not be read, or an agent is
+// configured but not reachable at the moment (rc.2 acceptance, 2026-12-02: one failed poll as the
+// step opened showed "No playback outputs" for good). The step then asks again.
+function stationsUnreachable(playback) {
+  if (!playback) return true;
+  return (playback.agents || []).some((agent) => agent.status !== "ok" || !agent.snapshot);
 }
 
 function stationFavorites(playback, agentId) {
@@ -342,7 +353,7 @@ function setupResults(overview, savedAt) {
 
 if (typeof module !== "undefined") {
   module.exports = { SETUP_STEPS, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults,
-    stationOutputs, stationFavorites, stationOperation, stationReviewLines, stationResult, controlRevision };
+    stationOutputs, stationsUnreachable, stationFavorites, stationOperation, stationReviewLines, stationResult, controlRevision };
 }
 
 if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
@@ -405,6 +416,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
       configPayload?.effective_backend?.mode?.source].includes("environment"),
     outputs: (configPayload?.playback_outputs || []).length,
     playbackOutputs: stations ? stations.outputs.length : 0,
+    playbackUnreachable: Boolean(stations?.unreachable),
   });
 
   function paragraphs(container, lines) {
@@ -447,16 +459,35 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   const outputKey = (output) => `${output.agent_id}/${output.output_id}`;
   const randomKey = () => globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
+  // While the step shows no outputs and they may still appear, it asks again every few seconds.
+  const STATIONS_RETRY_MS = 3000;
+  let stationsLoading = false;
+  let stationsRetry = null;
+
   async function loadStations() {
+    if (stationsLoading) return;
+    stationsLoading = true;
+    window.clearTimeout(stationsRetry);
+    stationsRetry = null;
     try {
       const response = await apiFetch("/api/playback");
       playback = response.ok ? await response.json() : null;
     } catch {
       playback = null;
+    } finally {
+      stationsLoading = false;
     }
     const outputs = stationOutputs(playback);
-    stations = { outputs, choices: stations?.choices || {}, skipped: stations?.skipped || false, found: stations?.found || [] };
-    if (step === "stations") render(false);
+    const unreachable = !outputs.length && stationsUnreachable(playback);
+    stations = { outputs, unreachable, choices: stations?.choices || {}, skipped: stations?.skipped || false,
+      found: stations?.found || [] };
+    if (step === "stations") {
+      render(false);
+      if (unreachable) stationsRetry = window.setTimeout(() => {
+        stationsRetry = null;
+        if (step === "stations") loadStations();
+      }, STATIONS_RETRY_MS);
+    }
   }
 
   function renderStations() {
@@ -659,7 +690,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     passwordForm.hidden = step !== "password";
     stationsPanel.hidden = step !== "stations";
     if (step === "stations") {
-      if (stations === null) loadStations();
+      if (stations === null || (!stations.outputs.length && stations.unreachable && !stationsRetry)) loadStations();
       renderStations();
     }
     if (step === "review") renderReview();
