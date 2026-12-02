@@ -29,6 +29,14 @@ on site without a laptop, and keep working there
    is reachable on the LAN and Wi-Fi can be changed there.
 4. Saved networks stay (the home network remains known), so the Pi reconnects
    wherever it knows the network.
+5. **Shutdown without a network** (user, 2026-12-02, in 1.0.0): the setup page
+   offers "Shut down the Pi" behind a closed toggle, for anyone on the open
+   hotspot (the same trust as the hotspot itself). Comitup's web server has
+   fixed routes, so the button posts to a small service of ours
+   (`mpdrussoundpi-hotspot-power`, port 8099) that acts only on requests reaching
+   the Pi on an active access-point connection's own address. The guided setup
+   offers the same before a configuration exists: open until an administrator
+   password exists (like the first save), then for the administrator.
 
 ## Test card facts (verified 2026-12-01, read-only)
 

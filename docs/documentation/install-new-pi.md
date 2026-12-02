@@ -186,7 +186,9 @@ The installer ends with the address and the command to reset the admin password 
    first sets it, so do not leave a new installation waiting on a shared
    network. Then enter the controllers, name the zones and inputs, choose the
    radio station each playback output starts with (or skip it and choose later
-   on the Playback page), review and save. Nothing plays before that. The last step shows what the Pi observed since saving: gateway,
+   on the Playback page), review and save. Nothing plays before that. Until it
+   is saved, **Shut down the Pi** at the bottom of each step powers the Pi off
+   safely (before the password step for anyone, afterwards as administrator). The last step shows what the Pi observed since saving: gateway,
    controller, playback agent and audio readiness, each with its age.
 3. Check the update channel on the Status page. To run the setup again later,
    sign in (admin mode) and use **Run the guided setup again** at the bottom
@@ -226,6 +228,9 @@ that network's Wi-Fi. You do not need its password in advance, nor a computer:
 
 Good to know:
 
+- **Shut down without a network:** on the setup page, open **Shut down the Pi**
+  at the bottom and confirm. Wait until the green light on the Pi has stopped
+  flickering, then unplug the power.
 - **No `musicpi-setup`?** With an Ethernet cable plugged in it never appears
   (the Pi is on the network through the cable; unplug it, or change Wi-Fi there).
   It also does not appear while a known network is in reach.
@@ -237,8 +242,9 @@ Good to know:
   few minutes, so after a power cut it rejoins a router that starts later. The
   home network stays known, so the Pi joins it again at home.
 - **Anyone in range can use `musicpi-setup`** while it is up, because it has no
-  password (decided for easy setup). It exists only while the Pi has no network;
-  the administrator password protects everything else.
+  password (decided for easy setup); they can also shut the Pi down from it. It
+  exists only while the Pi has no network; the administrator password protects
+  everything else.
 - **A Pi installed before the hotspot existed** gets it from the controller:
 
   ```sh

@@ -1,5 +1,6 @@
 {#- Managed by MPDRussoundPi; component=wifi-setup; schema=1. Replaces Comitup's index.html
-    (dpkg-divert). Variables from comitup-web 1.43: points (ssid, ssid_encoded, security); can_blink is not used. -#}
+    (dpkg-divert). Variables from comitup-web 1.43: points (ssid, ssid_encoded, security); can_blink is not used;
+    Flask's request (its host names the Pi on the hotspot). -#}
 {% extends "_mpdrussoundpi_base.html" %}
 {% block heading %}Choose the Wi-Fi network{% endblock %}
 {% block content %}
@@ -34,4 +35,14 @@ that network's password.</p>
   </form>
 </details>
 <div class="row"><a class="button secondary wide" href="/">Search again</a></div>
+{#- Shut down without a network (decided 2026-12-02): posted to the Pi's own shutdown service
+    (port wifi_setup_power_port), which acts only on the hotspot. Closed, so nothing is tapped by accident. -#}
+<details class="panel power">
+  <summary>Shut down the Pi</summary>
+  <p class="muted">Playback stops. The Pi stays off until its power is unplugged and plugged in again.</p>
+  <form method="post" action="//{{ request.host.split(':')[0] }}:8099/shutdown">
+    <input type="hidden" name="confirm" value="yes">
+    <div class="row"><button class="wide" type="submit">Shut down now</button></div>
+  </form>
+</details>
 {% endblock %}

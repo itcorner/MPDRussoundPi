@@ -13,3 +13,8 @@ wifi_setup_dispatcher: /etc/NetworkManager/dispatcher.d/91-mpdrussoundpi-wifi-se
 wifi_setup_templates: /usr/share/comitup/web/templates
 wifi_setup_pages: [index.html, confirm.html, connect.html]
 wifi_setup_pages_for: "1.43"
+# Shut down from the setup page (decided 2026-12-02): a small service on its own port, because
+# Comitup's web server has fixed routes; it acts only on the hotspot's own address. The page
+# (ansible/files/comitup-web/index.html) posts to this port.
+wifi_setup_power_port: 8099
+wifi_setup_power_unit: mpdrussoundpi-hotspot-power.service

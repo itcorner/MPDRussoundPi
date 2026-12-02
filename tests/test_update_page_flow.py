@@ -268,6 +268,61 @@ class SystemPageFlowTests(SystemFixture):
             time.sleep(0.02)
         self.assertFalse(self.system.status()["busy"])
 
+    def setup_server(self, *, password: bool, configured: bool):
+        """A web app on the same updater: with or without an administrator password and configuration."""
+        directory = Path(tempfile.mkdtemp(prefix="setup-", dir=self.root))
+        if configured:
+            (directory / "config.json").write_text('{"backend": {"host": "127.0.0.1", "port": 9}, '
+                                                   '"controllers": [{"id": 1, "zone_count": 6}]}')
+        auth = AdminAuth(self.root / "admin.scrypt" if password else directory / "absent.scrypt", None)
+        web = RussoundHTTPServer(directory / "config.json", directory / "state.json", admin=auth,
+                                 updater=self.web.updater)
+        self.addCleanup(web.server_close)
+        return web.app.test_client()
+
+    def wait_for_poweroff(self):
+        deadline = time.monotonic() + 5
+        while not self.poweroffs and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.poweroffs, [True])
+
+    def test_the_first_setup_can_shut_the_pi_down_until_a_password_exists(self):
+        # Decided 2026-12-02: a Pi that is not set up has no other way than SSH.
+        client = self.setup_server(password=False, configured=False)
+        started = client.post("/api/setup/shutdown", json={})
+        self.assertEqual(started.status_code, 202, started.json)
+        self.wait_for_poweroff()
+
+    def test_with_a_password_or_a_configuration_only_the_administrator_shuts_down(self):
+        for password, configured in ((True, False), (False, True), (True, True)):
+            with self.subTest(password=password, configured=configured):
+                client = self.setup_server(password=password, configured=configured)
+                self.assertEqual(client.post("/api/setup/shutdown", json={}).status_code, 401)
+        self.assertEqual(self.poweroffs, [])
+        client = self.setup_server(password=True, configured=False)
+        client.post("/api/admin/login", json={"password": PASSWORD})
+        self.assertEqual(client.post("/api/setup/shutdown", json={}).status_code, 403, "CSRF token required")
+        headers = {admin_auth.CSRF_HEADER: client.get("/api/admin/session").json["csrf_token"]}
+        self.assertEqual(client.post("/api/setup/shutdown", json={}, headers=headers).status_code, 202)
+        self.wait_for_poweroff()
+
+    def test_a_busy_updater_refuses_the_setup_shutdown(self):
+        client = self.setup_server(password=False, configured=False)
+        self.system.recompute()
+        self.system.review("restart", {"session": "-", "client": "test"})
+        refused = client.post("/api/setup/shutdown", json={})
+        self.assertEqual(refused.status_code, 409)
+        self.assertEqual(self.poweroffs, [])
+        with self.system._lock:
+            operation = self.system.state["operation"]
+        deadline = time.monotonic() + 5
+        while self.system.status()["phase"] != "awaiting_approval" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.system.cancel(operation)
+        deadline = time.monotonic() + 10
+        while self.system.status()["busy"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+
     def test_a_long_restart_reason_is_kept_whole(self):
         reason = ("updated since the last start: firmware-atheros, firmware-brcm80211, firmware-libertas, "
                   "firmware-mediatek, firmware-realtek")

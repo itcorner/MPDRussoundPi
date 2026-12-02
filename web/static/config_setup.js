@@ -10,6 +10,14 @@
 // First step after the welcome: the administrator password, while none exists. Whoever opens the
 // setup first sets it (no setup code; the owner accepted that risk on 2026-11-29).
 
+// Shutting the Pi down before it is set up (decided 2026-12-02): otherwise only SSH could.
+const SETUP_SHUTDOWN_TEXT = {
+  confirm: "Shut the Pi down? Playback and this page stop. The Pi stays off until its power is unplugged and "
+    + "plugged in again; the setup continues where it was saved.",
+  done: "The Pi is shutting down. Wait until the green light on the Pi has stopped flickering (about 20 seconds), "
+    + "then unplug the power.",
+};
+
 const SETUP_STEPS = [
   { id: "welcome", label: "Welcome" },
   { id: "password", label: "Administrator" },
@@ -352,7 +360,7 @@ function setupResults(overview, savedAt) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { SETUP_STEPS, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults,
+  module.exports = { SETUP_SHUTDOWN_TEXT, SETUP_STEPS, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults,
     stationOutputs, stationsUnreachable, stationFavorites, stationOperation, stationReviewLines, stationResult, controlRevision };
 }
 
@@ -376,6 +384,13 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   const back = document.getElementById("setupBack");
   const next = document.getElementById("setupNext");
   const leave = document.getElementById("setupLeave");
+  const power = document.getElementById("setupPower");
+  const powerToggle = document.getElementById("setupShutdown");
+  const powerConfirm = document.getElementById("setupShutdownConfirm");
+  const powerText = document.getElementById("setupShutdownText");
+  const powerNow = document.getElementById("setupShutdownNow");
+  const powerCancel = document.getElementById("setupShutdownCancel");
+  let shuttingDown = false;
   const again = document.getElementById("setupAgain");
   const resultList = document.getElementById("setupResults");
   const RESULT_POLL_MS = 5000;
@@ -700,6 +715,8 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     next.textContent = step === "done" ? "Close" : step === "welcome" ? "Start" : step === "password" ? "Set password" : "Next";
     // No way out before the first setup is saved; with a configuration, Cancel returns to /config.
     leave.hidden = step === "done" || !baseline || baseline.firstSetup;
+    // Only before the first save; afterwards the administrator shuts down on the Status page.
+    power.hidden = step === "done" || !baseline?.firstSetup;
     // The panel of this step is opened, so its fields show without another click.
     const panel = document.querySelector(`[data-setup-panel="${step}"]`);
     if (panel && panel.tagName === "DETAILS") panel.open = true;
@@ -783,6 +800,41 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     });
     back.addEventListener("click", () => move(-1));
     leave.addEventListener("click", () => window.location.assign("/config"));
+    const showPowerConfirm = (shown) => {
+      powerConfirm.hidden = !shown;
+      powerToggle.setAttribute("aria-expanded", String(shown));
+      if (shown) powerText.textContent = SETUP_SHUTDOWN_TEXT.confirm;
+    };
+    powerToggle.addEventListener("click", () => { if (!shuttingDown) showPowerConfirm(powerConfirm.hidden); });
+    powerCancel.addEventListener("click", () => showPowerConfirm(false));
+    powerNow.addEventListener("click", async () => {
+      powerNow.disabled = true;
+      powerCancel.disabled = true;
+      const token = typeof window.adminCsrfToken === "function" ? window.adminCsrfToken() : null;
+      try {
+        const response = await apiFetch("/api/setup/shutdown", {
+          method: "POST", timeoutMs: 20000, body: "{}",
+          headers: { "Content-Type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) },
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok) {
+          powerText.textContent = body?.error?.message || `The Pi could not be shut down (${response.status}).`;
+          return;
+        }
+        shuttingDown = true;
+        powerText.textContent = SETUP_SHUTDOWN_TEXT.done;
+        powerNow.hidden = true;
+        powerCancel.hidden = true;
+        for (const button of [back, next, leave, powerToggle]) button.disabled = true;
+      } catch {
+        powerText.textContent = "The Pi did not answer. Check the connection and try again.";
+      } finally {
+        if (!shuttingDown) {
+          powerNow.disabled = false;
+          powerCancel.disabled = false;
+        }
+      }
+    });
     passwordForm.addEventListener("submit", (event) => { event.preventDefault(); move(1); });
 
     document.addEventListener("config-loaded", () => {
