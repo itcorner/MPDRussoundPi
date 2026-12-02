@@ -303,6 +303,25 @@ class RussoundBackendTests(unittest.TestCase):
 
         self.assertEqual(zone_state["source"], 3)
 
+    def test_read_zone_reports_the_turn_on_volume_the_controller_answered(self):
+        # rc.2 acceptance (2026-12-02): the value was read but dropped, so a fresh install showed 0.
+        info = {"power": True, "source_index": 0, "volume": 40, "bass": -1, "treble": 1, "loudness": True, "balance": 3}
+
+        class Client:
+            def __init__(self, extra):
+                self.extra = extra
+
+            def get_zone_extended_info(self, controller, zone):
+                return {**info, **self.extra}
+
+        backend = RussoundBackend()
+        zone = Zone(name="Zone 1", controller=1, zone_number=1)
+        with patch.object(backend, "_connect", return_value=Client({"turn_on_volume": 56})):
+            self.assertEqual(backend.read_zone(zone, [{"id": 1, "name": "Radio"}])["turn_on_volume"], 56)
+        with patch.object(backend, "_connect", return_value=Client({})):
+            self.assertNotIn("turn_on_volume", backend.read_zone(zone, [{"id": 1, "name": "Radio"}]),
+                             "an unanswered read keeps the known value")
+
     def test_read_zone_parameters_parses_cav_zone_info_and_discrete_parameters(self):
         class DummyClient:
             def __init__(self) -> None:
