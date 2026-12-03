@@ -70,6 +70,7 @@ ZONE_REFRESH_DEBOUNCE_SECONDS = 0.5
 UPDATE_LISTENER_CHECK_SECONDS = 5.0
 MAX_RECONNECT_DELAY_SECONDS = 60.0
 SHUTDOWN_POLL_SECONDS = 0.5
+SETUP_SHUTDOWN_REVIEW_SECONDS = 10.0
 BACKGROUND_SHUTDOWN_SECONDS = 10.0
 
 
@@ -656,6 +657,18 @@ class RussoundHTTPServer:
             body = self._read_json_body()
             return self._updater_action("system_" + action, recent=False, kind=body.get("kind"),
                                         operation=body.get("operation"), digest=body.get("digest"))
+
+        # Shutting the Pi down from the guided setup (decided 2026-12-02): a Pi that is not set up
+        # has no other way than SSH. Open while neither a configuration nor an administrator
+        # password exists, like the first save; otherwise only the administrator. The browser asks
+        # for the confirmation; this runs the updater's reviewed shutdown and confirms it.
+        @app.post("/api/setup/shutdown")
+        def api_setup_shutdown():
+            if self.admin.configured() or not self.controller.setup_required():
+                denied = self.admin_required()
+                if denied is not None:
+                    return denied
+            return self._setup_shutdown()
 
         @app.get("/api/status/updates")
         def api_status_updates():
@@ -1258,6 +1271,40 @@ class RussoundHTTPServer:
             actor["client"], actor["session"])
         response = self._no_store(jsonify({"api_version": 1, "accepted": True,
                                            "operation": result.get("operation")}))
+        response.status_code = 202
+        return response
+
+    def _setup_shutdown(self) -> Response:
+        session = self.admin.session(request.cookies.get(admin_auth.COOKIE_NAME), touch=False)
+        actor = {"session": session.reference if session else "setup", "client": self._request_ip()[:64]}
+
+        def refused(code: str, message: str, status: int) -> Response:
+            response = self._no_store(jsonify({"api_version": 1, "error": {"code": code, "message": message}}))
+            response.status_code = status
+            return response
+
+        try:
+            started = self.updater.request({"op": "system_review", "kind": "shutdown", "actor": actor})
+            operation = started.get("operation")
+            deadline = time.monotonic() + SETUP_SHUTDOWN_REVIEW_SECONDS
+            review = None
+            while time.monotonic() < deadline:
+                review = self.updater.system_status(include_details=True).get("review")
+                if isinstance(review, dict) and review.get("operation") == operation and review.get("digest"):
+                    break
+                review = None
+                time.sleep(0.1)
+            if review is None:
+                return refused("refused", "The Pi did not get ready to shut down. Nothing was changed.", 409)
+            self.updater.request({"op": "system_approve", "operation": operation, "digest": review["digest"],
+                                  "actor": actor})
+        except UpdaterRefused as error:
+            return refused("refused", str(error), 409)
+        except UpdaterUnavailable as error:
+            return refused("updater_unavailable", str(error), 503)
+        logging.getLogger("russound.audit").warning(
+            "setup shutdown client=%s session=%s", actor["client"], actor["session"])
+        response = self._no_store(jsonify({"api_version": 1, "accepted": True, "operation": operation}))
         response.status_code = 202
         return response
 

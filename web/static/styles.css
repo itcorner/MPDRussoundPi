@@ -3228,6 +3228,16 @@ input[type="range"] {
   cursor: pointer;
 }
 
+.setup-power {
+  margin-top: 1.2rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--panel-accent);
+}
+
+.setup-power-confirm p {
+  margin: 0.4rem 0 0;
+}
+
 .setup-password {
   display: grid;
   gap: 0.6rem;

@@ -134,6 +134,32 @@
         group: root
         mode: "0644"
 
+    - name: Install the shutdown service of the setup page
+      ansible.builtin.copy:
+        src: ../files/wifi-setup/hotspot-power
+        dest: "{{ wifi_setup_tool_dir }}/hotspot-power"
+        owner: root
+        group: root
+        mode: "0755"
+      register: wifi_setup_power_script
+
+    - name: Install the unit of the shutdown service
+      ansible.builtin.template:
+        src: ../templates/wifi-setup-power.service.j2
+        dest: "/etc/systemd/system/{{ wifi_setup_power_unit }}"
+        owner: root
+        group: root
+        mode: "0644"
+      register: wifi_setup_power_unit_file
+
+    - name: Run the shutdown service (it refuses everything outside the setup hotspot)
+      ansible.builtin.systemd_service:
+        name: "{{ wifi_setup_power_unit }}"
+        enabled: true
+        daemon_reload: true
+        state: "{{ 'restarted' if (wifi_setup_power_script is changed or wifi_setup_power_unit_file is changed) else 'started' }}"
+      when: not ansible_check_mode
+
     - name: Install the NetworkManager hook that follows the Ethernet cable
       ansible.builtin.template:
         src: ../templates/wifi-setup-dispatcher.j2

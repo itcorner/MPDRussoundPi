@@ -34,4 +34,16 @@ that network's password.</p>
   </form>
 </details>
 <div class="row"><a class="button secondary wide" href="/">Search again</a></div>
+{#- Shut down without a network (decided 2026-12-02): posted to the Pi's own shutdown service
+    (port wifi_setup_power_port), which acts only on the hotspot. To the hotspot's fixed address
+    (Comitup 1.43, nm.py), not the name the phone used: a portal opened as captive.apple.com
+    could otherwise send it elsewhere. Closed, so nothing is tapped by accident. -#}
+<details class="panel power">
+  <summary>Shut down the Pi</summary>
+  <p class="muted">Playback stops. The Pi stays off until its power is unplugged and plugged in again.</p>
+  <form method="post" action="//10.41.0.1:8099/shutdown">
+    <input type="hidden" name="confirm" value="yes">
+    <div class="row"><button class="wide" type="submit">Shut down now</button></div>
+  </form>
+</details>
 {% endblock %}

@@ -231,3 +231,10 @@ test("revisiting with only names or stations changed never leaves the impact emp
   assert.equal(setupReview(model({ stations: { ...stations, skipped: true } }), { firstSetup: true }).impact.length, 1,
     "skipped stations start nothing");
 });
+
+test("the setup names what a shutdown stops and when the power may be unplugged", () => {
+  const { SETUP_SHUTDOWN_TEXT } = require("../web/static/config_setup.js");
+  assert.match(SETUP_SHUTDOWN_TEXT.confirm, /Playback and this page stop/);
+  assert.match(SETUP_SHUTDOWN_TEXT.confirm, /unplugged and plugged in again/);
+  assert.match(SETUP_SHUTDOWN_TEXT.done, /green light .* stopped flickering/);
+});

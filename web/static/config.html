@@ -66,6 +66,17 @@
           <button id="setupLeave" class="setup-leave" type="button">Cancel</button>
           <button id="setupNext" class="power-button setup-nav-button" type="button">Next</button>
         </div>
+        <div id="setupPower" class="setup-power" hidden>
+          <button id="setupShutdown" class="setup-leave" type="button" aria-expanded="false"
+                  aria-controls="setupShutdownConfirm">Shut down the Pi</button>
+          <div id="setupShutdownConfirm" class="setup-power-confirm" hidden>
+            <p id="setupShutdownText"></p>
+            <div class="setup-nav">
+              <button id="setupShutdownCancel" class="power-button is-off setup-nav-button" type="button">Cancel</button>
+              <button id="setupShutdownNow" class="power-button setup-nav-button" type="button">Shut down now</button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <details id="connectionConfig" class="panel status-panel collapsible-panel" data-setup-panel="connection">

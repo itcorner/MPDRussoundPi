@@ -1,0 +1,116 @@
+#!/usr/bin/python3
+"""Shut the Pi down from the Wi-Fi setup page, only while the setup hotspot is up.
+
+Managed by MPDRussoundPi; component=wifi-setup; schema=1 (docs/plans/general_open_wifi-bootstrap.md).
+
+A Pi without a network and without a cable has no other way to be shut down than pulling its
+power (decided 2026-12-02). Comitup's own web server has fixed routes, so the button on the
+setup page posts here, to a second port. The request is accepted only when it reaches the Pi on
+the address of an active access-point connection: on any other network the service refuses.
+Anyone on the open hotspot may shut down, the same trust as the open hotspot itself.
+"""
+
+from __future__ import annotations
+
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import logging
+import subprocess
+import threading
+from typing import Callable
+from urllib.parse import parse_qs
+
+NMCLI = "/usr/bin/nmcli"
+SYSTEMCTL = "/usr/bin/systemctl"
+MAX_BODY = 1024
+POWEROFF_DELAY_SECONDS = 2.0
+
+Run = Callable[[list[str]], str]
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} – MPDRussoundPi</title>
+<style>
+  body {{ margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #07131f; color: #f3f7ff; }}
+  main {{ max-width: 34rem; margin: 0 auto; padding: 24px 18px; }}
+  .brand {{ color: #8ca0b8; font-size: 0.85rem; letter-spacing: 0.04em; text-transform: uppercase; }}
+  .panel {{ background: #10233a; border-radius: 14px; padding: 16px; margin-top: 14px; line-height: 1.45; }}
+</style></head>
+<body><main><div class="brand">MPDRussoundPi</div><h1>{title}</h1><div class="panel"><p>{text}</p></div></main></body></html>
+"""
+SHUTTING_DOWN = ("The Pi is shutting down. Wait until the green light on the Pi has stopped flickering "
+                 "(about 20 seconds), then unplug the power. It starts again when the power is plugged in.")
+REFUSED = "The Pi can only be shut down from here while it shows its setup network."
+
+
+def run(argv: list[str]) -> str:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=10, check=False).stdout
+
+
+def hotspot_addresses(run: Run = run) -> set[str]:
+    """The Pi's own IPv4 addresses on active access-point (hotspot) connections."""
+    found: set[str] = set()
+    for line in run([NMCLI, "-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active"]).splitlines():
+        parts = line.split(":")
+        if len(parts) != 3 or parts[1] != "802-11-wireless" or not parts[2]:
+            continue
+        if run([NMCLI, "-g", "802-11-wireless.mode", "connection", "show", parts[0]]).strip() != "ap":
+            continue
+        for address in run([NMCLI, "-g", "IP4.ADDRESS", "device", "show", parts[2]]).replace("|", "\n").split():
+            found.add(address.split("/")[0])
+    return found
+
+
+def decide(local_address: str, body: bytes, run: Run = run) -> bool:
+    """Whether this request may shut the Pi down: confirmed, and on the hotspot's own address."""
+    confirmed = parse_qs(body.decode("ascii", "replace")).get("confirm") == ["yes"]
+    return confirmed and local_address in hotspot_addresses(run)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "MPDRussoundPi"
+    poweroff: Callable[[], None] = staticmethod(lambda: None)
+    runner: Run = staticmethod(run)
+
+    def _page(self, status: int, title: str, text: str) -> None:
+        data = PAGE.format(title=title, text=text).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self) -> None:  # noqa: N802 (http.server's name)
+        if self.path != "/shutdown":
+            self._page(404, "Not found", "Nothing here.")
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(min(max(length, 0), MAX_BODY))
+        if not decide(self.connection.getsockname()[0], body, self.runner):
+            logging.warning("Refused a shutdown request from %s", self.client_address[0])
+            self._page(403, "Not possible here", REFUSED)
+            return
+        logging.warning("Shutting down on request from %s on the setup network", self.client_address[0])
+        self._page(200, "Shutting down", SHUTTING_DOWN)
+        threading.Timer(POWEROFF_DELAY_SECONDS, self.poweroff).start()
+
+    def do_GET(self) -> None:  # noqa: N802
+        self._page(404, "Not found", "Nothing here.")
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 (http.server's name)
+        logging.info("%s %s", self.client_address[0], format % args)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--port", type=int, required=True)
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    Handler.poweroff = staticmethod(lambda: subprocess.run([SYSTEMCTL, "poweroff"], check=False))
+    ThreadingHTTPServer(("0.0.0.0", args.port), Handler).serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

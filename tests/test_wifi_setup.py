@@ -100,10 +100,13 @@ PAGES = ROOT / "ansible/files/comitup-web"
 
 
 def page(name, **values):
-    """As comitup-web renders it: Flask's Jinja environment autoescapes .html templates."""
+    """As comitup-web renders it: Flask's Jinja environment autoescapes .html templates and
+    passes Flask's request (the phone reached the Pi as 10.41.0.1 here)."""
+    from types import SimpleNamespace
     from jinja2 import DictLoader, Environment as Jinja, select_autoescape
     files = {path.name: path.read_text() for path in PAGES.iterdir()}
     files["_mpdrussoundpi_host.html"] = "musicpi"
+    values.setdefault("request", SimpleNamespace(host="10.41.0.1"))
     return Jinja(loader=DictLoader(files), autoescape=select_autoescape(["html"]),
                  undefined=StrictUndefined).get_template(name).render(**values)
 
@@ -132,6 +135,20 @@ class Pages(unittest.TestCase):
                          "self-contained: the phone has no Internet")
         empty = page("index.html", can_blink=False, points=[])
         self.assertIn("No networks found yet", empty)
+
+    def test_the_list_page_offers_a_shutdown_behind_a_closed_toggle(self):
+        # Decided 2026-12-02: without a network and a cable, the Pi could only be unplugged.
+        html = page("index.html", can_blink=False, points=[])
+        power = html.split('<details class="panel power">')[1].split("</details>")[0]
+        self.assertIn('<form method="post" action="//10.41.0.1:%d/shutdown">' % DEFAULTS["wifi_setup_power_port"], power,
+                      "posted to the shutdown service on the hotspot")
+        self.assertIn('name="confirm" value="yes"', power)
+        self.assertIn("unplugged and plugged in again", power)
+        portal = page("index.html", can_blink=False, points=[], request=__import__("types").SimpleNamespace(
+            host="captive.apple.com"))
+        self.assertIn("//10.41.0.1:%d/shutdown" % DEFAULTS["wifi_setup_power_port"], portal,
+                      "the hotspot's fixed address, whatever name the phone's portal used")
+        self.assertEqual(DEFAULTS["wifi_setup_pages_for"], "1.43", "10.41.0.1 is Comitup 1.43's hotspot address")
 
     def test_confirm_asks_for_the_password_only_when_needed(self):
         secured = page("confirm.html", ssid="Home", ssid_encoded="Home", encrypted="encrypted", mode="single",
@@ -194,6 +211,15 @@ class Play(unittest.TestCase):
         self.assertEqual(task["ansible.builtin.command"]["argv"], ["/usr/bin/nmcli", "radio", "wifi", "on"])
         self.assertIn("wifi_setup_radio.stdout | trim != 'enabled'", task["when"])
 
+    def test_the_shutdown_service_is_installed_and_running(self):
+        names = self.names()
+        self.assertLess(names.index("Install the shutdown service of the setup page"),
+                        names.index("Run the shutdown service (it refuses everything outside the setup hotspot)"))
+        unit = render("wifi-setup-power.service.j2")
+        self.assertIn(f"--port {DEFAULTS['wifi_setup_power_port']}", unit)
+        self.assertIn("NoNewPrivileges=yes", unit)
+        self.assertTrue(os.access(ROOT / "ansible/files/wifi-setup/hotspot-power", os.X_OK))
+
     def test_scripts_are_root_owned_and_executable(self):
         files = next(task for task in play()["tasks"] if task["name"].startswith("Install the Ethernet check"))
         modes = {item["template"]: item["mode"] for item in files["loop"]}
@@ -201,6 +227,84 @@ class Play(unittest.TestCase):
         hook = next(task for task in play()["tasks"] if task["name"].startswith("Install the NetworkManager hook"))
         self.assertEqual((hook["ansible.builtin.template"]["owner"], hook["ansible.builtin.template"]["mode"]),
                          ("root", "0755"), "NetworkManager ignores hooks not owned by root or writable by others")
+
+
+def power_module():
+    import importlib.machinery
+    import importlib.util
+    path = ROOT / "ansible/files/wifi-setup/hotspot-power"
+    loader = importlib.machinery.SourceFileLoader("hotspot_power", str(path))
+    spec = importlib.util.spec_from_loader("hotspot_power", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def nmcli(active, modes, addresses):
+    """A fake nmcli: active connections (UUID:TYPE:DEVICE), each connection's mode, each device's addresses."""
+    def run(argv):
+        if argv[1:] == ["-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active"]:
+            return active
+        if argv[1:4] == ["-g", "802-11-wireless.mode", "connection"]:
+            return modes.get(argv[-1], "") + "\n"
+        if argv[1:4] == ["-g", "IP4.ADDRESS", "device"]:
+            return addresses.get(argv[-1], "") + "\n"
+        raise AssertionError(argv)
+    return run
+
+
+class HotspotPower(unittest.TestCase):
+    """The shutdown service of the setup page (decided 2026-12-02)."""
+
+    def setUp(self):
+        self.power = power_module()
+        self.hotspot = nmcli("hs-uuid:802-11-wireless:wlan0\neth-uuid:802-3-ethernet:eth0\n",
+                             {"hs-uuid": "ap"}, {"wlan0": "10.41.0.1/24"})
+        self.joined = nmcli("home-uuid:802-11-wireless:wlan0\n", {"home-uuid": "infrastructure"},
+                            {"wlan0": "192.168.1.105/24"})
+
+    def test_only_a_confirmed_request_on_the_hotspot_address_shuts_down(self):
+        decide = self.power.decide
+        self.assertEqual(self.power.hotspot_addresses(self.hotspot), {"10.41.0.1"})
+        self.assertTrue(decide("10.41.0.1", b"confirm=yes", self.hotspot))
+        self.assertFalse(decide("10.41.0.1", b"", self.hotspot), "not confirmed")
+        self.assertFalse(decide("10.41.0.1", b"confirm=no", self.hotspot))
+        self.assertFalse(decide("172.17.0.1", b"confirm=yes", self.hotspot), "reached on another address")
+        self.assertFalse(decide("192.168.1.105", b"confirm=yes", self.joined), "joined to a network: no hotspot")
+        self.assertEqual(self.power.hotspot_addresses(nmcli("", {}, {})), set())
+
+    def test_the_service_answers_and_powers_off_only_after_its_answer(self):
+        import http.client
+        import threading
+        from http.server import ThreadingHTTPServer
+        calls = []
+
+        class Handler(self.power.Handler):
+            poweroff = staticmethod(lambda: calls.append("poweroff"))
+            runner = staticmethod(nmcli("hs:802-11-wireless:wlan0\n", {"hs": "ap"}, {"wlan0": "127.0.0.1/8"}))
+
+        self.power.POWEROFF_DELAY_SECONDS = 0.05
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def post(path, body):
+            connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+            connection.request("POST", path, body, {"Content-Type": "application/x-www-form-urlencoded"})
+            response = connection.getresponse()
+            return response.status, response.read().decode()
+
+        self.assertEqual(post("/shutdown", "confirm=no")[0], 403)
+        self.assertEqual(post("/other", "confirm=yes")[0], 404)
+        self.assertEqual(calls, [])
+        status, text = post("/shutdown", "confirm=yes")
+        self.assertEqual(status, 200)
+        self.assertIn("green light on the Pi has stopped flickering", text)
+        deadline = __import__("time").monotonic() + 5
+        while not calls and __import__("time").monotonic() < deadline:
+            __import__("time").sleep(0.01)
+        self.assertEqual(calls, ["poweroff"])
 
 
 if __name__ == "__main__":
