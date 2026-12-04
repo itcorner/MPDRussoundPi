@@ -29,8 +29,12 @@ In the TUI, `Tab` switches between the zone list and the field list. Use the arr
 
 ## Notes
 
+- Replies and change messages are the frames a real CAA66 sends; the tests compare them with recorded traffic. The rules are in the [protocol notes](../../docs/documentation/rnet-protocol-knowledge.md#zone-behaviour-of-the-controller): a zone starts at its turn-on volume, a source change leaves a zone off, and the all-zones frame is ignored.
+- Every controller listed in the state file has six zones; missing ones are added. Other controllers do not answer.
+- Power, source and volume changes in the TUI act like a keypad and are reported to all connected clients.
+- Not simulated: text the controller writes to keypads, keypad handshakes, the periodic activity message and the timing of the serial bus.
 - The server is stateful and updates zone power, source, volume, bass, treble, loudness, balance, turn-on volume, background color, do-not-disturb, and party mode when it receives matching protocol messages.
-- The TUI edits the same JSON-backed state object and saves it back to the file path you pass with `--state`.
+- Received commands are saved to the `--state` file, with or without the TUI, except to `example_state.json`, which stays a template. The TUI saves its own edits to the file you pass, including the example.
 - It is designed to work with the Russound Python client used by this repo, which uses TCP sockets rather than RS-232 hardware directly.
 - Zone numbers and controller numbers are handled using the Russound protocol's zero-based wire format.
 
