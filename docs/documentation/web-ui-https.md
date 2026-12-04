@@ -153,6 +153,7 @@ CA's permitted ranges and names.
 ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-web-tls.yml --limit musicpi --tags rollback
 ```
 
-This stops and disables the proxy and the timer and restores the nginx default
+This stops and disables the proxy and the timer, removes the
+[announcement for apps](./mdns-hostname.md#announcing-the-web-ui-to-apps) and restores the nginx default
 site if this play had disabled it. The CA and the certificates stay, so the
 devices remain trusted for a later re-enable.

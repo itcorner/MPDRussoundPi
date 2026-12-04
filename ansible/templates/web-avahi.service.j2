@@ -1,0 +1,12 @@
+<?xml version="1.0" standalone="no"?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Managed by ansible/playbooks/deploy-web-tls.yml; see docs/documentation/mdns-hostname.md. -->
+<service-group>
+  <name replace-wildcards="yes">%h</name>
+  <service>
+    <type>_mpdrussoundpi._tcp</type>
+    <port>{{ web_tls_https_port }}</port>
+    <txt-record>txtvers=1</txt-record>
+    <txt-record>url=https://{{ web_tls_dns_names[0] }}{% if web_tls_https_port != 443 %}:{{ web_tls_https_port }}{% endif %}</txt-record>
+  </service>
+</service-group>
