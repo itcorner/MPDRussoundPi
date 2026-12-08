@@ -13,6 +13,7 @@ record deployment acceptance in the plan it belongs to.
 
 **Guides**
 
+- [Back up and restore](./documentation/backup-and-restore.md): download a backup, restore it onto a new SD card or the same Pi, undo a restore.
 - [Container deployment and recovery](./documentation/container-deployment.md), including [separate web and prepared backend hosts](./documentation/container-deployment.md#split-host-deployment-on-prepared-hosts).
 - [Docker image preparation and release](./documentation/docker-image-release.md): build-only artifacts, image boundaries and publication prerequisites.
 - [Development and release workflow](./documentation/development-workflow.md): branch roles, feature PRs, release promotion and hotfix back-merges.

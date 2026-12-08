@@ -184,7 +184,9 @@ The installer ends with the address and the command to reset the admin password 
    page leads to the guided setup (`/setup`, without the menu until it is saved).
    Its first step sets the **administrator password**: whoever opens the setup
    first sets it, so do not leave a new installation waiting on a shared
-   network. Then enter the controllers, name the zones and inputs, choose the
+   network. Replacing a Pi or its SD card? Choose **Restore from a backup** on
+   the welcome step instead ([back up and restore](./backup-and-restore.md)).
+   Otherwise enter the controllers, name the zones and inputs, choose the
    radio station each playback output starts with (or skip it and choose later
    on the Playback page), review and save. Nothing plays before that. Until it
    is saved, **Shut down the Pi** at the bottom of each step powers the Pi off
@@ -203,11 +205,15 @@ The installer ends with the address and the command to reset the admin password 
    ```
 
    The installer installs no web configuration, so every deploy review shows
-   `configuration: absent` until you save the setup. To reuse a configuration
-   from an earlier Pi, put it into `~/.config/russound/musicpi/russound_config.json`
+   `configuration: absent` until you save the setup. To bring back an earlier
+   Pi, restore its backup in the guided setup
+   ([back up and restore](./backup-and-restore.md)). Alternatively, put a
+   configuration file into `~/.config/russound/musicpi/russound_config.json`
    before you start the installer; an existing configuration on the Pi is kept.
 
 Later updates of the app and of the Pi's packages come from the System page.
+Download a backup there once the setup is saved
+([back up and restore](./backup-and-restore.md)).
 
 ## 7. On site: join another Wi-Fi network
 

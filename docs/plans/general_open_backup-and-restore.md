@@ -244,7 +244,7 @@ step. It is noted here as a possible extension, not planned.
       "Download" in the panel.
 - [x] Announcement follows the ID (the updater).
 - [x] [web/API.md](../../web/API.md#backup-and-restore) and the module pages.
-- [ ] A user guide for "Back up and restore".
+- [x] A user guide: [back up and restore](../documentation/backup-and-restore.md).
 - [ ] Acceptance (below), then rename this plan to `done`.
 
 ## Acceptance
