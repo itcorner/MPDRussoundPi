@@ -141,7 +141,7 @@ test("agent and audio results follow the agent's reports", () => {
 
 test("without the Pi's status only the save is known; no result claims sound", () => {
   assert.deepEqual(states(setupResults(null, SAVED)), { saved: "pass", gateway: "unknown", controller: "unknown", agent: "unknown", audio: "unknown" });
-  assert.deepEqual(Object.keys(RESULT_STATES), ["pass", "fail", "pending", "unknown", "skipped"]);
+  assert.deepEqual(Object.keys(RESULT_STATES), ["pass", "fail", "pending", "unknown", "skipped", "info"]);
   const all = [setupResults(overview(), SAVED), setupResults(null, SAVED)].flat().map((result) => result.detail).join(" ");
   assert.doesNotMatch(all, /audible|playing|verified/i);
 });

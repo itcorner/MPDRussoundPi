@@ -45,10 +45,26 @@ function setupStepText(step, context) {
       return first ? [
         "This setup creates the configuration of your Russound system: how the Pi reaches the controller, which controllers and zones you have, and which inputs you use.",
         "Have ready: how many controllers there are and how many zones each one has, the names of your rooms and of the sources connected to the inputs.",
+        "Replacing a Pi or its SD card? Choose Restore from a backup to bring back the installation from a backup file.",
         SETUP_NOTICE,
       ] : [
-        "Go through the current configuration step by step and change what you need.",
+        "Go through the current configuration step by step and change what you need, or restore the whole configuration from a backup file.",
         SETUP_NOTICE,
+      ];
+    case "restore-file":
+      return context.undo ? [
+        "Checking the safety copy the Pi kept before the last restore…",
+        "Nothing changes until you save on the last step.",
+      ] : [
+        "Choose the backup file (.musicpi-backup) you downloaded from the Status page.",
+        "The Pi checks the whole file first. Nothing changes until you save on the last step.",
+      ];
+    case "restore-summary":
+      return first ? [
+        "This is what the backup contains. Next shows everything filled in for a last check; Back on that step walks through the settings, for example to change the connection for new hardware.",
+      ] : [
+        "This is what the backup contains and what it changes. Next shows everything filled in for a last check.",
+        "Before saving, the Pi keeps a copy of the current state, so the restore can be undone on the Status page.",
       ];
     case "password":
       return [
@@ -87,7 +103,9 @@ function setupStepText(step, context) {
         "No playback outputs are connected yet, so there is nothing to choose. Stations are chosen later on the Playback page.",
       ];
     case "review":
-      return ["Check the summary. Save stores the configuration; it does not switch anything on."];
+      return context.restore ? [
+        "Check the summary. Saving restores this configuration, then starts the radio stations from the backup.",
+      ] : ["Check the summary. Save stores the configuration; it does not switch anything on."];
     case "done":
       return [
         "The configuration is saved. Below is what the Pi has observed since then; it updates by itself.",
@@ -252,8 +270,15 @@ function setupReview(model, baseline) {
     lines: sources.map((source) => `${source.name} (input ${source.id}), ${outputLabel(source.playback_output, model.outputs)}`),
   });
   if (model.stations) sections.push({ title: "Radio stations", lines: stationReviewLines(model.stations) });
+  if (model.restore) sections.push({ title: "Radio stations (from the backup)", lines: restoreStationLines(model.restore.summary) });
 
   const impact = [];
+  if (model.restore) {
+    const summary = model.restore.summary || {};
+    impact.push(`Restores the backup of ${summary.name || "this Pi"} from ${backupWhen(summary.created_at)}.`);
+    if (!baseline.firstSetup) impact.push("Keeps a copy of the current state first, so the restore can be undone on the Status page.");
+    if (model.restore.identity === "backup") impact.push("This Pi takes over the identity of the Pi in the backup.");
+  }
   if (baseline.firstSetup) {
     impact.push("Creates the configuration. The web app then connects to the controller and reads the zones' status.");
   } else {
@@ -295,7 +320,7 @@ function setupReview(model, baseline) {
 // Results after saving (I6): saved, gateway reachable, controller responding, playback agent and
 // audio readiness, each from the Status page's cached observations (/api/status/overview) with
 // its age. Only an observation made after the save counts; unknown, stale or skipped is no pass.
-const RESULT_STATES = { pass: "OK", fail: "Problem", pending: "Waiting", unknown: "Not known", skipped: "Skipped" };
+const RESULT_STATES = { pass: "OK", fail: "Problem", pending: "Waiting", unknown: "Not known", skipped: "Skipped", info: "Note" };
 // Right after the save the chosen stations start: for a few seconds an output is still stopped
 // while it should play, or its audio route is not checked yet. Within this time a report short of
 // "ok" reads as waiting, not as a problem.
@@ -372,8 +397,124 @@ function setupResults(overview, savedAt) {
   return results;
 }
 
+// ---------------------------------------------------------------- restore from a backup
+// docs/plans/general_new_backup-and-restore.md: one workflow for a new card and an installed Pi.
+// The backup is checked by the Pi, shown, loaded into the editor and saved with the editor's own
+// save; afterwards its stations go to the playback agents like the setup's chosen stations.
+
+const RESTORE_STEPS = [
+  { id: "welcome", label: "Welcome" },
+  { id: "password", label: "Administrator" },
+  { id: "restore-file", label: "Backup file" },
+  { id: "restore-summary", label: "Check the backup" },
+  { id: "connection", label: "Connection" },
+  { id: "controllers", label: "Controllers" },
+  { id: "zones", label: "Zones" },
+  { id: "inputs", label: "Inputs" },
+  { id: "review", label: "Review and restore" },
+];
+
+function backupWhen(value) {
+  const date = new Date(value || "");
+  if (Number.isNaN(date.getTime())) return "an unknown date";
+  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function restoreStationLines(summary) {
+  const stations = (summary?.stations || []).filter((item) => item.station);
+  const lines = stations.map((item) => `${item.label}: ${item.station}`);
+  if (summary?.favorites) lines.push(`${summary.favorites} favorite${summary.favorites === 1 ? "" : "s"}`);
+  return lines.length ? lines : ["None in the backup."];
+}
+
+// What the step "Check the backup" shows for a POST /api/admin/backup/check answer.
+function restoreSummary(check, firstSetup) {
+  const summary = check?.summary || {};
+  const list = (items) => (items && items.length ? items : ["None"]);
+  const sections = [
+    { title: "Backup", lines: [`${summary.name || "Pi"}, made ${backupWhen(summary.created_at)}`
+      + (summary.software_version ? ` with version ${summary.software_version}` : "")] },
+    { title: `Rooms (${(summary.rooms || []).length})`, lines: list(summary.rooms) },
+    { title: `Sources (${(summary.sources || []).length})`, lines: list(summary.sources) },
+  ];
+  if ((summary.shortcuts || []).length) sections.push({ title: `Shortcuts (${summary.shortcuts.length})`, lines: summary.shortcuts });
+  sections.push({ title: "Radio stations", lines: restoreStationLines(summary) });
+  if (summary.channel) {
+    sections.push({ title: "Updates", lines: [summary.channel === "stable" ? "Stable releases" : "Development builds"] });
+  }
+  if (!firstSetup && (check?.changes || []).length) sections.push({ title: "Compared with now", lines: check.changes });
+  return sections;
+}
+
+// How the backup's stations reach this Pi's playback agents: TuneIn favorites that are missing are
+// added, and each output that had a station gets it again (by TuneIn ID where the agent allows it,
+// otherwise by a favorite this Pi has). Outputs that do not exist here are listed as missing.
+function restoreStationPlan(backup, playback) {
+  const outputs = stationOutputs(playback);
+  const choices = {};
+  const favorites = [];
+  const missing = [];
+  for (const agent of backup?.agents || []) {
+    const live = (playback?.agents || []).some((item) => item.agent_id === agent.agent_id && item.status === "ok" && item.snapshot);
+    const known = stationFavorites(playback, agent.agent_id).map((item) => item.key);
+    if (live) {
+      for (const favorite of agent.favorites || []) {
+        if (favorite.type === "tunein" && favorite.station_id && !known.includes(favorite.key)) {
+          favorites.push({ agent_id: agent.agent_id, station_id: favorite.station_id, name: favorite.name });
+        }
+      }
+    }
+    for (const saved of agent.outputs || []) {
+      if (!saved.station) continue;
+      const output = outputs.find((item) => item.agent_id === agent.agent_id && item.output_id === saved.output_id);
+      if (!output) {
+        missing.push(saved.label);
+        continue;
+      }
+      if (output.current && saved.station.key && output.current.key === saved.station.key) continue;
+      const key = `${output.agent_id}/${output.output_id}`;
+      if (saved.station.station_id && output.tunein) {
+        choices[key] = { kind: "tunein", id: saved.station.station_id, name: saved.station.name };
+      } else if (saved.station.key && known.includes(saved.station.key)) {
+        choices[key] = { kind: "favorite", key: saved.station.key, name: saved.station.name };
+      } else {
+        missing.push(saved.label);
+      }
+    }
+  }
+  return { outputs, choices, skipped: false, found: [], favorites, missing };
+}
+
+// The results' rows of a restore, from the save's "restore" answer.
+function restoreResults(outcome, check, firstSetup) {
+  const summary = check?.summary || {};
+  const notes = outcome?.notes || [];
+  const rows = [{ id: "restore", label: "Backup restored", state: notes.length ? "fail" : "pass",
+    detail: `${summary.name || "Pi"} from ${backupWhen(summary.created_at)}.${notes.length ? ` ${notes.join(" ")}` : ""}` }];
+  if (outcome?.safety_copy) {
+    rows.push({ id: "safety", label: "Safety copy", state: "pass",
+      detail: "The state before the restore was kept: Undo the last restore on the Status page brings it back." });
+  }
+  if (firstSetup) {
+    rows.push({ id: "certificate", label: "Trust this Pi", state: "info",
+      detail: "This Pi has a new certificate. Browsers and phones that trusted the old Pi must trust it once: open /ca/ on each device and compare the fingerprint." });
+  }
+  return rows;
+}
+
+function favoritesResult(plan, outcomes) {
+  const label = "Favorites";
+  if (!plan?.favorites?.length) return null;
+  const sent = Object.values(outcomes || {});
+  const failed = sent.filter((item) => item.status !== "applied" && item.status !== "queued");
+  if (sent.some((item) => item.status === "queued")) return { id: "favorites", label, state: "pending", detail: "Adding the favorites…" };
+  if (failed.length) return { id: "favorites", label, state: "fail", detail: `${failed.map((item) => item.label).join(", ")} could not be added.` };
+  return { id: "favorites", label, state: "pass", detail: `${sent.length} added.` };
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { SETUP_SHUTDOWN_TEXT, SETUP_STEPS, setupShutdownNeedsLogin, RESULT_STATES, AUDIO_SETTLE_MS, setupStepText, validateSetupStep, setupReview, setupResults,
+  module.exports = { RESTORE_STEPS, restoreSummary, restoreStationPlan, restoreResults, favoritesResult, restoreStationLines,
+    SETUP_SHUTDOWN_TEXT, SETUP_STEPS, setupShutdownNeedsLogin, RESULT_STATES, AUDIO_SETTLE_MS, setupStepText, validateSetupStep, setupReview, setupResults,
     stationOutputs, stationsUnreachable, stationFavorites, stationOperation, stationReviewLines, stationResult, controlRevision };
 }
 
@@ -406,6 +547,19 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   let shuttingDown = false;
   const again = document.getElementById("setupAgain");
   const resultList = document.getElementById("setupResults");
+  const restoreChoice = document.getElementById("setupRestoreChoice");
+  const restoreStart = document.getElementById("setupRestoreStart");
+  const restoreFile = document.getElementById("setupRestoreFile");
+  const restoreInput = document.getElementById("setupRestoreInput");
+  const restoreSummaryBox = document.getElementById("setupRestoreSummary");
+  const restoreDetails = document.getElementById("setupRestoreDetails");
+  const restoreIdentity = document.getElementById("setupRestoreIdentity");
+  // The restore in progress: {check (the Pi's answer), loaded (shown in the editor), outcome}; null otherwise.
+  let restore = null;
+  let restorePlan = null;
+  let favoriteOutcomes = {};
+  const activeSteps = () => (restore ? RESTORE_STEPS : SETUP_STEPS);
+  const identityChoice = () => document.querySelector('input[name="setupRestoreIdentity"]:checked')?.value || "backup";
   const RESULT_POLL_MS = 5000;
   let resultTimer = null;
   let savedAt = null;       // the save in the Pi's clock (from the first overview after it)
@@ -435,7 +589,9 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     outputs: configPayload?.playback_outputs || [],
     dirty: hasUnsavedChanges,
     password: passwordFields(),
-    stations,
+    stations: restore ? null : stations,
+    restore: restore?.check ? { summary: restore.check.summary,
+      identity: restore.check.identity?.differs ? identityChoice() : null } : null,
   });
 
   const context = () => ({
@@ -445,6 +601,8 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     outputs: (configPayload?.playback_outputs || []).length,
     playbackOutputs: stations ? stations.outputs.length : 0,
     playbackUnreachable: Boolean(stations?.unreachable),
+    restore: Boolean(restore),
+    undo: restore?.source === "undo",
   });
 
   function paragraphs(container, lines) {
@@ -603,6 +761,55 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     return playback;
   }
 
+  // A restore adds the backup's TuneIn favorites that this Pi lacks, one after another, each with the
+  // current revisions (any output's control revision: it is host-wide) and followed until it ends.
+  async function applyFavorites() {
+    favoriteOutcomes = {};
+    let used = null;
+    for (const favorite of restorePlan?.favorites || []) {
+      const key = `${favorite.agent_id}/${favorite.station_id}`;
+      favoriteOutcomes[key] = { label: favorite.name, status: "queued" };
+      renderAllResults();
+      for (let attempts = 1; ; attempts += 1) {
+        const fresh = await fetchPlayback();
+        const agent = (fresh?.agents || []).find((item) => item.agent_id === favorite.agent_id);
+        const revision = agent?.snapshot?.outputs?.[0]?.control_revision;
+        if (!agent?.snapshot || !revision || revision === used) {
+          if (attempts < 10) {
+            await pause(500);
+            continue;
+          }
+          favoriteOutcomes[key].status = "error";
+          break;
+        }
+        try {
+          const response = await apiFetch(`/api/playback/agents/${encodeURIComponent(favorite.agent_id)}/favorites/operations`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "add_favorite", station_id: favorite.station_id, station_name: favorite.name,
+              expected_config_revision: agent.snapshot.config_revision, expected_control_revision: revision,
+              idempotency_key: randomKey() }) });
+          const body = await response.json();
+          used = revision;
+          if (response.status === 409 && attempts < 3) continue;
+          if (response.status !== 202) throw new Error(body?.error?.message || `refused (${response.status})`);
+          const identity = body.operation?.id;
+          const started = Date.now();
+          let status = body.operation?.status || "queued";
+          while (!["applied", "failed", "expired", "superseded", "outcome_unknown"].includes(status) && Date.now() - started < 30000) {
+            await pause(1000);
+            const poll = await apiFetch(`/api/playback/agents/${encodeURIComponent(favorite.agent_id)}/operations/${encodeURIComponent(identity)}`);
+            status = (await poll.json())?.operation?.status || status;
+          }
+          favoriteOutcomes[key].status = status === "queued" ? "outcome_unknown" : status;
+        } catch {
+          favoriteOutcomes[key].status = "error";
+        }
+        break;
+      }
+      renderAllResults();
+    }
+  }
+
   // After saving: one operation per output that changes, one after another (each needs the
   // current revisions), each followed until it ends. A revision conflict (409: the snapshot was
   // older than the agent) is retried with fresh revisions and a new key, up to three times.
@@ -649,7 +856,17 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
 
   function renderAllResults() {
     if (step !== "done") return;
-    renderResults([...setupResults(lastOverview, savedAt ?? NaN), stationResult(stations, outcomes)]);
+    const rows = [...setupResults(lastOverview, savedAt ?? NaN), stationResult(stations, outcomes)];
+    if (restore?.check) {
+      rows.unshift(...restoreResults(restore.outcome, restore.check, Boolean(baseline?.firstSetup)));
+      const favorites = favoritesResult(restorePlan, favoriteOutcomes);
+      if (favorites) rows.push(favorites);
+      if (restorePlan?.missing?.length) {
+        rows.push({ id: "missing", label: "Stations not restored", state: "info",
+          detail: `${restorePlan.missing.join(", ")}: not on this Pi or not selectable here. Choose them on the Playback page.` });
+      }
+    }
+    renderResults(rows);
   }
 
   function renderResults(results) {
@@ -698,34 +915,48 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   }
 
   function render(focus = true) {
+    // A restore never runs without an administrator password. Opened from a link (?restore=), the
+    // setup starts at the file before the session is known; on a new card it moves to the password once.
+    const admin = adminState();
+    if (restore?.fromLink && admin?.known) {
+      restore.fromLink = false;
+      if (step === "restore-file" && admin.configured === false) step = "password";
+    }
     guide.hidden = false;
     document.body.dataset.setupStep = step;
-    const index = SETUP_STEPS.findIndex((item) => item.id === step);
+    const steps = activeSteps();
+    const index = steps.findIndex((item) => item.id === step);
     const passwordDone = adminState()?.configured === true;
-    stepList.replaceChildren(...SETUP_STEPS.map((item, position) => {
+    stepList.replaceChildren(...steps.map((item, position) => {
       const entryItem = document.createElement("li");
       entryItem.textContent = item.label;
       if (position < index || step === "done" || (item.id === "password" && passwordDone)) entryItem.className = "is-done";
       if (item.id === step) entryItem.setAttribute("aria-current", "step");
       return entryItem;
     }));
-    const label = step === "done" ? "Setup saved" : SETUP_STEPS[index].label;
-    heading.textContent = step === "done" ? label : `Step ${index + 1} of ${SETUP_STEPS.length}: ${label}`;
+    const label = step === "done" ? (restore ? "Backup restored" : "Setup saved") : steps[index].label;
+    heading.textContent = step === "done" ? label : `Step ${index + 1} of ${steps.length}: ${label}`;
     paragraphs(text, setupStepText(step, context()));
     showError("");
     review.hidden = step !== "review";
     resultList.hidden = step !== "done";
     passwordForm.hidden = step !== "password";
     stationsPanel.hidden = step !== "stations";
+    restoreChoice.hidden = step !== "welcome";
+    restoreFile.hidden = step !== "restore-file" || restore?.source === "undo";
+    restoreSummaryBox.hidden = step !== "restore-summary";
+    if (step === "restore-summary") renderRestoreSummary();
     if (step === "stations") {
       if (stations === null || (!stations.outputs.length && stations.unreachable && !stationsRetry)) loadStations();
       renderStations();
     }
     if (step === "review") renderReview();
-    back.hidden = index <= 0 || (index === 2 && passwordDone);  // never back into a password already set
+    // Never back into a password already set; the restore's first step goes back to the welcome instead.
+    back.hidden = index <= 0 || (index === 2 && passwordDone && !restore);
     next.hidden = step === "review";
     next.disabled = busy;
-    next.textContent = step === "done" ? "Close" : step === "welcome" ? "Start" : step === "password" ? "Set password" : "Next";
+    next.textContent = step === "done" ? "Close" : step === "welcome" ? (baseline?.firstSetup ? "Set up a new installation" : "Go through the setup again")
+      : step === "password" ? "Set password" : step === "restore-file" ? "Check the file" : "Next";
     // No way out before the first setup is saved; with a configuration, Cancel returns to /config.
     leave.hidden = step === "done" || !baseline || baseline.firstSetup;
     // Only before the first save; afterwards the administrator shuts down on the Status page.
@@ -746,17 +977,138 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
       sources: configPayload?.source_slots || [],
     };
     step = "welcome";
+    // From the Status page: "Restore from a backup…" (?restore=file) or "Undo the last restore" (?restore=undo).
+    const wanted = new URLSearchParams(window.location.search).get("restore");
+    if (wanted === "file" || wanted === "undo") {
+      restore = { check: null, loaded: false, outcome: null, source: wanted, fromLink: true };
+      if (wanted === "undo") {
+        step = "restore-file";
+        render();
+        // The check needs the administrator session (and its token), which may still be loading.
+        const checkUndo = () => checkBackup("undo").then((ok) => {
+          if (ok) {
+            step = "restore-summary";
+            render();
+          }
+        });
+        if (adminState()?.elevated) {
+          checkUndo();
+        } else {
+          const waitForAdmin = () => {
+            if (!adminState()?.elevated) return;
+            document.removeEventListener("admin-mode-changed", waitForAdmin);
+            if (step === "restore-file") checkUndo();
+          };
+          document.addEventListener("admin-mode-changed", waitForAdmin);
+        }
+        return;
+      }
+      step = "restore-file";  // render() moves to the password step if none exists yet
+    }
     render();
   }
 
   function goTo(index) {
-    let target = SETUP_STEPS[Math.min(Math.max(index, 0), SETUP_STEPS.length - 1)].id;
+    const steps = activeSteps();
+    let target = steps[Math.min(Math.max(index, 0), steps.length - 1)].id;
     if (target === "password" && adminState()?.configured) {
-      target = index > SETUP_STEPS.findIndex((item) => item.id === step) ? "connection" : "welcome";
+      // Never into a password that exists: on to the step after it, or back to the welcome.
+      target = index > steps.findIndex((item) => item.id === step) ? steps[index + 1].id : "welcome";
     }
+    if (target === "welcome" && restore) leaveRestore();
     step = target;
     render();
   }
+
+  // Back at the welcome: the restore is dropped, and a backup already shown in the editor is replaced
+  // by the saved configuration again.
+  function leaveRestore() {
+    const shown = restore?.loaded;
+    restore = null;
+    restorePlan = null;
+    restoreInput.value = "";
+    if (shown && typeof fetchConfigEditor === "function") fetchConfigEditor();
+  }
+
+  function startRestore() {
+    restore = { check: null, loaded: false, outcome: null };
+    goTo(1);
+  }
+
+  function renderRestoreSummary() {
+    const nodes = [];
+    for (const section of restoreSummary(restore?.check, Boolean(baseline?.firstSetup))) {
+      const group = document.createElement("section");
+      group.className = "setup-review-group";
+      const title = document.createElement("h3");
+      title.textContent = section.title;
+      const list = document.createElement("ul");
+      for (const line of section.lines) list.appendChild(Object.assign(document.createElement("li"), { textContent: line }));
+      group.append(title, list);
+      nodes.push(group);
+    }
+    restoreDetails.replaceChildren(...nodes);
+    restoreIdentity.hidden = !restore?.check?.identity?.differs;
+  }
+
+  const readFile = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+  // The Pi checks the file (or the safety copy) completely; nothing is written yet.
+  async function checkBackup(source) {
+    busy = true;
+    next.disabled = true;
+    showError("");
+    try {
+      let body = {};
+      let path = "/api/admin/backup/safety-copy/check";
+      if (source !== "undo") {
+        const file = restoreInput.files?.[0];
+        if (!file) {
+          showError("Choose the backup file first.");
+          return false;
+        }
+        if (file.size > 1024 * 1024) {
+          showError("This file is too large to be a backup of this Pi.");
+          return false;
+        }
+        body = { file: await readFile(file) };
+        path = "/api/admin/backup/check";
+      }
+      const token = typeof window.adminCsrfToken === "function" ? window.adminCsrfToken() : null;
+      const response = await apiFetch(path, { method: "POST", timeoutMs: 30000, body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) } });
+      const answer = await response.json().catch(() => null);
+      if (response.status === 401 && typeof window.adminLogin === "function") {
+        window.adminLogin({ reason: "Restore a backup", onSuccess: () => move(1) });
+        return false;
+      }
+      if (!response.ok) {
+        showError(answer?.error?.message || `The backup could not be checked (${response.status}).`);
+        return false;
+      }
+      restore.check = answer;
+      restore.loaded = false;
+      return true;
+    } catch {
+      showError("The backup could not be checked. Check the connection and try again.");
+      return false;
+    } finally {
+      busy = false;
+      next.disabled = false;
+    }
+  }
+
+  // Sent with the editor's save while a restore is on its last step (config.js).
+  window.setupRestoreHeaders = () => {
+    if (!restore?.check || step !== "review") return {};
+    return { "X-Restore-Token": restore.check.token,
+      ...(restore.check.identity?.differs ? { "X-Restore-Identity": identityChoice() } : {}) };
+  };
 
   async function setPassword() {
     const fields = passwordFields();
@@ -789,7 +1141,8 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
   }
 
   async function move(offset) {
-    const index = SETUP_STEPS.findIndex((item) => item.id === step);
+    const steps = activeSteps();
+    const index = steps.findIndex((item) => item.id === step);
     if (offset > 0) {
       const problem = validateSetupStep(step, model());
       if (problem) {
@@ -797,6 +1150,17 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
         return;
       }
       if (step === "password" && !(await setPassword())) return;
+      if (step === "restore-file" && !(await checkBackup(restore?.source))) return;
+      if (step === "restore-summary") {
+        // Shown in the editor once; Back and Next afterwards keep the edits made in the steps.
+        if (!restore.loaded) {
+          loadEditorDraft(restore.check.editor);
+          restore.loaded = true;
+        }
+        step = "review";
+        render();
+        return;
+      }
     }
     goTo(index + offset);
   }
@@ -887,16 +1251,24 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
         window.adminLogin({ reason: "Run the guided setup" });
       }
     });
-    document.addEventListener("config-saved", () => {
+    document.addEventListener("config-saved", async (event) => {
       step = "done";
       savedClientAt = Date.now();
       savedAt = null;
       lastOverview = null;
+      if (restore) restore.outcome = event.detail?.restore || null;
       renderResults(setupResults(null, NaN).slice(0, 1));
       render();
       pollResults();
+      if (restore?.check) {
+        // The backup's stations: missing favorites first, then each output's station.
+        restorePlan = restoreStationPlan(restore.check.stations, await fetchPlayback());
+        stations = restorePlan;
+        await applyFavorites();
+      }
       applyStations();
     });
+    restoreStart.addEventListener("click", startRestore);
     stationSearch.addEventListener("submit", searchStations);
     document.getElementById("setupStationsSkip").addEventListener("click", () => {
       if (stations) stations.skipped = true;

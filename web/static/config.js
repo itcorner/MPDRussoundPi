@@ -31,6 +31,8 @@ let hasUnsavedChanges = false;
 let baselineConnectionHash = "";
 let statusInFlight = false;
 let baselineShortcutsHash = "";
+// A restore shows a backup in the editor (loadEditorDraft): unsaved until saved, whatever the fields say.
+let editorDraft = false;
 const draftZones = new Map();
 let currentSoundZones = [];
 
@@ -546,7 +548,7 @@ const configSignIn = document.getElementById("configSignIn");
 
 function editorControls() {
   return Array.from(document.querySelectorAll("main input, main select, main textarea, main button"))
-    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note, .setup-nav, .setup-password, .setup-power"));
+    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note, .setup-nav, .setup-password, .setup-power, .setup-restore-choice"));
 }
 
 function applyEditLock() {
@@ -568,7 +570,7 @@ function applyEditLock() {
 function recomputeUnsavedChanges() {
   const currentHash = hashZoneSlots(collectZoneSlots());
   const currentSourceHash = hashSourceSlots(collectSourceSlots());
-  hasUnsavedChanges = Boolean(configPayload?.config_required) || currentHash !== baselineZoneSlotsHash || currentSourceHash !== baselineSourceSlotsHash || connectionHash() !== baselineConnectionHash || JSON.stringify(collectShortcuts()) !== baselineShortcutsHash;
+  hasUnsavedChanges = editorDraft || Boolean(configPayload?.config_required) || currentHash !== baselineZoneSlotsHash || currentSourceHash !== baselineSourceSlotsHash || connectionHash() !== baselineConnectionHash || JSON.stringify(collectShortcuts()) !== baselineShortcutsHash;
   if (hasUnsavedChanges && saveResult && saveResult.ok) {
     setSaveResult(null);  // a new edit after a save: back to the buttons
     return;
@@ -577,6 +579,7 @@ function recomputeUnsavedChanges() {
 }
 
 function renderEditor(payload) {
+  editorDraft = false;
   configPayload = payload;
   controllerZones.innerHTML = "";
   configSources.innerHTML = "";
@@ -794,6 +797,15 @@ function updatePlaybackPreview(row) {
   }
 }
 
+// The restore (config_setup.js) shows a checked backup: the editor payload the server built from it,
+// with the saved file's revision, so saving it stays a conditional save.
+function loadEditorDraft(payload) {
+  renderEditor(payload);
+  editorDraft = true;
+  applyEditLock();
+  recomputeUnsavedChanges();
+}
+
 async function fetchConfigEditor() {
   try {
   const response = await apiFetch("/api/config");
@@ -875,6 +887,9 @@ async function saveConfig() {
         "Content-Type": "application/json",
         ...(revision ? { "X-Config-Revision": revision } : {}),
         ...(adminToken() ? { "X-CSRF-Token": adminToken() } : {}),
+        // A restore adds its checked backup and the identity choice (config_setup.js).
+        ...(typeof window !== "undefined" && typeof window.setupRestoreHeaders === "function"
+          ? window.setupRestoreHeaders() : {}),
       },
       body: JSON.stringify({
         ...(preserveIncompleteEndpoint ? {} : { backend }),
@@ -893,6 +908,13 @@ async function saveConfig() {
         window.adminLogin({ reason: "Save the configuration", onSuccess: saveConfig });
         return;
       }
+      if (response.status === 403 && code === "reauthenticate" && typeof window !== "undefined"
+          && typeof window.adminReauthenticate === "function") {
+        // A restore on an installed Pi replaces everything: the password is asked again first.
+        setSaveResult(null);
+        window.adminReauthenticate({ reason: "Restore the backup", onSuccess: saveConfig });
+        return;
+      }
       const message = typeof payload.error === "string" ? payload.error
         : payload.error && typeof payload.error.message === "string" ? payload.error.message : null;
       setSaveResult(message || (code === "csrf" ? "Reload the page and save again."
@@ -902,7 +924,7 @@ async function saveConfig() {
     renderEditor(payload);
     applyEditLock();
     setSaveResult("Configuration saved.", true);
-    document.dispatchEvent(new CustomEvent("config-saved"));
+    document.dispatchEvent(new CustomEvent("config-saved", { detail: payload }));
   } catch {
     setSaveResult("Failed to save configuration. Check the connection and retry.", false);
   } finally {

@@ -1389,6 +1389,14 @@ h1 {
   margin-top: 0;
 }
 
+/* Backup and restore panel (backup.js): its buttons in one wrapping row. */
+.admin-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+
 .admin-review {
   padding: 0.7rem 0.8rem;
   border: 1px solid rgba(91, 185, 255, 0.35);
@@ -3334,4 +3342,28 @@ body[data-setup-step="zones"] [data-setup-panel="zones"] {
     width: 100%;
     text-align: center;
   }
+}
+
+/* Restore in the guided setup (config_setup.js). */
+.setup-restore-choice {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.setup-restore-identity {
+  margin: 0.8rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(91, 185, 255, 0.35);
+  border-radius: 12px;
+}
+
+.setup-restore-identity legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+.setup-restore-identity .config-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.35rem 0;
 }
