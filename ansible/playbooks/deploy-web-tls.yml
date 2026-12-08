@@ -312,6 +312,27 @@
       register: web_tls_avahi
       when: web_tls_start | bool
 
+    # The updater creates the ID on its first start and keeps the announcement in step after a
+    # restore (docs/plans/general_new_app-finds-its-pi.md); this play only carries over the current one.
+    - name: Read the installation ID, if the updater created one
+      ansible.builtin.slurp:
+        src: "{{ web_tls_installation_file }}"
+      register: web_tls_installation
+      failed_when: false
+      when:
+        - web_tls_start | bool
+        - web_tls_avahi.stat.isdir | default(false)
+
+    - name: Remember the installation ID for the announcement
+      ansible.builtin.set_fact:
+        web_tls_installation_id: >-
+          {{ web_tls_read_id if web_tls_read_id is string and web_tls_read_id is match('^[0-9a-f]{32}$') else '' }}
+      vars:
+        web_tls_read_id: "{{ (web_tls_installation.content | b64decode | from_json).installation_id | default('') }}"
+      when:
+        - web_tls_start | bool
+        - web_tls_installation.content is defined
+
     - name: Announce the web UI on the network, now that it answers
       ansible.builtin.template:
         src: ../templates/web-avahi.service.j2

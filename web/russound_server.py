@@ -170,6 +170,10 @@ def _connection_socket_options(tcp_user_timeout_seconds: int) -> list[tuple[int,
 
 # Host facts from the updater (installer plan, H1): same cadence and staleness as the agent poll.
 UPDATER_HOST_POLL_SECONDS = 10.0
+# The installation ID (docs/plans/general_new_app-finds-its-pi.md) changes only with a restore, which
+# updates the cache itself; the poll only catches up after the updater was unreachable.
+INSTALLATION_ID_POLL_SECONDS = 600.0
+INSTALLATION_ID_RETRY_SECONDS = 30.0
 UPDATER_HOST_STALE_SECONDS = UPDATER_HOST_POLL_SECONDS * 3
 
 
@@ -223,6 +227,8 @@ class RussoundHTTPServer:
                                               "host": None, "received": None}
         self._updater_host_lock = threading.Lock()
         self._updater_host_thread: threading.Thread | None = None
+        self._installation_id: str | None = None
+        self._installation_id_thread: threading.Thread | None = None
         self._updates = update_checker or UpdateChecker(channel_source=self._chosen_channel)
         state_dir = Path(state_path).expanduser().resolve().parent if state_path else None
         self.admin = admin or AdminAuth(
@@ -1638,6 +1644,8 @@ class RussoundHTTPServer:
                 {field: shortcut.get(field) for field in ("id", "name", "source")}
                 for shortcut in config.get("shortcuts", [])
             ],
+            # Which installation this is, for apps that look for it again (null without an updater).
+            "installation_id": self.installation_id(),
             "revision": payload.get("revision"),
             "epoch": payload.get("epoch"),
         }
@@ -1758,6 +1766,24 @@ class RussoundHTTPServer:
         received = state.pop("received")
         stale = received is not None and time.monotonic() - received > UPDATER_HOST_STALE_SECONDS
         return {"agent_id": None, "source": "updater", "stale": stale, **state}
+
+    def installation_id(self) -> str | None:
+        """The installation ID from the updater, cached; None without an updater or before its answer."""
+        if self._installation_id_thread is None and self.updater.configured():
+            self._installation_id_thread = threading.Thread(target=self._poll_installation_id, daemon=True,
+                                                            name="installation-id")
+            self._installation_id_thread.start()
+        return self._installation_id
+
+    def _poll_installation_id(self) -> None:
+        while not self._shutdown_requested.is_set():
+            try:
+                value = self.updater.status(include_review=False).get("installation_id")
+            except (UpdaterUnavailable, UpdaterRefused, OSError, ValueError):
+                value = None
+            if value:
+                self._installation_id = value
+            self._shutdown_requested.wait(INSTALLATION_ID_POLL_SECONDS if value else INSTALLATION_ID_RETRY_SECONDS)
 
     def _poll_updater_host(self) -> None:
         while True:

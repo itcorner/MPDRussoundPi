@@ -7,6 +7,9 @@
     <type>_mpdrussoundpi._tcp</type>
     <port>{{ web_tls_https_port }}</port>
     <txt-record>txtvers=1</txt-record>
+{% if web_tls_installation_id | default('') %}
+    <txt-record>id={{ web_tls_installation_id }}</txt-record>
+{% endif %}
     <txt-record>url=https://{{ web_tls_dns_names[0] }}{% if web_tls_https_port != 443 %}:{{ web_tls_https_port }}{% endif %}</txt-record>
   </service>
 </service-group>

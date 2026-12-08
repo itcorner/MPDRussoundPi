@@ -31,4 +31,6 @@ web_tls_caddyfile: /etc/caddy/mpdrussoundpi-web.Caddyfile
 web_tls_unit: mpdrussoundpi-web-proxy
 # Announces the web UI to apps on the network; Avahi picks up changes to this file by itself.
 web_tls_avahi_service: /etc/avahi/services/mpdrussoundpi.service
+# The installation ID the updater keeps (tool/installation_identity.py); announced as id=… when present.
+web_tls_installation_file: /var/lib/mpdrussoundpi-updater/installation.json
 web_tls_renew_unit: mpdrussoundpi-web-tls-renew

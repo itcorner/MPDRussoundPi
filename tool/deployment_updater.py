@@ -80,6 +80,7 @@ from tool.deployment_channel import Channel, ChannelError
 from tool.deployment_compose import UPDATER_SOCKET_DIR, ComposeError, private_read
 from tool.deployment_files import checked_directory
 from tool.deployment_state import StateError, StateStore, identity, operation_id
+from tool import installation_identity
 from tool.system_updates import SystemRefused, SystemUpdates
 
 TOOLS = Path("/opt/mpdrussoundpi-deploy")
@@ -240,6 +241,8 @@ class Updater:
                  system: SystemUpdates | None = None, gate: Any = None,
                  target_schemas: Callable[[dict[str, Any]], dict[str, tuple[int, int]] | None] | None = None,
                  channel_path: Path | None = None,
+                 identity_path: Path | None = None,
+                 announcement: Path | None = None,
                  contains: Callable[[str, str], bool] = sourcehistory.contains,
                  changelog: Callable[[str, str], dict[str, Any]] = sourcehistory.changes,
                  public_path: Path | None = None, parts_source: Any = None,
@@ -256,6 +259,10 @@ class Updater:
         self._target = target or (lambda: StateStore().status())
         self._target_schemas = target_schemas or self._target_schemas_registry
         self.channel_path = channel_path or state_path.parent / "channel.json"
+        # The installation ID (docs/plans/general_new_app-finds-its-pi.md), next to the channel.
+        self.identity_path = identity_path or state_path.parent / "installation.json"
+        self.announcement = announcement  # None: no announcement to keep in step (tests, other hosts)
+        self._installation_id: str | None = None
         self.host: Any = None  # a HostCollector, started by main()
         self._contains = contains
         self._changelog = changelog
@@ -514,6 +521,8 @@ class Updater:
             return self.restore(request.get("operation"), _actor(request.get("actor")))
         if operation == "channel":
             return self.set_channel(request.get("channel"), _actor(request.get("actor")))
+        if operation == "identity":
+            return self.set_installation_id(request.get("installation_id"), _actor(request.get("actor")))
         if operation == "parts_check":
             return self.parts_check()
         if operation == "tooling_review":
@@ -539,7 +548,7 @@ class Updater:
         audio = ["audio_review", "audio_restore"] if self.audio_spec else []
         return {"api_version": 1, "steps": ["tooling"] + (["audio"] if self.audio_spec else []) + ["images"],
                 "parts": True,
-                "operations": sorted(["status", "review", "approve", "cancel", "restore", "channel", "host",
+                "operations": sorted(["status", "review", "approve", "cancel", "restore", "channel", "identity", "host",
                                       "parts_check", "capabilities", "tooling_review", "tooling_restore"] + audio)}
 
     # ------------------------------------------------------------------- audio
@@ -758,7 +767,42 @@ class Updater:
                 self._save()
         return {"accepted": True, "channel": channel}
 
+    # ---------------------------------------------------------- installation ID
+
+    def installation_id(self) -> str | None:
+        """The installation ID, created on first use; None when it cannot be stored."""
+        with self._lock:
+            if self._installation_id is None:
+                try:
+                    self._installation_id = installation_identity.ensure(self.identity_path)
+                    if self.announcement is not None:
+                        installation_identity.sync_announcement(self._installation_id, self.announcement)
+                except OSError as error:
+                    logger.warning("The installation ID could not be stored or announced: %s", error)
+                    return installation_identity.read(self.identity_path)
+            return self._installation_id
+
+    def set_installation_id(self, value: object, actor: dict[str, str]) -> dict[str, Any]:
+        """Take the ID of the installation a restore replaces (backup and restore plan)."""
+        if not installation_identity.valid(value):
+            raise UpdaterError("An installation ID is 32 lowercase hexadecimal characters")
+        with self._lock:
+            try:
+                installation_identity.write(self.identity_path, value)
+            except OSError as error:
+                raise UpdaterError(f"The installation ID could not be saved: {error}") from None
+            self._installation_id = value
+            try:
+                if self.announcement is not None:
+                    installation_identity.sync_announcement(value, self.announcement)
+            except OSError as error:
+                # The ID is saved; the announcement follows at the next start of the updater.
+                logger.warning("The announcement could not be updated: %s", error)
+        logger.info("Installation ID set by %s", actor.get("session", "-"))
+        return {"accepted": True, "installation_id": value}
+
     def status(self) -> dict[str, Any]:
+        installation_id = self.installation_id()
         with self._lock:
             self._settle()
             state = copy.deepcopy(self.state)
@@ -775,7 +819,7 @@ class Updater:
         return {
             "api_version": 1, "phase": state["phase"], "operation": state.get("operation"),
             "kind": state.get("kind"), "installed_revision": committed, "installed_version": version,
-            "channel": self.channel(),
+            "channel": self.channel(), "installation_id": installation_id,
             "candidate_revision": state.get("candidate_revision"),
             "candidate_version": state.get("candidate_version"), "review": review,
             "result": state.get("result"), "error": state.get("error"),
@@ -1189,10 +1233,13 @@ def main(argv: list[str] | None = None) -> int:
         from tool.deployment_audio import specification as audio_specification
         audio_spec = audio_specification(json.loads(private_read(Path(config["audio_spec"]))))
     updater = Updater(spec, evidence, ROOT / "state.json", gate=gate, public_path=PUBLIC_STATUS,
-                      audio_spec=audio_spec)
+                      audio_spec=audio_spec, announcement=installation_identity.ANNOUNCEMENT)
     updater.system = SystemUpdates(evidence, ROOT / "system.json", deployment_clear=updater.deployment_clear,
                                    other_busy=updater.busy, gate=gate)
     updater.system.start_background()
+    # Creates the installation ID on the first start and puts it into the announcement, also after
+    # the announcement file was written again by a play.
+    updater.installation_id()
     threading.Thread(target=updater.refresh_parts, args=(threading.Event(),), daemon=True,
                      name="updater-parts-refresh").start()
     try:

@@ -26,6 +26,7 @@ PHASES = {
     "restored", "waiting_for_release",
 }
 RELEASE = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,4}(?:-rc\.\d{1,4})?\Z")
+INSTALLATION_ID = re.compile(r"[0-9a-f]{32}\Z")
 
 
 def _release(value: object) -> str | None:
@@ -178,6 +179,9 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
         "candidate_version": _release(value.get("candidate_version")),
         # docs/plans/general_done_release-channels.md: stable releases or development builds.
         "channel": value.get("channel") if value.get("channel") in ("stable", "development") else None,
+        # docs/plans/general_new_app-finds-its-pi.md: which installation this is (not secret).
+        "installation_id": value.get("installation_id") if isinstance(value.get("installation_id"), str)
+        and INSTALLATION_ID.fullmatch(value["installation_id"]) else None,
         "error": _text(value.get("error")),
         "finished_at": _text(result.get("finished_at"), 32) if result else None,
         "cleanup": _cleanup(result.get("cleanup")) if result else None,

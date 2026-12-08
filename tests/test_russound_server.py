@@ -360,8 +360,9 @@ class RussoundServerTests(unittest.TestCase):
                 rooms = client.get("/api/rooms").json
                 self.assertEqual(set(rooms), {
                     "api_version", "config_required", "message", "backend_status", "system_power",
-                    "zones", "inputs", "shortcuts", "revision", "epoch",
+                    "zones", "inputs", "shortcuts", "installation_id", "revision", "epoch",
                 })
+                self.assertIsNone(rooms["installation_id"], "no updater, no ID")
                 self.assertEqual([zone["name"] for zone in rooms["zones"]], ["Living Room"])
                 self.assertEqual(set(rooms["zones"][0]), {"controller", "zone", "name", "power", "source", "volume"})
                 self.assertEqual([item["id"] for item in rooms["inputs"]], [1])
