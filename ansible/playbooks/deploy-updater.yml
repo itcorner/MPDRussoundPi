@@ -67,7 +67,7 @@
         mode: "0600"
       no_log: true
       notify: Restart the updater
-    - name: Install the audio specification for audio updates from the Status page (installer A6c)
+    - name: Install the audio specification for audio updates from the System page (installer A6c)
       ansible.builtin.copy:
         content: "{{ lookup('ansible.builtin.file', updater_audio_spec) | from_json | to_nice_json }}\n"
         dest: "{{ updater_config_dir }}/audio.json"

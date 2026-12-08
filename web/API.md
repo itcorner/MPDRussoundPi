@@ -30,7 +30,7 @@ Examples:
 The server exposes three response types:
 
 - JSON API responses from `/api/*`
-- HTML pages from `/`, `/index.html`, `/config`, and `/status`
+- HTML pages from `/`, `/index.html`, `/playback`, `/config`, `/setup` and `/system`
 - Server-Sent Events from `/api/events`
 
 Most mutating API routes return the latest Rooms snapshot after the change is applied, including the latest backend connectivity banner state.
@@ -40,7 +40,7 @@ Exceptions:
 - `GET /api/events` returns an event stream, not JSON
 - `GET /api/status` returns connected-client and event-history data, not the main controller view payload
 - `GET /api/status/host` returns validated host facts of each configured playback agent's host, or of this Pi from the updater when no agent delivers them (see below)
-- `GET /api/status/overview` returns the component and audio sections of the Status page (see below)
+- `GET /api/status/overview` returns the component and audio sections of the System page (see below)
 - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`, `POST /api/admin/reauthenticate` handle the administrator session (see below)
 - `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore|parts-check|tooling-review|tooling-restore|audio-review|audio-restore` (administrator) install updates through the updater service (see below)
 - `GET /api/status/system-updates` (public) and `GET /api/admin/system-updates`, `POST /api/admin/system-updates/check|review|approve|cancel` (administrator) check and install Pi package updates, and restart or shut down the Pi (see below)
@@ -84,7 +84,7 @@ and DNS rebinding instead, so open pages keep working across server restarts.
 The backend tracks frontend sessions using an HTTP cookie (`russound_session_id`).
 
 - The cookie is set by the server on normal page/API responses.
-- SSE client grouping on the status page uses this cookie session id.
+- SSE client grouping on the System page uses this cookie session id.
 - Frontend code does not need to generate or send custom session headers.
 
 Examples:
@@ -452,7 +452,7 @@ Response shape:
 
 ### GET /api/status/overview
 
-Returns the sections shown in the Status page's "System overview":
+Returns the sections shown in the System page's "System overview":
 `web` (uptime, runtime, build revision, live clients), `gateway` (transport,
 endpoint with its source, last hardware poll, controllers and zone counts), and
 per playback agent `agent:{id}` (connection, features, controls, TLS certificate
@@ -672,7 +672,7 @@ build is read from GitHub's public compare API (commit identifiers only). A fail
 `check_failed: true` and `stale: true`; the error text is fixed. Nothing is ever
 pulled or installed. `build` identifies the running build for every kind of
 build (`revision` and `built_at`, `null` when the build does not report them). An
-open Status page remembers it and reloads itself once when it changes, so after
+open System page remembers it and reloads itself once when it changes, so after
 an update or a restore the page runs the new code. The details are shown in the
 "Software updates" block, above the System overview; the overview carries no
 update information.
@@ -1124,7 +1124,7 @@ Balance is normalized to the range `-10..10`.
 
 - `GET /` and `GET /index.html` serve the dashboard page.
 - `GET /config` serves the configuration editor.
-- `GET /status` serves the status dashboard.
+- `GET /system` serves the System page (updates, backup and restore, the Pi, status, clients and events).
 - `GET /static/*` serves frontend assets (JS/CSS).
 
 ## Server startup
@@ -1152,7 +1152,7 @@ python web/russound_server.py \
 
 - The current server uses HTTP, not HTTPS. For non-local deployments, place it behind a TLS-terminating reverse proxy if transport encryption is required.
 - There is no user authentication; state-changing requests are protected against cross-site requests (see "Request protection"). Anyone who can reach the web port can control the system.
-- The status API and status page expose client IP addresses and recent frontend-triggered actions; restrict access accordingly when deploying outside a trusted network.
+- The status API and System page expose client IP addresses and recent frontend-triggered actions; restrict access accordingly when deploying outside a trusted network.
 
 ## Config reference
 

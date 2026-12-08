@@ -32,7 +32,7 @@ prepared the release publication.
 
 Publish versioned releases (`0.9.0`, `0.9.1`, `0.10.0`) from `main` next to the
 development builds from `develop`, and let the administrator choose on the
-Status page whether this installation follows **stable releases** or
+System page whether this installation follows **stable releases** or
 **development builds**, and switch between them safely.
 
 ## Today (2026-11-27)
@@ -126,7 +126,7 @@ incompatible target before anything is stopped.
   one new fixed request (`channel` with `stable` or `development`), only for the
   logged-in administrator with the CSRF token, and records it in the audit log.
 - The web's update check reads the channel from the updater instead of
-  inferring it from the running image; the Status page shows "Channel: Stable"
+  inferring it from the running image; the System page shows "Channel: Stable"
   or "Channel: Development" in "Software updates", and for the administrator a
   selector with a short explanation and a confirmation that names the
   consequences of the chosen direction.

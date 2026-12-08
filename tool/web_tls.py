@@ -26,7 +26,7 @@ Layout below ``--dir``::
     ca/ca.crt        public root certificate
     server.key       root:<key group> 0640
     server.crt       server certificate (leaf only)
-    public/          what the HTTP listener serves at /ca, plus status.json for the Status page
+    public/          what the HTTP listener serves at /ca, plus status.json for the System page
 """
 
 from __future__ import annotations
@@ -344,7 +344,7 @@ def publish(directory: Path, label: str, identifier: str, https_url: str) -> Non
     _write(public / (PUBLIC_NAME + ".crt"), ca_pem, 0o644)
     _write(public / (PUBLIC_NAME + ".mobileconfig"), mobileconfig(ca_pem, label, identifier), 0o644)
     _write(public / "index.html", ca_page(label, sha256_fingerprint(directory / "ca" / "ca.crt"), https_url), 0o644)
-    # Public facts for the web application's Status page (mounted read-only into the container).
+    # Public facts for the web application's System page (mounted read-only into the container).
     if (directory / "server.crt").exists():
         dns, ips = san(directory / "server.crt")
         _write(public / "status.json", json.dumps({

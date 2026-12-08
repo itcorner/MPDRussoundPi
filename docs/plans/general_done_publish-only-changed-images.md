@@ -55,7 +55,7 @@ recovery and verification. If it ever matters, the update review can say
 - **Fewer, real updates.** The Pi, the updater, the update check and the
   deployment tooling are unchanged. They still compare the `dev` tag.
 - **Revision meaning.** The image revision is the commit it was built from, not
-  necessarily the tip of `develop`. The Status page now says "build commit"
+  necessarily the tip of `develop`. The System page now says "build commit"
   instead of "latest commit".
 - **Base images.** These used to be refreshed incidentally by every publishing
   push. Now they are refreshed by the 7-day rule at the next push. Without pushes
@@ -89,7 +89,7 @@ recovery and verification. If it ever matters, the update review can say
 - [x] **2. Acceptance** (done 2026-11-25):
   - [x] this change itself publishes (run 45042430789 for `aafa099`, 2026-11-22):
     the `changes` job decided "Image inputs changed since 948a23e: web."
-    (`.dockerignore` and the Status page wording); both images were built and
+    (`.dockerignore` and the System page wording); both images were built and
     published, and both `dev` images now carry `org.opencontainers.image.created`
     (16:14 UTC) and revision `aafa099`;
   - [x] docs-only pushes skip, with the reason in the `changes` job, for example

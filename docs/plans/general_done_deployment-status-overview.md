@@ -1,6 +1,6 @@
 # Deployment and runtime configuration overview
 
-Status: **done** (closed 2026-12-01 by the owner's decision). What the Status page
+Status: **done** (closed 2026-12-01 by the owner's decision). What the System page
 shows today covers the supported layout, one Pi with everything on it:
 
 | Topic of this plan | Where it is now | Still needed? |
@@ -30,7 +30,7 @@ own facts and deployment metadata are not started. Proposed as an idea on
 
 ## Goal
 
-Extend the existing Status page with a clean, complete, read-only overview of
+Extend the existing System page with a clean, complete, read-only overview of
 the running deployment: where components run, how they connect, what is
 configured and what is actually working. The overview should help diagnose
 split-host and all-on-one-Pi deployments without requiring SSH.
@@ -146,7 +146,7 @@ Consequences:
 
 ### Presentation
 
-- A **Host** card (or one per host) at the top of the Status page: a one-line
+- A **Host** card (or one per host) at the top of the System page: a one-line
   summary, for example "Wi-Fi weak (-76 dBm) · CPU 33 % · memory 51 % · 44 °C",
   with details on demand (addresses, link rate, channel, swap, disk, clock,
   power flags). Readable on a phone, no information carried by colour alone.
@@ -161,7 +161,7 @@ Consequences:
 
 ### Disclosure classes
 
-The status page has no login, so each field needs an explicit class before it
+The System page has no login, so each field needs an explicit class before it
 is shown (the first decision below):
 
 | Class | Fields | Proposal |
@@ -172,7 +172,7 @@ is shown (the first decision below):
 
 ## Existing foundations and gaps
 
-- [`/status`](../../web/static/status.html) currently shows connected clients,
+- [`/system`](../../web/static/status.html) (then `/status`) currently shows connected clients,
   frontend events and license notices, with polling and SSE coordination in
   [`status.js`](../../web/static/status.js). It is not a deployment inventory.
 - [`/api/config/state`](../../web/API.md#get-apiconfigstate) and
@@ -198,7 +198,7 @@ is shown (the first decision below):
 ## Candidate design
 
 ```text
-Browser /status -- same-origin --> Web deployment overview API
+Browser /system -- same-origin --> Web deployment overview API
                                       |-- web/runtime and effective config
                                       |-- cached Russound backend health
                                       `-- cached agent inventory/diagnostics
@@ -221,7 +221,7 @@ the last known data with its age, and avoid replacing healthy values with
 misleading empty inventories.
 
 **Security and privacy:** current web access has no user authentication and
-the status page can expose operational data. Decide which deployment details
+the System page can expose operational data. Decide which deployment details
 are acceptable to every web user before adding them. Never expose tokens,
 credentials, private keys, secret-file contents/paths, arbitrary environment
 variables, raw stream URLs or unrestricted configuration dumps. Address
@@ -277,7 +277,7 @@ should reuse these facts instead of adding independent probes.
 
 | Date | Change | Notes |
 |---|---|---|
-| 2026-11-21 | First slice of host information: `mpdrussoundpi/russound/lib/hostinfo.py` (background collector, probe objects, parsers) and `GET /v1/host` with the `host_info` capability and `--disable-host-info`; proxy allowlist entry in the Caddyfile template; `web/host_status.py` (allowlist validation, assessment, display rows); a separate slow poll in the web client; `GET /api/status/host`; the Host card on the Status page with details that stay open across refreshes; read contract, web API and deployment docs. | Not deployed. Needs the proxy play, an agent candidate and a web image, in the order described in the [deployment guide](../documentation/playback-agent-deployment.md#host-information-optional). |
+| 2026-11-21 | First slice of host information: `mpdrussoundpi/russound/lib/hostinfo.py` (background collector, probe objects, parsers) and `GET /v1/host` with the `host_info` capability and `--disable-host-info`; proxy allowlist entry in the Caddyfile template; `web/host_status.py` (allowlist validation, assessment, display rows); a separate slow poll in the web client; `GET /api/status/host`; the Host card on the System page with details that stay open across refreshes; read contract, web API and deployment docs. | Not deployed. Needs the proxy play, an agent candidate and a web image, in the order described in the [deployment guide](../documentation/playback-agent-deployment.md#host-information-optional). |
 
 | 2026-11-21 | **Deployed and accepted on the reference Pi** at `d41264e`: proxy play (the Caddyfile diff was the single added `/v1/host` path), agent candidate, then the web through the reviewed `deploy --update`. | Acceptance: the live `/api/status/host` card was compared with independent observations on the Pi taken at the same moment. Load 1.71/1.56/1.29 vs 1.73/1.57/1.30; Wi-Fi -76 dBm, 270 Mbit/s, 5 GHz identical; address, uptime, clock sync, throttling flags and disk agree (disk to the rounding of `df`); temperature 44.3 vs 44 °C; memory and swap within a few MiB, the difference being the card's snapshot age (up to 5 s). Playback unchanged before and after (three outputs playing, routes ok). The served page contains the Host panel and no `innerHTML`. |
 
@@ -307,7 +307,7 @@ component overview.
 - [x] Host information, first slice: parsers with fixture-based tests for
   `/proc`, NetworkManager and `vcgencmd` output; a bounded collector in the
   agent and the additive `host_info` capability and route; the proxy
-  allowlist entry; web aggregation; the Host card on the Status page. Old
+  allowlist entry; web aggregation; the Host card on the System page. Old
   agents show "not supported". (Merging by boot id and the web host's own card
   are deferred, see above.) Implemented 2026-11-21; target acceptance on the Pi
   is still open.

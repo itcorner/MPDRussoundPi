@@ -248,7 +248,7 @@
     # then returns 502, which still proves the certificate, the CA and the listener.
     - name: Check whether the web app answers on its loopback port
       ansible.builtin.uri:
-        url: "http://127.0.0.1:{{ web_tls_upstream_port }}/status"
+        url: "http://127.0.0.1:{{ web_tls_upstream_port }}/system"
         status_code: 200
       register: web_tls_upstream
       failed_when: false
@@ -258,7 +258,7 @@
 
     - name: Verify the web UI over HTTPS with the CA pinned
       ansible.builtin.uri:
-        url: "https://{{ web_tls_ip_addresses[0] }}:{{ web_tls_https_port }}/status"
+        url: "https://{{ web_tls_ip_addresses[0] }}:{{ web_tls_https_port }}/system"
         ca_path: "{{ web_tls_dir }}/ca/ca.crt"
         validate_certs: true
         status_code: "{{ [200] if web_tls_upstream.status | default(-1) == 200 else [502] }}"
@@ -287,7 +287,7 @@
         follow_redirects: none
         status_code: "{{ item.status }}"
       loop:
-        - {path: /status, status: 308}
+        - {path: /system, status: 308}
         - {path: /ca/, status: 200}
         - {path: /ca/mpdrussoundpi-ca.crt, status: 200}
       when:

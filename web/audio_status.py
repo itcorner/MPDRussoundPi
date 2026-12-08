@@ -1,6 +1,6 @@
 """Validation of the agent's audio hardware description (``GET /v1/audio``).
 
-The Status page has no login, so the response is rebuilt from an allowlist with
+The System page has no login, so the response is rebuilt from an allowlist with
 exact keys, strict types and bounds. Only model-level facts are accepted: card
 profile, USB vendor and product ID, sink ids, descriptions and channel names.
 """

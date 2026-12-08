@@ -112,7 +112,7 @@ def location(path):
 PAGES = (
     ("/", 'id="zones"'),
     ("/playback", "Russound playback"),
-    ("/status", "License"),
+    ("/system", "License"),
 )
 # Without a configuration every page leads to the guided setup.
 for path, _ in PAGES:

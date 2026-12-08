@@ -98,7 +98,7 @@ missing, unclear or wrong:
 6. `deploy-updater.yml`.
 7. **First operator deploy** of `0.9.0-rc.3` (user runs it and approves).
 
-**Checks:** HTTPS with the fresh CA; Status page; the Russound controller
+**Checks:** HTTPS with the fresh CA; System page; the Russound controller
 responds through the managed USB gateway (zones switch, volume changes); update
 check shows "No release published yet"; the updater's status names
 `0.9.0-rc.3`; admin login and password change.
@@ -122,7 +122,7 @@ check shows "No release published yet"; the updater's status names
 
 ## Before the 0.9.0 release
 
-- Restart and shut down the Pi from the Status page at any time
+- Restart and shut down the Pi from the System page at any time
   ([Pi system updates, stage 6](general_done_pi-system-updates.md)); requested
   during this test because swapping the card needed SSH.
 

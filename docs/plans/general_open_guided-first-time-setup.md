@@ -864,7 +864,7 @@ comparison (I3 remainder), results with evidence age (I6).
 **I6 done 2026-11-29:** after **Save setup** the guided setup shows five results,
 each with its state (OK, Problem, Waiting, Not known, Skipped) and age:
 configuration saved, gateway reachable, controller responding, playback agent and
-audio readiness. They come from the Status page's cached observations
+audio readiness. They come from the System page's cached observations
 (`/api/status/overview`, whose sections now carry machine-readable `facts` next
 to their display rows), polled every 5 s only while the results show. Only an
 observation made after the save counts (compared in the Pi's clock); an older,

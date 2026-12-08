@@ -153,7 +153,7 @@ identity migration from 1.
    check. It showed the settings read-only ("The settings were saved by a newer
    version of this application (format 2; this version reads up to 1) …"),
    refused saves (`config_writable: false`) and left the file at version 2.
-4. **Updater refusal**: the Status page offered the next development build
+4. **Updater refusal**: the System page offered the next development build
    `bc1b5ad`; the web app step stopped before anything was interrupted: "The new
    version bc1b5ad cannot read the data on this Pi: the settings (format 2; that
    version reads up to 1). Nothing was interrupted." The running version stayed

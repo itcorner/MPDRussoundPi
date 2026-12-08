@@ -1,4 +1,4 @@
-// Backup and restore in the web UI (docs/plans/general_open_backup-and-restore.md): the Status page
+// Backup and restore in the web UI (docs/plans/general_open_backup-and-restore.md): the System page
 // panel (web/static/backup.js) and the restore in the guided setup (web/static/config_setup.js).
 const assert = require("node:assert/strict");
 const test = require("node:test");
@@ -46,7 +46,7 @@ test("the restore has its own steps: the backup instead of the stations step", (
   assert.ok(!RESTORE_STEPS.some((step) => step.id === "stations"), "stations come from the backup");
   assert.deepEqual(SETUP_STEPS.map((step) => step.id).slice(0, 3), ["welcome", "password", "connection"], "unchanged");
   assert.match(setupStepText("welcome", { firstSetup: true }).join(" "), /Restore from a backup/);
-  assert.match(setupStepText("restore-summary", { firstSetup: false }).join(" "), /undone on the Status page/);
+  assert.match(setupStepText("restore-summary", { firstSetup: false }).join(" "), /undone on the System page/);
   assert.match(setupStepText("restore-file", { undo: true }).join(" "), /safety copy/);
   assert.match(setupStepText("review", { restore: true }).join(" "), /restores this configuration/);
 });

@@ -56,7 +56,7 @@ function setupStepText(step, context) {
         "Checking the safety copy the Pi kept before the last restore…",
         "Nothing changes until you save on the last step.",
       ] : [
-        "Choose the backup file (.musicpi-backup) you downloaded from the Status page.",
+        "Choose the backup file (.musicpi-backup) you downloaded from the System page.",
         "The Pi checks the whole file first. Nothing changes until you save on the last step.",
       ];
     case "restore-summary":
@@ -64,7 +64,7 @@ function setupStepText(step, context) {
         "This is what the backup contains. Next shows everything filled in for a last check; Back on that step walks through the settings, for example to change the connection for new hardware.",
       ] : [
         "This is what the backup contains and what it changes. Next shows everything filled in for a last check.",
-        "Before saving, the Pi keeps a copy of the current state, so the restore can be undone on the Status page.",
+        "Before saving, the Pi keeps a copy of the current state, so the restore can be undone on the System page.",
       ];
     case "password":
       return [
@@ -76,7 +76,7 @@ function setupStepText(step, context) {
         "How the web app reaches the Russound controller: a TCP gateway (address and port) or a serial device.",
         context.managed
           ? "Values marked Environment are set by this installation and need no change here."
-          : "Enter the address of the gateway. Saving does not test it; the connection shows on the last step and on the Status page.",
+          : "Enter the address of the gateway. Saving does not test it; the connection shows on the last step and on the System page.",
       ];
     case "controllers":
       return ["Enable each controller of your system and choose how many zones it has."];
@@ -276,7 +276,7 @@ function setupReview(model, baseline) {
   if (model.restore) {
     const summary = model.restore.summary || {};
     impact.push(`Restores the backup of ${summary.name || "this Pi"} from ${backupWhen(summary.created_at)}.`);
-    if (!baseline.firstSetup) impact.push("Keeps a copy of the current state first, so the restore can be undone on the Status page.");
+    if (!baseline.firstSetup) impact.push("Keeps a copy of the current state first, so the restore can be undone on the System page.");
     if (model.restore.identity === "backup") impact.push("This Pi takes over the identity of the Pi in the backup.");
   }
   if (baseline.firstSetup) {
@@ -318,7 +318,7 @@ function setupReview(model, baseline) {
 }
 
 // Results after saving (I6): saved, gateway reachable, controller responding, playback agent and
-// audio readiness, each from the Status page's cached observations (/api/status/overview) with
+// audio readiness, each from the System page's cached observations (/api/status/overview) with
 // its age. Only an observation made after the save counts; unknown, stale or skipped is no pass.
 const RESULT_STATES = { pass: "OK", fail: "Problem", pending: "Waiting", unknown: "Not known", skipped: "Skipped", info: "Note" };
 // Right after the save the chosen stations start: for a few seconds an output is still stopped
@@ -379,7 +379,7 @@ function setupResults(overview, savedAt) {
   } else if (agent.status === "ok") {
     results.push({ id: "agent", label: "Playback agent", state: "pass", detail: `Connected${lastReport}.` });
   } else if (agent.status === "unavailable") {
-    results.push({ id: "agent", label: "Playback agent", state: "fail", detail: `Unreachable${lastReport}. See the Status page.` });
+    results.push({ id: "agent", label: "Playback agent", state: "fail", detail: `Unreachable${lastReport}. See the System page.` });
   } else {
     results.push({ id: "agent", label: "Playback agent", state: "unknown", detail: "Not reported." });
   }
@@ -392,7 +392,7 @@ function setupResults(overview, savedAt) {
   } else if (Number.isFinite(savedAt) && now - savedAt < AUDIO_SETTLE_MS) {
     results.push({ id: "audio", label: "Audio readiness", state: "pending", detail: "The outputs are starting; checking again." });
   } else {
-    results.push({ id: "audio", label: "Audio readiness", state: "fail", detail: "The agent reports audio problems; see the Status page." });
+    results.push({ id: "audio", label: "Audio readiness", state: "fail", detail: "The agent reports audio problems; see the System page." });
   }
   return results;
 }
@@ -493,7 +493,7 @@ function restoreResults(outcome, check, firstSetup) {
     detail: `${summary.name || "Pi"} from ${backupWhen(summary.created_at)}.${notes.length ? ` ${notes.join(" ")}` : ""}` }];
   if (outcome?.safety_copy) {
     rows.push({ id: "safety", label: "Safety copy", state: "pass",
-      detail: "The state before the restore was kept: Undo the last restore on the Status page brings it back." });
+      detail: "The state before the restore was kept: Undo the last restore on the System page brings it back." });
   }
   if (firstSetup) {
     rows.push({ id: "certificate", label: "Trust this Pi", state: "info",
@@ -959,7 +959,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
       : step === "password" ? "Set password" : step === "restore-file" ? "Check the file" : "Next";
     // No way out before the first setup is saved; with a configuration, Cancel returns to /config.
     leave.hidden = step === "done" || !baseline || baseline.firstSetup;
-    // Only before the first save; afterwards the administrator shuts down on the Status page.
+    // Only before the first save; afterwards the administrator shuts down on the System page.
     power.hidden = step === "done" || !baseline?.firstSetup;
     // The panel of this step is opened, so its fields show without another click.
     const panel = document.querySelector(`[data-setup-panel="${step}"]`);
@@ -977,7 +977,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
       sources: configPayload?.source_slots || [],
     };
     step = "welcome";
-    // From the Status page: "Restore from a backup…" (?restore=file) or "Undo the last restore" (?restore=undo).
+    // From the System page: "Restore from a backup…" (?restore=file) or "Undo the last restore" (?restore=undo).
     const wanted = new URLSearchParams(window.location.search).get("restore");
     if (wanted === "file" || wanted === "undo") {
       restore = { check: null, loaded: false, outcome: null, source: wanted, fromLink: true };

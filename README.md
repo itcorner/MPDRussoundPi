@@ -101,7 +101,7 @@ The [software architecture](docs/documentation/software-architecture.md) describ
 - `web/static/playback.html` + `web/static/playback.js`
   - Playback page: per-output stream status, station selection, favorites and gain.
 - `web/static/status.html` + `web/static/status.js`
-  - Runtime status page for clients/events.
+  - System page: updates, backup and restore, the Pi, status, clients and events.
 - `web/static/styles.css`
   - Shared visual styling across all pages.
 
@@ -153,7 +153,7 @@ Then open:
 - `http://127.0.0.1:8000/` (Controller)
 - `http://127.0.0.1:8000/config` (Configuration)
 - `http://127.0.0.1:8000/playback` (Playback; configure an agent to populate it)
-- `http://127.0.0.1:8000/status` (Status)
+- `http://127.0.0.1:8000/system` (System)
 
 With no valid config, the browser opens setup. Configure the serial/TCP gateway,
 controllers, zones and sources. No hardware is needed to save configuration.
@@ -372,10 +372,10 @@ Remove an explicit override to let browser edits take effect for that field.
 | `RUSSOUND_ALLOWED_ORIGINS` | Extra comma-separated origins allowed to send API writes, e.g. `https://music.example` | empty |
 | `RUSSOUND_TRUSTED_PROXY_COUNT` | Number of reverse proxies whose `X-Forwarded-*` headers are trusted. Set it only when the web port is reachable from the proxy alone (for example published on `127.0.0.1`); otherwise any client can claim HTTPS or another address | `0` |
 | `RUSSOUND_REQUIRE_HTTPS_LOGIN` | Refuse administrator login and reauthentication over plain HTTP (see [HTTPS for the web UI](docs/documentation/web-ui-https.md)); needs `RUSSOUND_TRUSTED_PROXY_COUNT` | `false` |
-| `RUSSOUND_WEB_TLS_STATUS_FILE` | Public facts of the HTTPS certificate written by `tool/web_tls.py`, shown on the Status page; missing means no HTTPS row | `/run/web-tls/status.json` |
+| `RUSSOUND_WEB_TLS_STATUS_FILE` | Public facts of the HTTPS certificate written by `tool/web_tls.py`, shown on the System page; missing means no HTTPS row | `/run/web-tls/status.json` |
 | `RUSSOUND_ADMIN_PASSWORD_FILE` | Administrator password hash file set by the deployment (see [Administrator login](#administrator-login)); missing means no administrator login | `/run/secrets/russound-admin.scrypt` |
 | `RUSSOUND_ADMIN_PASSWORD_OVERRIDE_FILE` | Writable hash file for a password changed on the page; when present it wins over `RUSSOUND_ADMIN_PASSWORD_FILE` | `russound-admin.scrypt` next to the state file (`/data` in the container) |
-| `RUSSOUND_UPDATE_CHECK` | `off` stops the read-only check for a newer published web image on Docker Hub (Status page, every 6 h); local builds are never checked | `on` |
+| `RUSSOUND_UPDATE_CHECK` | `off` stops the read-only check for a newer published web image on Docker Hub (System page, every 6 h); local builds are never checked | `on` |
 
 Core server settings also have command-line flags (`--host`, `--port`,
 `--config`, `--state`, `--debug`). Explicit host, port, config and state flags
@@ -469,7 +469,7 @@ sudo chown <service uid>:<service gid> /path/to/data/secrets/russound-admin.scry
 sudo chmod 0400 /path/to/data/secrets/russound-admin.scrypt
 ```
 
-Signed in, the Software updates section of the Status page can install the newest
+Signed in, the Software updates section of the System page can install the newest
 development image: it shows a review (version, images, interruption, where the
 backup is kept), asks you to type `update` to confirm and follows the progress
 across the restart of the web application. If the update fails, the Restore

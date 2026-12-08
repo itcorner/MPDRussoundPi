@@ -120,7 +120,7 @@ anyway. HTTPS solves all of it.
   - `RUSSOUND_ALLOWED_HOSTS` and the origin check accept the `https://` origin;
   - cookies are `Secure` through `ProxyFix` (already implemented; tested);
   - the new login-over-HTTP refusal;
-  - the Status page shows the certificate's expiry in the host card (warning
+  - the System page shows the certificate's expiry in the host card (warning
     at 30 days, when automatic renewal has failed).
 - **Deployment and the updater:**
   - an Ansible playbook `deploy-web-tls.yml` creates the CA (once, never
@@ -169,7 +169,7 @@ anyway. HTTPS solves all of it.
     nothing counted). The server refuses to start with it but without a
     trusted proxy;
   - `GET /api/admin/session` reports `secure`, `https_required` and
-    `https_url`. The Status page shows the plain-HTTP warning only on HTTP
+    `https_url`. The System page shows the plain-HTTP warning only on HTTP
     and, where HTTPS is required, a link to the HTTPS address instead of the
     password field;
   - `tool/web_tls.py` also publishes `public/status.json`. The web
@@ -231,7 +231,7 @@ anyway. HTTPS solves all of it.
     reinstalled with it (`deploy-updater.yml`);
   - [x] devices trust the CA (a step per device, by the owner, as the
     `/ca/` page and the install guide describe; not a deployment step);
-  - [x] the update from the Status page to `cdbc3c5` (operation `e98f54a1`)
+  - [x] the update from the System page to `cdbc3c5` (operation `e98f54a1`)
     applied the HTTPS layout: listener on `127.0.0.1:8000`, both proxy
     settings set, verified-complete;
   - **bug found:** afterwards nobody could log in. The session reported

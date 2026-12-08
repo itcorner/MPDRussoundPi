@@ -33,7 +33,7 @@ the selected images, no adoption, the first audio activation that creates everyt
 named playback connection); nothing on a new Pi can be interrupted, and you chose the release
 when starting the installer. The plan is printed and kept in the evidence, bound to its
 digest. Any difference, or ``--review``, makes you approve it yourself as usual. Updates
-from the Status page and the manual operator commands always ask.
+from the System page and the manual operator commands always ask.
 """
 
 import argparse
@@ -190,7 +190,7 @@ class Installer:
                  "--file /data/russound-admin.scrypt'")
 
     def updater(self) -> None:
-        # With audio.json the updater also offers the audio step on the Status page (installer A6c).
+        # With audio.json the updater also offers the audio step on the System page (installer A6c).
         audio = [f"updater_audio_spec={self.audio_file}"] if self.audio and self.audio_file.exists() else []
         self.ansible("deploy-updater.yml", f"updater_target_spec={self.spec_file}", *audio)
 
@@ -276,7 +276,7 @@ class Installer:
         committed = self.committed()
         if committed is not None:
             if committed["selection"]["candidate"] != json.loads(self.selection_file.read_text()):
-                raise InstallError("The Pi already runs another release; update it from the Status page instead")
+                raise InstallError("The Pi already runs another release; update it from the System page instead")
             self.say("Already deployed; skipped")
             return
         argv = [str(BIN / "python"), "-m", "tool.deployment_operator", "deploy", "--host", self.address,

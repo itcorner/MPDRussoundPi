@@ -1,4 +1,4 @@
-"""The reason an update stopped, from the target to the Status page (follow-up of the image updates plan)."""
+"""The reason an update stopped, from the target to the System page (follow-up of the image updates plan)."""
 
 from __future__ import annotations
 

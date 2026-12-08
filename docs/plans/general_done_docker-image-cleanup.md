@@ -88,7 +88,7 @@ Docker handles that. Build cache is out of scope (no builds run on the Pi).
 - **Review and result:** the update review states that old images of this project
   outside the current and previous version are removed after success. The
   result records `cleanup: {removed, skipped, freed_bytes}`. The updater passes
-  it through, and the Status page can show "Removed N old images (X MB)" in the
+  it through, and the System page can show "Removed N old images (X MB)" in the
   update result (decision 4). That page change lands with the web image.
 
 **Not changed:** backups, assets, incoming bundles, restores and evidence (see
@@ -146,7 +146,7 @@ result field.
     replaced by Docker's own reclaimable total with a note on what that
     includes. `--apply` reports the space it actually freed.
 - [x] **4. Acceptance on the Pi** (done 2026-11-25):
-  - [x] *web-triggered update*: `a785f6b` → `8a8a08a` from the Status page
+  - [x] *web-triggered update*: `a785f6b` → `8a8a08a` from the System page
     (19:29 UTC) removed 4 old images (14 MB) and kept the current and the
     previous version (`a785f6b` as the recovery image);
   - [x] *failing update and restore after a cleanup*: the update to `a785f6b`

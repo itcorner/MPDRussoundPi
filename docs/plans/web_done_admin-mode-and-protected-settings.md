@@ -8,7 +8,7 @@ below. Related to [user-triggered image updates](./general_done_user-triggered-i
 
 ## Why
 
-Today the administrator login is a section of the Status page, inside the update
+Today the administrator login is a section of the System page, inside the update
 workflow. That has three problems:
 
 - Sign-in is tied to one feature. Nothing else can use the account.
@@ -21,7 +21,7 @@ workflow. That has three problems:
 
 1. **Sign-in is global.** A shield button next to Menu in the existing header,
    plus one row at the bottom of the existing Menu. The Administrator section
-   leaves the Status page. The header design and the page menu stay.
+   leaves the System page. The header design and the page menu stay.
 2. **Session:** ends after **15 minutes without activity**, or when the user
    leaves admin mode. (Already implemented: `IDLE_SECONDS`; the absolute limit
    of 8 hours stays.)
@@ -91,7 +91,7 @@ Changes:
     while elevated (word "Administrator" only on wide screens);
   - Menu row: "Sign in as administrator" / "Exit admin mode";
   - shield marker on privileged buttons and settings section headings.
-- **Status page:** the Administrator section is removed. The update card is
+- **System page:** the Administrator section is removed. The update card is
   visible to everyone. Install and restore are disabled with "Sign in to
   install updates" for guests, which opens the sheet. The
   `adminUpdate` logic in `status.js` keeps its behaviour but reads the shared
@@ -155,7 +155,7 @@ Changes:
     appear only in the dialog;
   - privileged buttons are amber with the shield for guests too;
   - menu entries got icons.
-- [x] **3. Status page** (2026-11-24):
+- [x] **3. System page** (2026-11-24):
   - the Administrator section is gone; "Software updates" shows the version
     overview, "Check now" in one group with the age of the last check, and
     "Update to …" (after a failure "Retry update to …");
@@ -237,7 +237,7 @@ the rest of stage 4.
   ([plan](./general_done_web-ui-https.md)). The sheet keeps the plain-HTTP
   warning only for installations without the HTTPS proxy, and the shared
   admin module must handle the `https_required` answer (link to the HTTPS
-  address instead of a password field), as the Status page already does.
+  address instead of a password field), as the System page already does.
 - **One shared password**, no user names; the audit log records a client address
   and a short session reference only.
 - **Lock-out of the owner.** Password change must verify the current password

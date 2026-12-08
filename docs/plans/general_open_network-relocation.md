@@ -284,7 +284,7 @@ open event streams. Because only a new address re-issues, the one-second restart
 is rare. `--detect-addresses` reads `ip -j -4 address show scope global` and keeps
 `eth*`, `wlan*`, `end*`, `enp*`, `enx*`, `wlp*`, `wlx*` addresses in the CA's
 private ranges; on the fresh card it found exactly `192.168.1.97` and
-`192.168.1.105` (Docker bridges ignored). The Status page's web section lists the
+`192.168.1.105` (Docker bridges ignored). The System page's web section lists the
 names and addresses as "HTTPS addresses".
 
 Item 11. The certificate authority stays the same for the life of the
@@ -308,7 +308,7 @@ on home networks. Proposed design:
 4. **Reload, not restart.** After a new certificate the proxy reloads it
    (`caddy reload` or `systemctl reload`) instead of `--restart-unit`, so open
    connections are not cut. To verify that a reload picks up the new files.
-5. **Status page.** It lists the addresses the certificate covers (from
+5. **System page.** It lists the addresses the certificate covers (from
    `public/status.json`), so a missing one is visible.
 
 The same detection could later feed the egress resolver (aspect 3) and the

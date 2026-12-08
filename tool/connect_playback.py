@@ -9,7 +9,7 @@ Run on the controller after a successful ``audio-deploy`` with an agent (audio.j
    certificate copies the web service reads.
 2. ``target.json`` in the Pi's folder points to it and requires playback acceptance; the
    previous file is kept as ``target.json.before-playback``.
-3. The updater gets the new specification, so later updates from the Status page keep the
+3. The updater gets the new specification, so later updates from the System page keep the
    connection.
 4. The operator's ``deploy`` applies it as a reviewed update with the running images: the review
    names the layout change, you approve it, and the checks require the web app's playback health.

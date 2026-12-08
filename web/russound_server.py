@@ -338,8 +338,9 @@ class RussoundHTTPServer:
         def playback_page():
             return page("playback.html")
 
-        @app.get("/status")
-        def status_page():
+        # Updates, backup and restore, the Pi and its status (renamed from "Status", 2026-12-08).
+        @app.get("/system")
+        def system_page():
             return page("status.html")
 
         @app.get("/config")

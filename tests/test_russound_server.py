@@ -426,13 +426,13 @@ class RussoundServerTests(unittest.TestCase):
 
     def test_without_a_configuration_every_page_leads_to_the_setup(self):
         # Owner's decision 2026-11-29; found missing in the rc.1 acceptance (2026-12-02): the
-        # Status page opened instead of the setup on a fresh installation.
+        # System page opened instead of the setup on a fresh installation.
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.json"
             server = RussoundHTTPServer(config_path, Path(directory) / "state.json")
             try:
                 client = server.app.test_client()
-                for path in ("/", "/index.html", "/playback", "/status"):
+                for path in ("/", "/index.html", "/playback", "/system"):
                     with self.subTest(path=path), client.get(path) as response:
                         self.assertEqual(response.status_code, 302)
                         self.assertEqual(response.headers["Location"], "/setup")
@@ -443,7 +443,7 @@ class RussoundServerTests(unittest.TestCase):
                 with client.get("/api/status") as response:
                     self.assertEqual(response.status_code, 200, "the APIs are not redirected")
                 config_path.write_text("{broken")
-                with client.get("/status") as response:
+                with client.get("/system") as response:
                     self.assertEqual(response.status_code, 200, "an invalid file is repaired on /config")
             finally:
                 _close_server(server)
@@ -466,7 +466,7 @@ class RussoundServerTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(b'id="controllerZones"', response.data)
                 self.assertNotIn(b"Zone sound controls", response.data)
-            with client.get("/status") as response:
+            with client.get("/system") as response:
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(b"24 components", response.data)
                 table = response.data.split(b'class="license-table"')[1].split(b"</tbody>")[0]

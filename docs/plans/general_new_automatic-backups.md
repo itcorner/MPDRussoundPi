@@ -26,7 +26,7 @@ solve different problems.
   or age).
 - The safety copy before a restore becomes one of them, so there is a single
   list instead of a list plus one extra file.
-- The "Backup and restore" panel on the Status page lists them with the date and
+- The "Backup and restore" panel on the System page lists them with the date and
   what changed ("Zones changed"), each with "Download" and "Restore". "Restore"
   opens the normal restore workflow.
 - They undo mistakes. They do not help when the card dies, and the panel says

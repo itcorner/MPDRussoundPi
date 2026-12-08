@@ -14,7 +14,7 @@ user. Requests are a fixed vocabulary, one JSON object per connection:
   (docs/plans/general_done_release-channels.md); otherwise ``waiting_for_release``.
 - ``host``: read-only facts about this host (network, CPU, memory, temperature,
   power, disk, clock) from the playback agent's collector
-  (``mpdrussoundpi.russound.lib.hostinfo``), so the Status page shows them also
+  (``mpdrussoundpi.russound.lib.hostinfo``), so the System page shows them also
   without a playback agent (installer plan, H1). Cached; a request never probes.
 - ``parts_check``: compare the installed tooling and audio side with the channel's newest
   commit in the background (installer A6a, ``tool.update_parts``); ``status`` reports the
@@ -99,7 +99,7 @@ ACTIVE_PHASES = ("resolving", "awaiting_approval", "approved", "running", "resto
 # docs/plans/general_done_release-channels.md: what the administrator chooses, and the
 # image channel the tooling resolves for it.
 CHANNELS = {"stable": "stable", "development": "dev"}
-# Short lines for the review card on the Status page (label: text).
+# Short lines for the review card on the System page (label: text).
 INTERRUPTION = "Web app and gateway restart; this page reconnects after a few minutes."
 BACKUP_NOTE = "Taken first, kept on this Pi only (not disaster recovery)."
 CLEANUP_NOTE = "Removed after success; the backup keeps a copy."
@@ -109,7 +109,7 @@ BEFORE_BACKUP = ("prepared", "inputs-verified")
 NOT_APPLIED = ("The updater restarted before the update changed the installed version, but the services may "
                "still be stopped. Restart them with the SSH operator's resume-original (see the deployment "
                "documentation).")
-# Progress of an approved update for the Status page. The Pi's deployment record names the
+# Progress of an approved update for the System page. The Pi's deployment record names the
 # last completed phase (tool/deployment_state.PHASES), and with it the step that runs now:
 # 1 preparing, 2 stopping the services and taking the backup, 3 loading and starting the new
 # images, 4 runtime checks, 5 cleanup. The web application is stopped during steps 2 and 3.

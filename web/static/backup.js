@@ -1,4 +1,4 @@
-// "Backup and restore" on the Status page (docs/plans/general_open_backup-and-restore.md).
+// "Backup and restore" on the System page (docs/plans/general_open_backup-and-restore.md).
 //
 // Shown in admin mode only, like "Pi system". Downloading a backup happens here; restoring
 // (from a file or as "Undo the last restore") runs on /setup, the guided setup, so there is

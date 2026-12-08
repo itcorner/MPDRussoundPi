@@ -43,7 +43,7 @@ class ToolingError(RuntimeError):
 # The checkout must stay readable by the audio user, who clones its audio code from it, and by
 # the SSH user, whose commands start with ``cd /opt/mpdrussoundpi-deploy``. The updater service
 # itself runs with UMask=0077, which would make the new checkout root-only (found on the fresh
-# Pi after the first tooling update from the Status page).
+# Pi after the first tooling update from the System page).
 UMASK = 0o022
 
 

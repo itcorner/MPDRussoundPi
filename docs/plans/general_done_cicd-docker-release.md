@@ -523,7 +523,7 @@ enabled; stable/RC publication and deployments remain disabled.
 ### Stage 6: Enable the release path (separate approval required)
 
 *2026-11-27:* the release path, the first version number and the channel
-selection on the Status page are worked out in
+selection on the System page are worked out in
 [Release channels](./general_done_release-channels.md); its data-compatibility
 part in [Schema version for persisted data](./general_done_persisted-data-schema-version.md).
 
@@ -547,7 +547,7 @@ part in [Schema version for persisted data](./general_done_persisted-data-schema
       Original item: keep Ansible's stable default; document `-e repo_version=develop` for
       source-based test deployments and release tags for repeatable production.
 - [x] Document rollback and persistent configuration/state compatibility.
-      (Restore from the Status page after a failed update; data compatibility in
+      (Restore from the System page after a failed update; data compatibility in
       the [schema version plan](./general_done_persisted-data-schema-version.md).)
       Publishing must not automatically redeploy the local or production stack.
 

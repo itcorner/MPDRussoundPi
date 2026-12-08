@@ -18,7 +18,7 @@ and the identity apps know it by. No SSH, no controller, no files edited by hand
 
 - **No backup leaves the Pi.** The only backups are the updater's, taken before
   an image update and kept on the Pi (`/var/lib/mpdrussoundpi-updater/evidence`,
-  listed in `/api/status/updates`). The Status page calls them "kept on this Pi
+  listed in `/api/status/updates`). The System page calls them "kept on this Pi
   only (not disaster recovery)". "Restore backup" on the page only uses the
   backup of a failed update. A dead card takes everything with it.
 - **A new card starts empty.** The installer prepares the Pi, and the web UI
@@ -75,8 +75,8 @@ the card, the same problem as the CA, so there is none.
 
 ### Where it lives in the UI
 
-**The Status page, a new panel "Backup and restore"**, shown in admin mode next
-to "Pi system" (hidden for guests, like that panel). The Status page already
+**The System page, a new panel "Backup and restore"**, shown in admin mode next
+to "Pi system" (hidden for guests, like that panel). The System page already
 holds the installation-wide administrator tasks (updates, Pi system); a backup
 covers more than the configuration (stations, channel, identity), so it does not
 belong on the Configuration page. The panel holds:
@@ -167,7 +167,7 @@ plan:
 
 - The welcome step then offers **"Go through the setup again"** (as today,
   starting from the current configuration) and **"Restore from a backup"**.
-- "Restore from a backup…" on the Status page opens the same, directly at
+- "Restore from a backup…" on the System page opens the same, directly at
   step 1.
 - The restore needs the password re-entered (like "Undo a failed update"),
   because it replaces the whole configuration.
@@ -255,7 +255,7 @@ step. It is noted here as a possible extension, not planned.
 | B2 | New card, installer, restore "replaces the old one" | same rooms, sources and stations; same installation ID in the API and the announcement; the app asks about the new CA once, then works |
 | B3 | Restore "additional Pi" while the old Pi still runs | both work; different IDs; each phone stays with its own Pi |
 | B4 | Damaged file (one byte changed in a member, a truncated file, an extra or missing member), file from a newer version | refused with a clear message; nothing written |
-| B5 | Controller missing during the restore | restore completes; the missing controller shows on the Status page |
+| B5 | Controller missing during the restore | restore completes; the missing controller shows on the System page |
 | B6 | Screen reader and phone layout of the new setup steps and the panel | usable |
 | B7 | Restore on the installed reference Pi from an older backup, then "Undo the last restore" | the older configuration, then the current one again; password and certificate unchanged; a second undo brings the older one back |
 | B8 | Power cut during the save of a restore on a new card | after the restart the setup opens again; the restore started again completes |

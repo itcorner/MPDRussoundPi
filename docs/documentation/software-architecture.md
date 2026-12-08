@@ -306,7 +306,7 @@ Deployment details and the audio graph are covered in
 | Selected station, gain, intention, favorites | `playback.json` (Pi) | `MPDBackend` | Agent, supervisor |
 | Pending and finished operations | `operations.sqlite3` (Pi) | Agent operation worker | Agent |
 | Live playback, metadata, routes | MPD and PipeWire | MPD | Agent observer |
-| Frontend event history, connected clients | Memory (web) | Web server | Status page |
+| Frontend event history, connected clients | Memory (web) | Web server | System page |
 
 Snapshots held by the web application and the agent observer are caches. They
 are never the source of a desired state.
