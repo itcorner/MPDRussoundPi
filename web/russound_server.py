@@ -35,6 +35,8 @@ from web.update_status import UpdateChecker
 from web import admin_auth
 from web.admin_auth import AdminAuth
 from web.updater_client import UpdaterClient, UpdaterRefused, UpdaterUnavailable
+from web.backup_service import BackupService, pi_name
+from web.installation_backup import BackupError, NewerBackupError
 from web.host_status import snapshot_view, validate_host_response
 from web.russound_controller import backend_status_kind
 from web.playback_status import PlaybackAgentConfig, PlaybackCommandError, PlaybackStatusClient
@@ -172,6 +174,8 @@ def _connection_socket_options(tcp_user_timeout_seconds: int) -> list[tuple[int,
 UPDATER_HOST_POLL_SECONDS = 10.0
 # The installation ID (docs/plans/general_new_app-finds-its-pi.md) changes only with a restore, which
 # updates the cache itself; the poll only catches up after the updater was unreachable.
+RESTORE_TOKEN_HEADER = "X-Restore-Token"
+RESTORE_IDENTITY_HEADER = "X-Restore-Identity"
 INSTALLATION_ID_POLL_SECONDS = 600.0
 INSTALLATION_ID_RETRY_SECONDS = 30.0
 UPDATER_HOST_STALE_SECONDS = UPDATER_HOST_POLL_SECONDS * 3
@@ -213,6 +217,9 @@ class RussoundHTTPServer:
         self._max_event_streams = max_event_streams
         self._event_stream_max_seconds = EVENT_STREAM_MAX_SECONDS
         self.controller = RussoundController(config_path, state_path)
+        # Backups and restores (docs/plans/general_new_backup-and-restore.md): the safety copy and the
+        # download record live next to the state, in the data directory.
+        self.backups = BackupService(Path(state_path).parent / "backups" if state_path else None)
         self._state_payload = self.controller.build_view_payload(refresh_backend=False)
         self._event_clients_lock = threading.Lock()
         self._event_client_id = 0
@@ -716,6 +723,11 @@ class RussoundHTTPServer:
                     return denied
             # Every save is conditional, so no client can overwrite edits it never saw.
             expected_revision = request.headers.get(CONFIG_REVISION_HEADER)
+            restore = None
+            if request.headers.get(RESTORE_TOKEN_HEADER) is not None and expected_revision is not None:
+                restore = self._prepare_restore()
+                if isinstance(restore, Response):
+                    return restore
             if expected_revision is None:
                 message = (f"Configuration saves require the {CONFIG_REVISION_HEADER} header from GET /api/config. "
                            "Reload the page and save again.")
@@ -729,7 +741,8 @@ class RussoundHTTPServer:
                 with self.state_lock:
                     previous_config = coerce_russound_config(self.controller.load_config())
                     response_payload = self.controller.update_config_zones(
-                        payload=payload, expected_revision=expected_revision)
+                        payload=payload, expected_revision=expected_revision,
+                        base=restore["backup"].config if restore else None)
                     updated_config = coerce_russound_config(response_payload["config"])
                     reconnect_required = (
                         previous_config is None
@@ -771,7 +784,61 @@ class RussoundHTTPServer:
             self._zone_refresh_requested.set()
             self.record_frontend_event(self._request_ip(), request.path, payload)
             self.broadcast_state_change()
+            if restore:
+                self.backups.finish(restore["token"])
+                logging.getLogger("russound.audit").warning(
+                    "admin restore client=%s session=%s", self._request_ip()[:64], restore["session"])
+                response_payload = {**response_payload, "restore": restore["result"]}
             return self._no_store(jsonify(self._with_playback_editor(response_payload)))
+
+        # Backup and restore (docs/plans/general_new_backup-and-restore.md). The file holds no secrets,
+        # so downloading needs the administrator but not the password again; the restore itself is a
+        # configuration save (above) and asks for it on an installed Pi.
+        @app.get("/api/admin/backup/status")
+        def api_admin_backup_status():
+            denied = self.admin_required()
+            if denied is not None:
+                return denied
+            return self._no_store(jsonify(self.backups.status(
+                self.controller.config_revision(), self.controller.load_config() is not None)))
+
+        @app.get("/api/admin/backup")
+        def api_admin_backup():
+            denied = self.admin_required()
+            if denied is not None:
+                return denied
+            try:
+                name, data = self._make_backup()
+            except BackupError as error:
+                return self._backup_failure(error, 409)
+            except (ValueError, OSError) as error:
+                return self._backup_failure(BackupError(f"The backup could not be made: {error}"), 500)
+            self.backups.record_download(self.controller.config_revision())
+            logging.getLogger("russound.audit").warning(
+                "admin backup_download client=%s session=%s", self._request_ip()[:64], self._session_reference())
+            response = Response(data, mimetype="application/zip")
+            response.headers["Content-Disposition"] = f'attachment; filename="{name}"'
+            return self._no_store(response)
+
+        @app.get("/api/admin/backup/safety-copy")
+        def api_admin_backup_safety_copy():
+            denied = self.admin_required()
+            if denied is not None:
+                return denied
+            data = self.backups.safety_copy()
+            if data is None:
+                return self._backup_failure(BackupError("There is no safety copy from a restore on this Pi."), 404)
+            response = Response(data, mimetype="application/zip")
+            response.headers["Content-Disposition"] = 'attachment; filename="before-restore.musicpi-backup"'
+            return self._no_store(response)
+
+        @app.post("/api/admin/backup/check")
+        def api_admin_backup_check():
+            return self._check_backup(lambda session: self.backups.check_upload(self._read_json_body(), session))
+
+        @app.post("/api/admin/backup/safety-copy/check")
+        def api_admin_backup_safety_copy_check():
+            return self._check_backup(self.backups.check_safety_copy)
 
         @app.post("/api/system/power")
         def api_system_power():
@@ -1280,6 +1347,112 @@ class RussoundHTTPServer:
         response.status_code = 202
         return response
 
+    # ------------------------------------------------------------ backup and restore
+
+    def _session_reference(self) -> str:
+        """The administrator session's short reference; "setup" while no password exists yet."""
+        session = self.admin.session(request.cookies.get(admin_auth.COOKIE_NAME), touch=False)
+        if session is not None:
+            return session.reference
+        return "setup" if not self.admin.configured() else "-"
+
+    def _backup_admin_denied(self, *, recent: bool = False) -> Response | None:
+        # Like the configuration save: open only while no administrator password exists.
+        return self.admin_required(recent=recent) if self.admin.configured() else None
+
+    def _backup_failure(self, error: BackupError, status: int) -> Response:
+        code = "newer" if isinstance(error, NewerBackupError) else "invalid_backup"
+        response = self._no_store(jsonify({"api_version": 1, "error": {"code": code, "message": str(error)}}))
+        response.status_code = status
+        return response
+
+    def _software_version(self) -> str | None:
+        try:
+            return self.updater.status(include_review=False).get("installed_version") \
+                if self.updater.configured() else None
+        except (UpdaterUnavailable, UpdaterRefused, OSError, ValueError):
+            return None
+
+    def _make_backup(self) -> tuple[str, bytes]:
+        tls = self._web_tls_status() or {}
+        return self.backups.make(
+            config=self.controller.load_config(), playback=self._read_playback_snapshot(),
+            channel=self._chosen_channel(), installation_id=self._current_installation_id(),
+            name=pi_name(tls.get("names")), software_version=self._software_version())
+
+    def _check_backup(self, check: Any) -> Response:
+        denied = self._backup_admin_denied()
+        if denied is not None:
+            return denied
+        try:
+            token, backup = check(self._session_reference())
+        except BackupError as error:
+            return self._backup_failure(error, 400)
+        current_id = self._current_installation_id()
+        with self.state_lock:
+            editor = self.controller.build_config_editor_payload(draft=backup.config)
+            saved = self.controller.load_config()
+        changes = _backup_changes(saved, backup.config)
+        return self._no_store(jsonify({
+            "api_version": 1, "token": token, "summary": backup.summary(),
+            "identity": {"backup": backup.installation_id, "current": current_id,
+                         # Asked only when both are known and differ (replacing another Pi or not).
+                         "differs": bool(backup.installation_id and current_id and backup.installation_id != current_id)},
+            "stations": backup.stations, "changes": changes,
+            "editor": self._with_playback_editor(editor),
+        }))
+
+    def _prepare_restore(self) -> dict[str, Any] | Response:
+        """Before a restore's save: safety copy, release channel and installation ID, in this order.
+
+        The configuration is saved last, by the caller, so an interruption before it leaves the old
+        configuration (or, on a new card, the setup) in place and the restore can simply start again.
+        """
+        installed = self.controller.load_config() is not None
+        denied = self._backup_admin_denied(recent=installed)
+        if denied is not None:
+            return denied
+        token = request.headers.get(RESTORE_TOKEN_HEADER)
+        session = self._session_reference()
+        try:
+            backup = self.backups.pending(token, session)
+        except BackupError as error:
+            return self._backup_failure(error, 409)
+        current_id = self._current_installation_id()
+        choice = request.headers.get(RESTORE_IDENTITY_HEADER)
+        differs = bool(backup.installation_id and current_id and backup.installation_id != current_id)
+        if differs and choice not in ("backup", "keep"):
+            return self._backup_failure(BackupError("Choose whether this Pi replaces the one in the backup."), 400)
+        result: dict[str, Any] = {"safety_copy": False, "channel": "unchanged", "installation_id": "unchanged",
+                                  "notes": []}
+        if installed:
+            try:
+                _name, data = self._make_backup()
+                self.backups.write_safety_copy(data)
+                result["safety_copy"] = True
+            except (BackupError, ValueError, OSError) as error:
+                return self._backup_failure(BackupError(
+                    f"The safety copy could not be written, so nothing was restored: {error}"), 500)
+        actor = {"session": session[:16] or "-", "client": self._request_ip()[:64]}
+        if backup.channel and self.updater.configured() and backup.channel != self._chosen_channel():
+            try:
+                self.updater.request({"op": "channel", "channel": backup.channel, "actor": actor})
+                result["channel"] = backup.channel
+            except (UpdaterUnavailable, UpdaterRefused) as error:
+                result["notes"].append(f"The release channel was not changed: {error}")
+        target_id = backup.installation_id if choice == "backup" else None
+        if target_id and target_id != current_id:
+            if self.updater.configured():
+                try:
+                    self.updater.request({"op": "identity", "installation_id": target_id, "actor": actor})
+                    self._installation_id = target_id
+                    result["installation_id"] = "replaced"
+                except (UpdaterUnavailable, UpdaterRefused) as error:
+                    result["notes"].append(f"The installation ID was not changed: {error}")
+            else:
+                result["notes"].append("The installation ID was not changed: no updater service on this host.")
+        return {"backup": backup, "token": token, "session": session, "result": result}
+
     def _setup_shutdown(self) -> Response:
         session = self.admin.session(request.cookies.get(admin_auth.COOKIE_NAME), touch=False)
         actor = {"session": session.reference if session else "setup", "client": self._request_ip()[:64]}
@@ -1775,6 +1948,22 @@ class RussoundHTTPServer:
             self._installation_id_thread.start()
         return self._installation_id
 
+    def _current_installation_id(self) -> str | None:
+        """Like installation_id(), but asks the updater right away when nothing is cached yet.
+
+        A restore must never take another Pi's ID only because the cache was still empty.
+        """
+        cached = self.installation_id()
+        if cached is not None or not self.updater.configured():
+            return cached
+        try:
+            value = self.updater.status(include_review=False).get("installation_id")
+        except (UpdaterUnavailable, UpdaterRefused, OSError, ValueError):
+            return None
+        if value:
+            self._installation_id = value
+        return value
+
     def _poll_installation_id(self) -> None:
         while not self._shutdown_requested.is_set():
             try:
@@ -1914,6 +2103,25 @@ def _env_int(name: str, default: int) -> int:
         raise ValueError(f"{name} must be a nonnegative integer")
     return int(value)
 
+
+
+def _backup_changes(saved: dict[str, Any] | None, restored: dict[str, Any]) -> list[str]:
+    """What a restore changes compared with the saved configuration, in short sentences."""
+    if saved is None:
+        return []
+    lines = []
+    for key, label in (("zones", "rooms"), ("inputs", "sources"), ("shortcuts", "shortcuts"), ("controllers", "controllers")):
+        before = [item for item in saved.get(key, []) if isinstance(item, dict)]
+        after = [item for item in restored.get(key, []) if isinstance(item, dict)]
+        if len(before) != len(after):
+            lines.append(f"{len(after)} {label} instead of {len(before)}")
+        elif key != "controllers":
+            renamed = sum(1 for old, new in zip(before, after) if old.get("name") != new.get("name"))
+            if renamed:
+                lines.append(f"{renamed} {label} renamed" if renamed > 1 else f"1 of the {label} renamed")
+    if (saved.get("backend") or {}) != (restored.get("backend") or {}):
+        lines.append("Another connection to the controller")
+    return lines or ["The same rooms and sources as now"]
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the Russound web controller")

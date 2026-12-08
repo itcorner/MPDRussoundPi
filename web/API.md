@@ -962,6 +962,68 @@ Request body:
 `source_slots` is optional; each supplied entry needs an integer id from `1` to `6`,
 a string name, and a boolean `enabled`. New source ids can be enabled during setup.
 
+### Backup and restore
+
+[Backup and restore](../docs/plans/general_new_backup-and-restore.md). A backup
+file (`.musicpi-backup`) is a zip archive with `manifest.json` (format, version,
+time, the Pi's name, the installation ID and each member's size and SHA-256),
+`config.json` (the saved configuration with its `schema_version`),
+`stations.json` (per playback agent: favorites and each output's station, no
+stream URLs) and `settings.json` (the release channel). It holds no password
+hash, key, token, Wi-Fi password or zone state.
+
+All routes need the administrator session and, for POST, the CSRF token; while
+no administrator password exists yet (first setup), they are open like
+`POST /api/config`.
+
+- `GET /api/admin/backup` downloads a backup of the current installation as an
+  attachment. `409 invalid_backup` while there is no configuration. The
+  download is recorded with the configuration revision.
+- `GET /api/admin/backup/status` returns `{available, last_download_at,
+  changed_since_download, safety_copy}`; `safety_copy` is `null` or
+  `{created_at, valid}`.
+- `POST /api/admin/backup/check` with `{"file": "<base64 of the file>"}` (at
+  most 1 MiB decoded) checks the whole file and writes nothing. A damaged,
+  foreign or incomplete file answers `400 invalid_backup`, one made by a newer
+  version `400 newer`, each with a message to show. On success:
+
+  ```json
+  {
+    "api_version": 1,
+    "token": "<opaque, valid 30 minutes for this session>",
+    "summary": {"name": "musicpi", "created_at": "2026-12-08T10:00:00Z", "rooms": ["Living Room"],
+                "sources": ["Radio"], "shortcuts": [], "controllers": [1], "channel": "stable",
+                "favorites": 3, "stations": [{"agent_id": "musicpi", "output_id": "radio1", "label": "Radio 1",
+                "station": "Hitradio Ö3"}], "installation_id": "…", "software_version": "1.0.0"},
+    "identity": {"backup": "…", "current": "…", "differs": true},
+    "changes": ["5 rooms instead of 6"],
+    "stations": {"agents": [...]},
+    "editor": {"...": "the GET /api/config payload, showing the backup's configuration"}
+  }
+  ```
+
+  `editor` keeps the saved file's `configuration.revision` and
+  `config_required`, so the restore stays a conditional save.
+- `GET /api/admin/backup/safety-copy` downloads the safety copy written before
+  the last restore on an installed Pi (`404` when there is none);
+  `POST /api/admin/backup/safety-copy/check` (body `{}`) checks it like an
+  upload, which is how "Undo the last restore" starts.
+
+**Restoring** is a configuration save: `POST /api/config` with the editor's
+payload, `X-Config-Revision`, and additionally `X-Restore-Token` (from the check)
+and, when `identity.differs`, `X-Restore-Identity: backup` (this Pi replaces the
+one in the backup and takes its installation ID) or `keep`. The payload is
+applied to the backup's configuration instead of the saved one, so fields the
+editor does not show come from the backup. On an installed Pi the save needs the
+password entered within the last few minutes (`403 reauthenticate`). In this
+order, before the configuration is written: the safety copy of the current state
+(failure: `500`, nothing restored), the release channel and the installation ID
+through the updater. The response is the usual editor payload plus
+`restore: {safety_copy, channel, installation_id, notes}`; `notes` lists what
+could not be changed. A token from another session or an expired one answers
+`409 invalid_backup`. Stations are not part of the save: the page sends them to
+the playback agents afterwards, as the guided setup does.
+
 ### POST /api/controller/{controllerId}/zone/{zoneNumber}/power
 
 Sets power for a single zone.
