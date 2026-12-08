@@ -43,7 +43,7 @@ it without a restart. Apps can then list the Pis on the network instead of askin
 
 The announcement is a hint, not proof: any device on the network can send one. Clients must still
 verify the Pi's certificate. The `id` only helps an app recognise its Pi after the address changed
-([the app finds its Pi](../plans/general_new_app-finds-its-pi.md)); the app reads it again over the
+([the app finds its Pi](../plans/general_open_app-finds-its-pi.md)); the app reads it again over the
 verified connection. The updater keeps the record in step with the ID it stores in
 `/var/lib/mpdrussoundpi-updater/installation.json`, also after a restore sets another ID. It contains no room names, versions or credentials. It is sent only on
 the interfaces above, and `--tags rollback` of the HTTPS play removes it.

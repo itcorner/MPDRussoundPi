@@ -165,13 +165,13 @@ host", 2026-12-08); the iOS simulator can.
 2. ~~Which answer carries the ID.~~ `GET /api/rooms`.
 3. ~~Two Pis restored from the same backup.~~ The restore asks "Which Pi is
    this?" whenever the backup's ID differs from this Pi's
-   ([backup and restore](./general_new_backup-and-restore.md#the-restore-workflow)).
+   ([backup and restore](./general_open_backup-and-restore.md#the-restore-workflow)).
 4. **How long to wait** before searching, and how often to search again, to
    balance a quick return against the phone's battery.
 
 ## Related
 
-- [Backup and restore of an installation](./general_new_backup-and-restore.md)
+- [Backup and restore of an installation](./general_open_backup-and-restore.md)
 - [Moving the installation to another network](./general_open_network-relocation.md)
 - [HTTPS for the web UI](../documentation/web-ui-https.md)
 - [Reliable `musicpi.local`](../documentation/mdns-hostname.md)

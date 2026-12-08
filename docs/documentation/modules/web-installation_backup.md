@@ -3,7 +3,7 @@
 ## Documentation
 
 The backup file of an installation
-([backup and restore](../../plans/general_new_backup-and-restore.md)): `build`
+([backup and restore](../../plans/general_open_backup-and-restore.md)): `build`
 writes the zip archive (manifest with sizes and SHA-256 checksums, the
 configuration in its schema version, the stations and the release channel),
 `read` checks one completely and returns a `Backup` or raises `BackupError`

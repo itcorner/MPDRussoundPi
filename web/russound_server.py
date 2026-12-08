@@ -172,7 +172,7 @@ def _connection_socket_options(tcp_user_timeout_seconds: int) -> list[tuple[int,
 
 # Host facts from the updater (installer plan, H1): same cadence and staleness as the agent poll.
 UPDATER_HOST_POLL_SECONDS = 10.0
-# The installation ID (docs/plans/general_new_app-finds-its-pi.md) changes only with a restore, which
+# The installation ID (docs/plans/general_open_app-finds-its-pi.md) changes only with a restore, which
 # updates the cache itself; the poll only catches up after the updater was unreachable.
 RESTORE_TOKEN_HEADER = "X-Restore-Token"
 RESTORE_IDENTITY_HEADER = "X-Restore-Identity"
@@ -217,7 +217,7 @@ class RussoundHTTPServer:
         self._max_event_streams = max_event_streams
         self._event_stream_max_seconds = EVENT_STREAM_MAX_SECONDS
         self.controller = RussoundController(config_path, state_path)
-        # Backups and restores (docs/plans/general_new_backup-and-restore.md): the safety copy and the
+        # Backups and restores (docs/plans/general_open_backup-and-restore.md): the safety copy and the
         # download record live next to the state, in the data directory.
         self.backups = BackupService(Path(state_path).parent / "backups" if state_path else None)
         self._state_payload = self.controller.build_view_payload(refresh_backend=False)
@@ -791,7 +791,7 @@ class RussoundHTTPServer:
                 response_payload = {**response_payload, "restore": restore["result"]}
             return self._no_store(jsonify(self._with_playback_editor(response_payload)))
 
-        # Backup and restore (docs/plans/general_new_backup-and-restore.md). The file holds no secrets,
+        # Backup and restore (docs/plans/general_open_backup-and-restore.md). The file holds no secrets,
         # so downloading needs the administrator but not the password again; the restore itself is a
         # configuration save (above) and asks for it on an installed Pi.
         @app.get("/api/admin/backup/status")

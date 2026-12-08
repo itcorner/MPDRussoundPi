@@ -1,6 +1,6 @@
 """Backup file of an installation: build it, and check one completely before a restore.
 
-See docs/plans/general_new_backup-and-restore.md. A backup is a zip archive with
+See docs/plans/general_open_backup-and-restore.md. A backup is a zip archive with
 
 - ``manifest.json``: format and version, the software version and time it was made,
   the Pi's name, the installation ID and, per member, its size, SHA-256 and the

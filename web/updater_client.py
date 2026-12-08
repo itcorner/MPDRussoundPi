@@ -179,7 +179,7 @@ def sanitize_status(value: dict[str, Any], *, include_review: bool) -> dict[str,
         "candidate_version": _release(value.get("candidate_version")),
         # docs/plans/general_done_release-channels.md: stable releases or development builds.
         "channel": value.get("channel") if value.get("channel") in ("stable", "development") else None,
-        # docs/plans/general_new_app-finds-its-pi.md: which installation this is (not secret).
+        # docs/plans/general_open_app-finds-its-pi.md: which installation this is (not secret).
         "installation_id": value.get("installation_id") if isinstance(value.get("installation_id"), str)
         and INSTALLATION_ID.fullmatch(value["installation_id"]) else None,
         "error": _text(value.get("error")),

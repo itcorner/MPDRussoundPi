@@ -259,7 +259,7 @@ class Updater:
         self._target = target or (lambda: StateStore().status())
         self._target_schemas = target_schemas or self._target_schemas_registry
         self.channel_path = channel_path or state_path.parent / "channel.json"
-        # The installation ID (docs/plans/general_new_app-finds-its-pi.md), next to the channel.
+        # The installation ID (docs/plans/general_open_app-finds-its-pi.md), next to the channel.
         self.identity_path = identity_path or state_path.parent / "installation.json"
         self.announcement = announcement  # None: no announcement to keep in step (tests, other hosts)
         self._installation_id: str | None = None

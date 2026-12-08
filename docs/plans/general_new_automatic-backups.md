@@ -2,7 +2,7 @@
 
 Status: **new** (2026-12-08): planned for after 1.0.0 (*decided* by the owner);
 the target for copies off the Pi is not decided. Builds on
-[backup and restore](./general_new_backup-and-restore.md), which brings the
+[backup and restore](./general_open_backup-and-restore.md), which brings the
 backup file, the manual download, both restores and one safety copy before a
 restore in `v1.0.0-rc.5`.
 
@@ -21,7 +21,7 @@ solve different problems.
 ### 1. Snapshots on the Pi
 
 - The Pi writes a backup file, in the format of
-  [backup and restore](./general_new_backup-and-restore.md#backup-file), after
+  [backup and restore](./general_open_backup-and-restore.md#backup-file), after
   every saved configuration change. The last 10 are kept (*to decide*: number,
   or age).
 - The safety copy before a restore becomes one of them, so there is a single
@@ -61,5 +61,5 @@ That needs a decision, not an assumption.
 
 ## Related
 
-- [Backup and restore of an installation](./general_new_backup-and-restore.md)
-- [The phone app finds its Pi again](./general_new_app-finds-its-pi.md)
+- [Backup and restore of an installation](./general_open_backup-and-restore.md)
+- [The phone app finds its Pi again](./general_open_app-finds-its-pi.md)

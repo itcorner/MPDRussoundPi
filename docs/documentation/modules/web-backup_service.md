@@ -3,7 +3,7 @@
 ## Documentation
 
 Backups and restores for the web application
-([backup and restore](../../plans/general_new_backup-and-restore.md)).
+([backup and restore](../../plans/general_open_backup-and-restore.md)).
 `BackupService` keeps a checked backup between the check and the save (one per
 administrator session, for 30 minutes), writes the single safety copy before a
 restore on an installed Pi (`<data>/backups/before-restore.musicpi-backup`) and

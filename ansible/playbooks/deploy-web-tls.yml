@@ -313,7 +313,7 @@
       when: web_tls_start | bool
 
     # The updater creates the ID on its first start and keeps the announcement in step after a
-    # restore (docs/plans/general_new_app-finds-its-pi.md); this play only carries over the current one.
+    # restore (docs/plans/general_open_app-finds-its-pi.md); this play only carries over the current one.
     - name: Read the installation ID, if the updater created one
       ansible.builtin.slurp:
         src: "{{ web_tls_installation_file }}"

@@ -1,4 +1,4 @@
-"""Backups and restores for the web application (docs/plans/general_new_backup-and-restore.md).
+"""Backups and restores for the web application (docs/plans/general_open_backup-and-restore.md).
 
 The routes in :mod:`web.russound_server` call this module. It keeps
 

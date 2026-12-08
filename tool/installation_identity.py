@@ -1,10 +1,10 @@
 """The installation ID: which installation this is, for apps that look for it again.
 
-See docs/plans/general_new_app-finds-its-pi.md. 128 random bits as 32 lowercase hex
+See docs/plans/general_open_app-finds-its-pi.md. 128 random bits as 32 lowercase hex
 characters, created once and kept in the updater's state directory next to the
 chosen channel. It is not secret: it identifies, it does not prove anything. Trust
 stays with the web CA, whose key never leaves the Pi. A restore from a backup may set
-the ID of the installation it replaces (docs/plans/general_new_backup-and-restore.md).
+the ID of the installation it replaces (docs/plans/general_open_backup-and-restore.md).
 
 The network announcement (``/etc/avahi/services/mpdrussoundpi.service``, written by
 ``deploy-web-tls.yml``) carries the ID as a TXT record ``id=…``. When the ID changes,

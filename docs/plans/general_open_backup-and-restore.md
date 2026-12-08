@@ -33,7 +33,7 @@ and the identity apps know it by. No SSH, no controller, no files edited by hand
 | Data | Where (Pi defaults) | In the backup? |
 |---|---|---|
 | Web configuration: controllers, zones, sources, shortcuts | web data, `config/russound_config.json` | **yes** |
-| Installation ID ([the app finds its Pi](./general_new_app-finds-its-pi.md)) | web data, file to be decided there | **yes**: it is the identity |
+| Installation ID ([the app finds its Pi](./general_open_app-finds-its-pi.md)) | web data, file to be decided there | **yes**: it is the identity |
 | Zone state (power, source, volume) | web data, `data/russound_state.json` | **no** (*decided*): the controller holds the real state, and old values could switch rooms on |
 | Radio stations: the agent's favorites and each output's chosen station | audio user's home, `.config/mpdrussoundpi/config.json` and `.local/state/mpdrussoundpi/playback.json` (*to verify* which file holds what) | **yes**, through the agent (see design) |
 | Administrator password | scrypt hash, `/run/secrets/russound-admin.scrypt` or the override next to the state | **no**: chosen again in the restore (below) |
@@ -124,7 +124,7 @@ through the same validation and the same save as a hand-made configuration.
      treat it as the same Pi;
    - "Keep this Pi separate": keep its own ID, so two Pis never share one. This
      answers open question 3 of
-     [the app finds its Pi](./general_new_app-finds-its-pi.md#open-questions).
+     [the app finds its Pi](./general_open_app-finds-its-pi.md#open-questions).
 4. **Check before saving.** The step "Review and save" with everything filled
    in. "Back" walks through the normal steps, all filled in from the backup,
    to change something first. That matters most for the Connection step: new
@@ -270,7 +270,7 @@ step. It is noted here as a possible extension, not planned.
 
 - [Automatic backups](./general_new_automatic-backups.md): snapshots and copies
   off the Pi, after 1.0.0.
-- [The phone app finds its Pi again](./general_new_app-finds-its-pi.md): the
+- [The phone app finds its Pi again](./general_open_app-finds-its-pi.md): the
   installation ID this plan backs up.
 - [Guided first-time setup](./general_open_guided-first-time-setup.md): where the
   restore starts.

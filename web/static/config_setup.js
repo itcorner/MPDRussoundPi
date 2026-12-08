@@ -398,7 +398,7 @@ function setupResults(overview, savedAt) {
 }
 
 // ---------------------------------------------------------------- restore from a backup
-// docs/plans/general_new_backup-and-restore.md: one workflow for a new card and an installed Pi.
+// docs/plans/general_open_backup-and-restore.md: one workflow for a new card and an installed Pi.
 // The backup is checked by the Pi, shown, loaded into the editor and saved with the editor's own
 // save; afterwards its stations go to the playback agents like the setup's chosen stations.
 

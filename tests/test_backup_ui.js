@@ -1,4 +1,4 @@
-// Backup and restore in the web UI (docs/plans/general_new_backup-and-restore.md): the Status page
+// Backup and restore in the web UI (docs/plans/general_open_backup-and-restore.md): the Status page
 // panel (web/static/backup.js) and the restore in the guided setup (web/static/config_setup.js).
 const assert = require("node:assert/strict");
 const test = require("node:test");

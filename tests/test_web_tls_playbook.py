@@ -79,7 +79,7 @@ class WebTlsTemplateTests(unittest.TestCase):
         self.assertEqual(service(), ("_mpdrussoundpi._tcp", "443", ["txtvers=1", "url=https://musicpi.local"]))
         self.assertEqual(service(web_tls_https_port=8443),
                          ("_mpdrussoundpi._tcp", "8443", ["txtvers=1", "url=https://musicpi.local:8443"]))
-        # The installation ID (docs/plans/general_new_app-finds-its-pi.md) right after txtvers, only when valid.
+        # The installation ID (docs/plans/general_open_app-finds-its-pi.md) right after txtvers, only when valid.
         identity = "0123456789abcdef0123456789abcdef"
         self.assertEqual(service(web_tls_installation_id=identity),
                          ("_mpdrussoundpi._tcp", "443", ["txtvers=1", f"id={identity}", "url=https://musicpi.local"]))
