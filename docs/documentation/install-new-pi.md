@@ -188,7 +188,8 @@ The installer ends with the address and the command to reset the admin password 
    radio station each playback output starts with (or skip it and choose later
    on the Playback page), review and save. Nothing plays before that. Until it
    is saved, **Shut down the Pi** at the bottom of each step powers the Pi off
-   safely (before the password step for anyone, afterwards as administrator). The last step shows what the Pi observed since saving: gateway,
+   safely (before the password step for anyone; afterwards it asks for the
+   administrator password first). The last step shows what the Pi observed since saving: gateway,
    controller, playback agent and audio readiness, each with its age.
 3. Check the update channel on the Status page. To run the setup again later,
    sign in (admin mode) and use **Run the guided setup again** at the bottom

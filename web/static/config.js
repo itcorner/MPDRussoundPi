@@ -546,7 +546,7 @@ const configSignIn = document.getElementById("configSignIn");
 
 function editorControls() {
   return Array.from(document.querySelectorAll("main input, main select, main textarea, main button"))
-    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note, .setup-nav, .setup-password"));
+    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note, .setup-nav, .setup-password, .setup-power"));
 }
 
 function applyEditLock() {
