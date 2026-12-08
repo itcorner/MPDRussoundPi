@@ -698,9 +698,12 @@ def _timestamp() -> str:
 
 
 def _meaningful_snapshot(snapshot: Any) -> Any:
+    # bitrate_kbps: streams with a variable bitrate report a new value at almost
+    # every poll, which made every client reload the playback every 2 seconds.
     volatile_fields = {
         "age_ms",
         "attempted_at",
+        "bitrate_kbps",
         "elapsed_seconds",
         "observed_at",
         "revision",
