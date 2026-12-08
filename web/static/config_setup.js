@@ -273,11 +273,12 @@ function setupReview(model, baseline) {
   if (model.restore) sections.push({ title: "Radio stations (from the backup)", lines: restoreStationLines(model.restore.summary) });
 
   const impact = [];
+  const restoreImpact = [];
   if (model.restore) {
     const summary = model.restore.summary || {};
-    impact.push(`Restores the backup of ${summary.name || "this Pi"} from ${backupWhen(summary.created_at)}.`);
-    if (!baseline.firstSetup) impact.push("Keeps a copy of the current state first, so the restore can be undone on the System page.");
-    if (model.restore.identity === "backup") impact.push("This Pi takes over the identity of the Pi in the backup.");
+    restoreImpact.push(`Restores the backup of ${summary.name || "this Pi"} from ${backupWhen(summary.created_at)}.`);
+    if (!baseline.firstSetup) restoreImpact.push("Keeps a copy of the current state first, so the restore can be undone on the System page.");
+    if (model.restore.identity === "backup") restoreImpact.push("This Pi takes over the identity of the Pi in the backup.");
   }
   if (baseline.firstSetup) {
     impact.push("Creates the configuration. The web app then connects to the controller and reads the zones' status.");
@@ -299,7 +300,12 @@ function setupReview(model, baseline) {
         impact.push(`Shortcut "${shortcut.name || shortcut.id}" refers to a zone or input that is no longer enabled.`);
       }
     }
-    if (!impact.length) {
+    if (!impact.length && model.restore) {
+      // A restore always saves, so the editor counts it as a change; say what it really does.
+      impact.push(model.restore.identical && !model.dirtyEdits
+        ? "The configuration in the backup is the same as now: it stays as it is, and the backup's radio stations are selected again."
+        : "Replaces the current configuration with the one above; nothing is removed and the connection stays as it is.");
+    } else if (!impact.length) {
       // Names, visibility, poll interval or mappings only: nothing is removed and nothing reconnects.
       impact.push(model.dirty ? "Saves the changes above; nothing is removed and the connection stays as it is."
         : "No changes: the saved configuration stays as it is.");
@@ -314,7 +320,7 @@ function setupReview(model, baseline) {
   if (starting.length) {
     impact.push(`After saving, the chosen stations start on ${starting.map((output) => output.label).join(", ")}.`);
   }
-  return { sections, impact };
+  return { sections, impact: [...restoreImpact, ...impact] };
 }
 
 // Results after saving (I6): saved, gateway reachable, controller responding, playback agent and
@@ -590,7 +596,9 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
     dirty: hasUnsavedChanges,
     password: passwordFields(),
     stations: restore ? null : stations,
-    restore: restore?.check ? { summary: restore.check.summary,
+    // Edits made in the steps after the backup was loaded (the editor's baseline is the backup then).
+    dirtyEdits: typeof hasFieldChanges === "function" ? hasFieldChanges() : true,
+    restore: restore?.check ? { summary: restore.check.summary, identical: Boolean(restore.check.identical),
       identity: restore.check.identity?.differs ? identityChoice() : null } : null,
   });
 

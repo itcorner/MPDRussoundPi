@@ -92,6 +92,13 @@ test("the review names the backup and the safety copy, and the results the certi
   assert.match(installed.impact.join(" "), /takes over the identity/);
   assert.ok(installed.sections.some((section) => section.title === "Radio stations (from the backup)"));
   assert.doesNotMatch(setupReview(model, { firstSetup: true }).impact.join(" "), /Keeps a copy/);
+  assert.match(installed.impact.join(" "), /Replaces the current configuration/);
+
+  // A backup equal to the saved configuration: said plainly, unless it was edited in the steps.
+  const same = { ...model, restore: { ...model.restore, identical: true }, dirtyEdits: false };
+  const baseline = { firstSetup: false, fields: model.fields, zones: [], sources: [] };
+  assert.match(setupReview(same, baseline).impact.join(" "), /the same as now/);
+  assert.doesNotMatch(setupReview({ ...same, dirtyEdits: true }, baseline).impact.join(" "), /the same as now/);
 
   const fresh = restoreResults({ safety_copy: false, notes: [] }, CHECK, true);
   assert.deepEqual(fresh.map((row) => [row.id, row.state]), [["restore", "pass"], ["certificate", "info"]]);

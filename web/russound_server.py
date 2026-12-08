@@ -1393,13 +1393,13 @@ class RussoundHTTPServer:
         with self.state_lock:
             editor = self.controller.build_config_editor_payload(draft=backup.config)
             saved = self.controller.load_config()
-        changes = _backup_changes(saved, backup.config)
+        changes, identical = _backup_changes(saved, backup.config)
         return self._no_store(jsonify({
             "api_version": 1, "token": token, "summary": backup.summary(),
             "identity": {"backup": backup.installation_id, "current": current_id,
                          # Asked only when both are known and differ (replacing another Pi or not).
                          "differs": bool(backup.installation_id and current_id and backup.installation_id != current_id)},
-            "stations": backup.stations, "changes": changes,
+            "stations": backup.stations, "changes": changes, "identical": identical,
             "editor": self._with_playback_editor(editor),
         }))
 
@@ -2106,10 +2106,16 @@ def _env_int(name: str, default: int) -> int:
 
 
 
-def _backup_changes(saved: dict[str, Any] | None, restored: dict[str, Any]) -> list[str]:
-    """What a restore changes compared with the saved configuration, in short sentences."""
+def _backup_changes(saved: dict[str, Any] | None, restored: dict[str, Any]) -> tuple[list[str], bool]:
+    """What a restore changes compared with the saved configuration, and whether nothing differs at all.
+
+    The whole configuration is compared, so "the same as now" is only said when it is; the sentences name
+    the differences people notice first.
+    """
     if saved is None:
-        return []
+        return [], False
+    if dataschema.stamp("config", saved) == dataschema.stamp("config", restored):
+        return ["The same configuration as now"], True
     lines = []
     for key, label in (("zones", "rooms"), ("inputs", "sources"), ("shortcuts", "shortcuts"), ("controllers", "controllers")):
         before = [item for item in saved.get(key, []) if isinstance(item, dict)]
@@ -2122,7 +2128,10 @@ def _backup_changes(saved: dict[str, Any] | None, restored: dict[str, Any]) -> l
                 lines.append(f"{renamed} {label} renamed" if renamed > 1 else f"1 of the {label} renamed")
     if (saved.get("backend") or {}) != (restored.get("backend") or {}):
         lines.append("Another connection to the controller")
-    return lines or ["The same rooms and sources as now"]
+    if not lines:
+        lines.append("Other settings differ, for example which rooms show on the Rooms page, stream mappings or notes")
+    return lines, False
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Serve the Russound web controller")
