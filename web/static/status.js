@@ -620,8 +620,12 @@ function renderPartsTable(box, available) {
   const offered = updateAvailableVersion();
   const installed = updates && updates.installed ? shortVersion(updates.installed.version) : "–";
   const newest = available ? shortVersion(available.version) : installed;
+  // Nothing offered, but the channel's newest version is another one: this Pi runs a newer build (a
+  // release candidate or development build on Stable), like tooling and audio in the rows above.
+  const ahead = Boolean(available && updates && updates.installed && available.version !== updates.installed.version);
   const [badge, level, note] = failed ? ["Update failed", "problem", "Retry it below, or restore the backup"]
-    : offered ? ["Changed", "warning", "The web app restarts for about a minute"] : ["Up to date", "ok", "Nothing to do"];
+    : offered ? ["Changed", "warning", "The web app restarts for about a minute"]
+      : ahead ? ["Newer installed", "ok", "Waits for a release that contains it"] : ["Up to date", "ok", "Nothing to do"];
   const row = guidedRow(table, "Web app and gateway", "Docker images web and ser2net", installed, newest, badge, level, note);
   const link = offered ? dockerHubLink(offered) : null;
   if (link) {
