@@ -304,7 +304,32 @@
         - web_tls_start | bool
         - not ansible_check_mode
 
+    # ------------------------------------------------------------ announcing (DNS-SD)
+
+    - name: Check whether Avahi is installed
+      ansible.builtin.stat:
+        path: "{{ web_tls_avahi_service | dirname }}"
+      register: web_tls_avahi
+      when: web_tls_start | bool
+
+    - name: Announce the web UI on the network, now that it answers
+      ansible.builtin.template:
+        src: ../templates/web-avahi.service.j2
+        dest: "{{ web_tls_avahi_service }}"
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - web_tls_start | bool
+        - web_tls_avahi.stat.isdir | default(false)
+
     # ------------------------------------------------------------ rollback (--tags rollback)
+
+    - name: Stop announcing the web UI
+      ansible.builtin.file:
+        path: "{{ web_tls_avahi_service }}"
+        state: absent
+      tags: [never, rollback]
 
     - name: Stop the web proxy and the renewal timer
       ansible.builtin.systemd_service:

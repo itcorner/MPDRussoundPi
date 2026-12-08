@@ -29,4 +29,6 @@ web_tls_tool: /usr/local/lib/mpdrussoundpi/web_tls.py
 web_tls_caddy_binary: /usr/bin/caddy
 web_tls_caddyfile: /etc/caddy/mpdrussoundpi-web.Caddyfile
 web_tls_unit: mpdrussoundpi-web-proxy
+# Announces the web UI to apps on the network; Avahi picks up changes to this file by itself.
+web_tls_avahi_service: /etc/avahi/services/mpdrussoundpi.service
 web_tls_renew_unit: mpdrussoundpi-web-tls-renew
