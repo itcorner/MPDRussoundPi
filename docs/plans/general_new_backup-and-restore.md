@@ -1,7 +1,8 @@
 # Backup and restore of an installation
 
-Status: **new** (2026-12-08): draft; the points marked *decided* were decided
-by the owner. Target (*decided*): making a backup by hand, the restore in the
+Status: **open** (2026-12-08): implemented on `feature/installation-id-and-backup`
+(API, Status panel, restore in the guided setup), not yet accepted on a Pi; the
+points marked *decided* were decided by the owner. Target (*decided*): making a backup by hand, the restore in the
 first-time setup and the restore on an installed Pi, all before
 `v1.0.0-rc.5`, with one safety copy before each restore on an installed Pi.
 Automatic backups come after 1.0.0, in their own plan:
@@ -132,10 +133,19 @@ through the same validation and the same save as a hand-made configuration.
 5. **Save.** In this order, so that an interruption leaves a state the
    workflow can simply start again from:
    1. on an installed Pi, the safety copy of the current state (below);
-   2. stations to the playback agent, release channel, installation ID (each
-      on its own, repeating one does no harm);
-   3. the configuration, last. Until it is saved, a new Pi stays in setup
-      mode, so an interrupted restore on a new card just shows the setup again.
+   2. release channel, installation ID (each on its own, repeating one does
+      no harm);
+   3. the configuration. Until it is saved, a new Pi stays in setup mode, so
+      an interrupted restore on a new card just shows the setup again;
+   4. *as implemented:* the stations, afterwards, from the page, exactly like
+      the guided setup's chosen stations (missing TuneIn favorites first,
+      then each output's station). They are independent of the configuration;
+      an interruption leaves them to choose on the Playback page, and the
+      results say which were not restored.
+
+   *As implemented*, steps 1 to 3 are one request: the editor's own
+   `POST /api/config`, with the checked backup's token and the identity
+   choice in headers ([web/API.md](../../web/API.md#backup-and-restore)).
 6. **Results**, the guided setup's results page: what was restored, what was
    skipped (for example stations when no playback agent is configured), a
    controller that does not answer, and the note that browsers and phones have
@@ -197,18 +207,15 @@ replaces it.
 
 ### Pieces outside the web container
 
-- **Stations.** The web application cannot write the agent's files. Proposed:
-  restore them through the agent's API (favorites and each output's station),
-  the same path the guided setup uses. To check: whether the API covers
-  everything the files hold.
-- **Announcement.** The installation ID is in the Avahi file, which a play
-  writes. A restore changes the ID without any play running. Proposed: a small
-  host-side systemd path unit, installed by `deploy-web-tls.yml`, that watches
-  the ID file and rewrites `/etc/avahi/services/mpdrussoundpi.service` from it.
-  The alternative is that the root updater service writes it. Whichever is
-  chosen, the
-  [app plan's open question 1](./general_new_app-finds-its-pi.md#open-questions)
-  follows it.
+- **Stations.** Restored through the agents' API (*implemented*): TuneIn
+  favorites with `add_favorite`, each output's station with
+  `set_tunein_station` (or `select_favorite` for a favorite this Pi has).
+  Favorites of type `url` come from the agent's `config.json`, which the
+  installer writes; the API cannot add them, so an output that played one is
+  listed as "not restored" when this Pi lacks it.
+- **Announcement.** *Implemented:* the updater, which keeps the installation ID,
+  rewrites the `id=` record in the Avahi file when the ID changes. No host-side
+  path unit is needed.
 
 ### The CA (*decided*, 2026-12-08)
 
@@ -218,26 +225,26 @@ step. It is noted here as a possible extension, not planned.
 
 ## Steps
 
-- [ ] Verify the table: which agent file holds the favorites and the chosen
-      stations, whether the agent API can restore them, the web data paths on
-      the host.
+- [x] Verify the table: favorites and chosen stations are read from the
+      playback snapshot and written back through the agents' API.
 - [x] Decided 2026-12-08: zone state out, release channel in, checksums per
       member; the download and both restores (new card, installed Pi) for rc.5.
 - [x] Decided 2026-12-08: one safety copy before a restore for rc.5; snapshots
       and copies off the Pi after 1.0.0 in
       [automatic backups](./general_new_automatic-backups.md).
-- [ ] Backup format and its reader and writer in one module, with tests (also
+- [x] Backup format and its reader and writer in one module, with tests (also
       for a damaged, a newer-schema and an older-schema file).
-- [ ] `GET /api/admin/backup` (download), the "Backup and restore" panel, and
+- [x] `GET /api/admin/backup` (download), the "Backup and restore" panel, and
       renaming "Restore backup" to "Undo a failed update".
-- [ ] The restore workflow on `/setup`: loading a checked backup into the
+- [x] The restore workflow on `/setup`: loading a checked backup into the
       editor model, the identity question, the save order, the results page;
       both entry points (welcome step, Status panel) and the re-entered
       password on an installed Pi.
-- [ ] The safety copy before a restore, with "Undo the last restore" and
+- [x] The safety copy before a restore, with "Undo the last restore" and
       "Download" in the panel.
-- [ ] Announcement follows the ID (host path unit or updater).
-- [ ] Documentation: a user guide for "Back up and restore", [web/API.md](../../web/API.md).
+- [x] Announcement follows the ID (the updater).
+- [x] [web/API.md](../../web/API.md#backup-and-restore) and the module pages.
+- [ ] A user guide for "Back up and restore".
 - [ ] Acceptance (below), then rename this plan to `done`.
 
 ## Acceptance

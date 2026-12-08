@@ -1,6 +1,6 @@
 # The phone app finds its Pi again
 
-Status: **new** (2026-12-08): decided, not started. Covers the Pi (an installation
+Status: **open** (2026-12-08): the Pi side is implemented on `feature/installation-id-and-backup`; the app side is in progress. Covers the Pi (an installation
 ID in the announcement and the API) and the MusicPi phone app (finding the Pi again
 after its address changed).
 
@@ -80,15 +80,22 @@ What the app does:
    characters. Created once, when missing, and never changed by updates,
    configuration changes or the certificate renewal. Not secret, not editable on
    the page. Deleting the file creates a new ID (a new identity for every app).
-   - It lives in the web data directory, so that update backups, the restore
-     and any later off-Pi backup carry it without extra work. Which file and
-     who creates it: see open questions.
+   - *Implemented:* the updater service creates it on its first start and keeps
+     it in `/var/lib/mpdrussoundpi-updater/installation.json`, next to the
+     release channel (`tool/installation_identity.py`). The updater runs as root
+     on the host and is delivered by page updates, so installed Pis get it
+     without an installer run. Backups carry it through the web application,
+     which asks the updater; a restore sets it through the updater's `identity`
+     operation.
 2. **Announcement.** One more TXT record, `id=<installation ID>`. `txtvers` stays
    `1`, because the record is only added: apps that do not know it ignore it.
+   *Implemented:* the updater writes the record into the Avahi file at its start
+   and whenever the ID changes; `deploy-web-tls.yml` carries over an existing ID
+   when it writes the file again.
 3. **API.** The installation ID in an answer the app already reads over the
    checked connection, proposed as a top-level field `installation_id` in the
    Rooms snapshot (`GET /api/rooms`, [web/API.md](../../web/API.md)). Documented
-   as public, like the snapshot.
+   as public, like the snapshot. *Implemented*, `null` without an updater.
 4. **No CA in backups.** Unchanged: the CA key stays on the Pi. A future off-Pi
    backup carries the ID and the configuration, not the CA. An opt-in, password
    encrypted CA backup (so that browsers and phones need not trust a new CA after
@@ -121,11 +128,11 @@ What the app does:
 
 ## Steps
 
-- [ ] Pi: settle the open questions below (file, creator, API field).
-- [ ] Pi: create the installation ID, read it in the web application, add
+- [x] Pi: settle the open questions below (file, creator, API field).
+- [x] Pi: create the installation ID, read it in the web application, add
       `installation_id` to the Rooms snapshot, with tests and
       [web/API.md](../../web/API.md).
-- [ ] Pi: `id=` in `ansible/templates/web-avahi.service.j2`, with the playbook
+- [x] Pi: `id=` in `ansible/templates/web-avahi.service.j2`, with the playbook
       test, [mdns-hostname.md](../documentation/mdns-hostname.md) and
       [web-ui-https.md](../documentation/web-ui-https.md).
 - [ ] App: save the ID, prefer the name, keep the CA per Pi.
@@ -151,22 +158,14 @@ host", 2026-12-08); the iOS simulator can.
 
 ## Open questions
 
-1. **Where the ID lives and who creates it.** The announcement is written on the
-   host by `deploy-web-tls.yml`, the API answer comes from the web container.
-   Proposal: the play creates the file in the web data directory when missing
-   and writes the same value into the announcement; the web application only
-   reads it. To check: the data directory's path on the host, that update
-   backups and the restore include the file, and the
-   [schema version](./general_done_persisted-data-schema-version.md) rules for a
-   new file. A [restore](./general_new_backup-and-restore.md) changes the ID
-   without any play running, so the announcement has to follow the file on its
-   own (proposed there: a host-side path unit).
-2. **Which answer carries the ID.** `GET /api/rooms` (read by the app anyway) or
-   `/status`; and whether the trust page's `status.json` should show it too.
-3. **Two Pis restored from the same backup** would share an ID. Proposed in
-   [backup and restore](./general_new_backup-and-restore.md#the-restore-workflow):
-   the restore asks whether the Pi replaces the old one (keeps the ID) or is an
-   additional one (gets a new ID).
+1. ~~Where the ID lives and who creates it.~~ Decided while implementing
+   (2026-12-08): the updater, see "Design: Pi". This replaces the earlier
+   proposals (a file in the web data directory, a host-side path unit for the
+   announcement).
+2. ~~Which answer carries the ID.~~ `GET /api/rooms`.
+3. ~~Two Pis restored from the same backup.~~ The restore asks "Which Pi is
+   this?" whenever the backup's ID differs from this Pi's
+   ([backup and restore](./general_new_backup-and-restore.md#the-restore-workflow)).
 4. **How long to wait** before searching, and how often to search again, to
    balance a quick return against the phone's battery.
 
