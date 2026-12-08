@@ -117,7 +117,7 @@ The installer prints one line per step:
 | 2. Trusted tooling | Copies the deployment tools to `/opt/mpdrussoundpi-deploy` | 1–2 min |
 | 3. mDNS name | Makes `musicpi.local` reliable | seconds |
 | 4. HTTPS | Creates the Pi's own certificate authority and certificate, starts the HTTPS proxy, copies the CA certificate to the Pi's folder | 1 min |
-| 5. Updater | Installs the service behind updates from the Status page and the daily security updates | 1 min |
+| 5. Updater | Installs the service behind updates from the System page and the daily security updates | 1 min |
 | 6. Data and checks | Creates the data folders (without a web configuration: the browser sets it up), renders the container setup, checks the Pi read-only (including the USB serial adapter) | 1 min |
 | 7. First deploy | Shows the plan and approves it when it is exactly as expected (below) | 2–5 min |
 | 8. HTTPS check | Checks the web app through the HTTPS proxy | seconds |
@@ -143,7 +143,7 @@ installation must look like, and prints "Approved automatically: …":
 The plan stays in the Pi's `evidence/` folder, and the approval is bound to
 its digest. If anything differs, the installer lists what and asks you to type
 `approve <operation-id>`, as it does for every step with `--review`. Updates
-from the Status page and the manual operator commands always ask. What to look
+from the System page and the manual operator commands always ask. What to look
 for when you approve yourself:
 
 #### The first deploy
@@ -191,7 +191,7 @@ The installer ends with the address and the command to reset the admin password 
    safely (before the password step for anyone; afterwards it asks for the
    administrator password first). The last step shows what the Pi observed since saving: gateway,
    controller, playback agent and audio readiness, each with its age.
-3. Check the update channel on the Status page. To run the setup again later,
+3. Check the update channel on the System page. To run the setup again later,
    sign in (admin mode) and use **Run the guided setup again** at the bottom
    of the configuration page; guests do not see the link.
 
@@ -207,7 +207,7 @@ The installer ends with the address and the command to reset the admin password 
    from an earlier Pi, put it into `~/.config/russound/musicpi/russound_config.json`
    before you start the installer; an existing configuration on the Pi is kept.
 
-Later updates of the app and of the Pi's packages come from the Status page.
+Later updates of the app and of the Pi's packages come from the System page.
 
 ## 7. On site: join another Wi-Fi network
 
@@ -324,7 +324,7 @@ It writes a second Compose input on the Pi next to the first
 (`russound-compose-playback.json`, the first one stays). `target.json` in the
 Pi's folder points to the new input and now requires the playback check. The
 previous copy is kept as `target.json.before-playback`. The updater gets the
-new `target.json` too, so updates from the Status page keep the connection.
+new `target.json` too, so updates from the System page keep the connection.
 Then the usual deploy review starts with the running images; it names the
 change ("connects the web app to the playback agent musicpi at
 https://mpdrussoundpi-agent:8443"). Approve it like the first deploy. The web app
@@ -361,7 +361,7 @@ where it stopped and skips what is done.
 | "The clock is not synchronised yet" | Wait a minute after boot (network time) |
 | "At least 4 GB must be free" | Use a larger SD card |
 | "supports Raspberry Pi OS Lite (64-bit) based on Debian 13 only" | Flash the image from step 2 |
-| "This Pi already has an MPDRussoundPi installation" | The installer is for new cards; update an installed Pi from the Status page |
+| "This Pi already has an MPDRussoundPi installation" | The installer is for new cards; update an installed Pi from the System page |
 | "Docker's key has fingerprint …" | Stop and report it: the downloaded key is not Docker's |
 | Preflight fails ("serial", "device") | Plug in the USB serial adapter, check `ls -l /dev/ttyUSB0` on the Pi |
 | "tool/ or ansible/ has local changes" / "is not pushed" | Commit and push, or check out the unchanged commit |

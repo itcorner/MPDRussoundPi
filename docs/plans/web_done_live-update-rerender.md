@@ -68,7 +68,7 @@ unchanged, so the problem only shows when playback data really changes
 sound sliders once and skips updating the focused element. Good reference
 pattern. (`renderEditor` rebuilds everything, but only on load/save.)
 
-### Status page — `web/static/status.js`
+### System page — `web/static/status.js`
 
 Display-only lists/tables are rebuilt; no form controls. Only side effect: text
 selection is lost on update. Out of scope.

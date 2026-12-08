@@ -248,7 +248,7 @@
     # then returns 502, which still proves the certificate, the CA and the listener.
     - name: Check whether the web app answers on its loopback port
       ansible.builtin.uri:
-        url: "http://127.0.0.1:{{ web_tls_upstream_port }}/status"
+        url: "http://127.0.0.1:{{ web_tls_upstream_port }}/system"
         status_code: 200
       register: web_tls_upstream
       failed_when: false
@@ -258,7 +258,7 @@
 
     - name: Verify the web UI over HTTPS with the CA pinned
       ansible.builtin.uri:
-        url: "https://{{ web_tls_ip_addresses[0] }}:{{ web_tls_https_port }}/status"
+        url: "https://{{ web_tls_ip_addresses[0] }}:{{ web_tls_https_port }}/system"
         ca_path: "{{ web_tls_dir }}/ca/ca.crt"
         validate_certs: true
         status_code: "{{ [200] if web_tls_upstream.status | default(-1) == 200 else [502] }}"
@@ -287,7 +287,7 @@
         follow_redirects: none
         status_code: "{{ item.status }}"
       loop:
-        - {path: /status, status: 308}
+        - {path: /system, status: 308}
         - {path: /ca/, status: 200}
         - {path: /ca/mpdrussoundpi-ca.crt, status: 200}
       when:
@@ -311,6 +311,27 @@
         path: "{{ web_tls_avahi_service | dirname }}"
       register: web_tls_avahi
       when: web_tls_start | bool
+
+    # The updater creates the ID on its first start and keeps the announcement in step after a
+    # restore (docs/plans/general_open_app-finds-its-pi.md); this play only carries over the current one.
+    - name: Read the installation ID, if the updater created one
+      ansible.builtin.slurp:
+        src: "{{ web_tls_installation_file }}"
+      register: web_tls_installation
+      failed_when: false
+      when:
+        - web_tls_start | bool
+        - web_tls_avahi.stat.isdir | default(false)
+
+    - name: Remember the installation ID for the announcement
+      ansible.builtin.set_fact:
+        web_tls_installation_id: >-
+          {{ web_tls_read_id if web_tls_read_id is string and web_tls_read_id is match('^[0-9a-f]{32}$') else '' }}
+      vars:
+        web_tls_read_id: "{{ (web_tls_installation.content | b64decode | from_json).installation_id | default('') }}"
+      when:
+        - web_tls_start | bool
+        - web_tls_installation.content is defined
 
     - name: Announce the web UI on the network, now that it answers
       ansible.builtin.template:

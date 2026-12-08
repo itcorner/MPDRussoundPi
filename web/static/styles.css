@@ -1389,6 +1389,14 @@ h1 {
   margin-top: 0;
 }
 
+/* Backup and restore panel (backup.js): its buttons in one wrapping row. */
+.admin-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+
 .admin-review {
   padding: 0.7rem 0.8rem;
   border: 1px solid rgba(91, 185, 255, 0.35);
@@ -2702,7 +2710,7 @@ input[type="range"] {
 
 .page-menu-link[href="/config"] { --menu-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='10' cy='17' r='2'/%3E%3C/svg%3E"); }
 
-.page-menu-link[href="/status"] { --menu-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-7 4 14 3-7h4'/%3E%3C/svg%3E"); }
+.page-menu-link[href="/system"] { --menu-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-7 4 14 3-7h4'/%3E%3C/svg%3E"); }
 
 /* Configuration page for guests: read-only, with a note that offers the login. */
 .config-lock-note {
@@ -3070,7 +3078,7 @@ input[type="range"] {
 
 /* Same for the shortcuts (each editor brings its own top padding, but with none the
    "Add shortcut" button would sit right on the dividing line) and for an empty list's text
-   at the start of a section (e.g. "No events recorded yet." on the Status page). */
+   at the start of a section (e.g. "No events recorded yet." on the System page). */
 .collapsible-body > #configShortcuts:empty + #addShortcutButton,
 .collapsible-body > .empty-copy:first-child {
   margin-top: 0.9rem;
@@ -3334,4 +3342,28 @@ body[data-setup-step="zones"] [data-setup-panel="zones"] {
     width: 100%;
     text-align: center;
   }
+}
+
+/* Restore in the guided setup (config_setup.js). */
+.setup-restore-choice {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.setup-restore-identity {
+  margin: 0.8rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(91, 185, 255, 0.35);
+  border-radius: 12px;
+}
+
+.setup-restore-identity legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+.setup-restore-identity .config-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.35rem 0;
 }

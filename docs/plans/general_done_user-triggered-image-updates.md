@@ -4,7 +4,7 @@ Status: **done** (2026-11-29). All five stages are implemented, rolled out and
 accepted; the follow-up below (the reason when an update stops) is done too. The
 one deferred item, the cross-version data rehearsal, lives on as stage 4 of the
 [schema version plan](./general_done_persisted-data-schema-version.md). Audio
-updates from the Status page came later with the installer (A6, see the
+updates from the System page came later with the installer (A6, see the
 [installer plan](./general_open_installer.md)).
 
 History: decisions 1 to 7 were taken on 2026-11-21 (see
@@ -19,7 +19,7 @@ parts are included here (see [Earlier preparation](#earlier-preparation-2026-11-
 ## Goal
 
 An administrator updates the deployed Docker containers (web application and,
-in the managed layout, the ser2net gateway) from the Status page, instead of
+in the managed layout, the ser2net gateway) from the System page, instead of
 running the reviewed operator from a controller over SSH. The page already shows
 whether a newer image is published (see the
 [update status plan](./general_done_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21));
@@ -35,7 +35,7 @@ keep using the reviewed SSH operator. See
 [Split-host layouts](#split-host-layouts-not-supported-yet).
 
 Out of scope: the native Pi playback agent and audio candidates (separate
-deployment model; *since 2026-11-29 updated from the Status page as the installer's
+deployment model; *since 2026-11-29 updated from the System page as the installer's
 guided steps, A6*), Pi base-system packages, restarts and reboots (the update
 status plan), unattended or scheduled updates, downgrades from the page, and
 layout, settings, mount, network or credential changes (they stay with the
@@ -46,7 +46,7 @@ reviewed operator).
 1. **Authentication: one administrator password.** Stored only as a password
    hash in the deployment secrets and set during deployment. A login is needed
    only for privileged actions (this update, later restarts); rooms, playback,
-   configuration reads and the Status page stay open as today. Session cookie
+   configuration reads and the System page stay open as today. Session cookie
    (`HttpOnly`, `SameSite=Strict`, short idle timeout), CSRF protection on every
    privileged request, rate-limited login, audit records naming the action, time
    and client.
@@ -174,9 +174,9 @@ operator.
 
 - [x] **1. Administrator authentication** (implemented 2026-11-21, not yet
   deployed: `web/admin_auth.py`, `/api/admin/*`, the Administrator panel on the
-  Status page, `python -m web.admin_auth set|hash`), as described above: password hash in the secrets mount and a local command to set or reset
+  System page, `python -m web.admin_auth set|hash`), as described above: password hash in the secrets mount and a local command to set or reset
   it, login, logout and reauthentication, sessions, CSRF tokens, lockout, audit
-  log, a small login dialog on the Status page, and the documented HTTP risk. No
+  log, a small login dialog on the System page, and the documented HTTP risk. No
   privileged action exists yet.
 - [x] **2. Updater service** (implemented 2026-11-21, rolled out in stage 4): systemd unit and Ansible play, socket and request
   protocol, local channel to the reviewed tooling, approval bridge with timeout,
@@ -189,7 +189,7 @@ operator.
   stage 3. Only the development channel exists, because the tooling resolves
   only `dev` images. Tests with the existing fixtures for
   success, failed checks, timeouts and interruption.
-- [x] **3. Status page flow** (implemented 2026-11-21, not yet deployed:
+- [x] **3. System page flow** (implemented 2026-11-21, not yet deployed:
   `web/updater_client.py`, `/api/status/update-operation`, `/api/admin/update*`,
   the "Install updates" block in the Administrator panel with typed confirmation,
   reconnection and restore; reauthentication is asked inline when the password is
@@ -333,7 +333,7 @@ operator.
     of the access point, not the Pi (see
     [mDNS hostname](../documentation/mdns-hostname.md#what-the-pi-cannot-fix));
   - [x] *Successful update* (2026-11-22): `e49ced5` → `f82d2ee` started from the
-    Status page by the administrator (operation `b25f90cd`). An earlier review on
+    System page by the administrator (operation `b25f90cd`). An earlier review on
     2026-11-21 expired and was cancelled before any interruption, as designed.
     Verified independently on the Pi: updater phase `succeeded`; required checks
     apply, containers, http, backend and playback passed; the operator's committed
@@ -343,7 +343,7 @@ operator.
   - [x] *Failing candidate and restore* (2026-11-22, operation `63a58a79`): the
     required playback check was made to fail by stopping
     `mpdrussoundpi-playback-agent-proxy.service` before approval (MPD kept
-    playing). The update `f82d2ee` → `25bc16b` from the Status page took the
+    playing). The update `f82d2ee` → `25bc16b` from the System page took the
     on-Pi backup, switched both containers to `25bc16b` and ended as `failed`
     ("The update failed after the services were stopped.") after the health
     deadline, with restore offered. As designed, nothing rolled back by itself:
@@ -375,7 +375,7 @@ to their last part, control characters removed, at most 240 characters
 wrapper. The updater's error reads "The update stopped before anything was
 interrupted; nothing was changed. Reason: …" (or names the evidence on the Pi
 when there is no reason); a failure after the interruption and a failed restore
-carry the reason the same way. The Status page already shows the error text.
+carry the reason the same way. The System page already shows the error text.
 Original note:
 
 Noted 2026-11-29 on the freshly installed Pi: three update attempts ended with

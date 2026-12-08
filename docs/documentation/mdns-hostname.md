@@ -38,10 +38,14 @@ it without a restart. Apps can then list the Pis on the network instead of askin
 | Instance name | The Pi's host name, such as `musicpi` |
 | Port | The HTTPS port (443) |
 | TXT `txtvers` | `1` |
+| TXT `id` | The installation ID: 32 lowercase hex characters, the same as `installation_id` in `GET /api/rooms`. Missing until the updater has started once |
 | TXT `url` | The address the certificate is issued for, such as `https://musicpi.local` |
 
 The announcement is a hint, not proof: any device on the network can send one. Clients must still
-verify the Pi's certificate. It contains no room names, versions or credentials. It is sent only on
+verify the Pi's certificate. The `id` only helps an app recognise its Pi after the address changed
+([the app finds its Pi](../plans/general_open_app-finds-its-pi.md)); the app reads it again over the
+verified connection. The updater keeps the record in step with the ID it stores in
+`/var/lib/mpdrussoundpi-updater/installation.json`, also after a restore sets another ID. It contains no room names, versions or credentials. It is sent only on
 the interfaces above, and `--tags rollback` of the HTTPS play removes it.
 
 ## Checking it

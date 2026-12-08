@@ -62,10 +62,10 @@ rolling back a committed audio deployment (recovery covers a failed one).
 | 2026-11-29 | A6a: `tool/update_parts.py` finds the target commit with `git ls-remote` (Stable: the peeled tag `v<version>`; Development: `develop`) and compares each part's git tree IDs between the installed and the target commit in an updater-owned cache repository (`/var/lib/mpdrussoundpi-updater/source.git`, only the needed commits, `--depth=1 --filter=blob:none`). The updater's `parts_check` runs it in the background and `status` reports `parts`; `capabilities` lists the supported operations and steps (`images` until A6b and A6c add theirs). A part shows the installed release number only when its commit is that release's tag commit, otherwise its short commit. | Implemented; on the Mac `v0.9.1` resolves to its tag commit and the docs-only merge #178 compares as unchanged for both parts; on the fresh Pi as root (tooling and audio at `556e409`, develop at `4453f86`) both parts are unchanged, 2.3 s, cache 656 KB. |
 | 2026-11-29 | A6b: `tool/tooling_update.py` runs the steps of `upgrade-deployment.yml` and `restore-deployment-tools.yml` without Ansible (which would run from the directory the update swaps away): the guarded switch script from a private copy, a fresh clone of exactly the target commit, a new venv, `pip check` and the operator's `--help`, verify and release; reconcile on failure, prune after success. The updater's `tooling_review` (offered only when a part moves the tooling commit) and `tooling_restore` use the existing review window, `approve` and `cancel`; afterwards the updater restarts itself (`systemd-run --on-active=3`). After a restore the same target cannot be installed again until its kept checkout is pruned (as with the CLI play). | Implemented; on the fresh Pi as root the real steps updated the tooling `556e409` → `f1c9013` (this branch) in 33 s and restored it in 4 s, state clean afterwards. The update through the updater's socket follows once A6a–A6c are merged. |
 | 2026-11-29 | A6c: the updater's `audio_review` and `audio_restore` run `audio-deploy` and `audio-recover` over the same local pipes as image updates, so the backup is received and verified in the updater's evidence on this Pi; the review summary names the changing components, the outputs, the interruption and what is kept. An unchanged audio side (`verify-unchanged`) is approved without asking (Q7). A failure before the backup boundary offers a restore without a backup (starts what ran). `deploy-updater.yml` installs `audio.json` when `updater_audio_spec` is given and names it in `updater.json`; `connect_playback` passes it; `capabilities` lists `audio` only then. | Implemented; tested with a simulated transaction. The real run through the socket follows with the A6 acceptance after the merges. |
-| 2026-11-29 | A6d: the Status page's guided update card (as the mock-up): the parts with installed and available versions and what each means, the three steps with their state, and the next step's button (step 1 tooling, step 2 audio when it changed; the web app update waits until both are done); after each finished step the page asks the updater to compare again. Reviews for the tooling and audio steps and their restores; a failed audio step restores through `audio-restore`. Every review (also the image update, restores and the Pi system actions) is confirmed with a checkbox and the Confirm button; the typed word is gone, and an unticked box never approves. Web: `capabilities` (an older updater: images only), the new routes, the sanitized `parts`, `tooling`, `step_text` and part reviews; `web/API.md`. | Implemented; JS and web tests. The acceptance (a development update of the fresh Pi in all three steps from the browser) follows the merges. |
-| 2026-11-29 | The installer activates audio and connects the playback page itself: `install_pi` steps 9 (`audio-deploy`, you approve it) and 10 (`tool.connect_playback`, you approve its deploy), each skipped when the Pi already has it; the updater gets `audio.json` from the start, so audio updates work from the Status page; a folder without `audio.json` gets one; an audio-only specification (DNS address) skips the connection; `--no-audio` skips both. Guide: steps 9 and 10 with what to check, sections 7 and 8 for older installations and recovery. | Implemented; installer tests. The real run is the 1.0.0 acceptance on a freshly flashed card. |
+| 2026-11-29 | A6d: the System page's guided update card (as the mock-up): the parts with installed and available versions and what each means, the three steps with their state, and the next step's button (step 1 tooling, step 2 audio when it changed; the web app update waits until both are done); after each finished step the page asks the updater to compare again. Reviews for the tooling and audio steps and their restores; a failed audio step restores through `audio-restore`. Every review (also the image update, restores and the Pi system actions) is confirmed with a checkbox and the Confirm button; the typed word is gone, and an unticked box never approves. Web: `capabilities` (an older updater: images only), the new routes, the sanitized `parts`, `tooling`, `step_text` and part reviews; `web/API.md`. | Implemented; JS and web tests. The acceptance (a development update of the fresh Pi in all three steps from the browser) follows the merges. |
+| 2026-11-29 | The installer activates audio and connects the playback page itself: `install_pi` steps 9 (`audio-deploy`, you approve it) and 10 (`tool.connect_playback`, you approve its deploy), each skipped when the Pi already has it; the updater gets `audio.json` from the start, so audio updates work from the System page; a folder without `audio.json` gets one; an audio-only specification (DNS address) skips the connection; `--no-audio` skips both. Guide: steps 9 and 10 with what to check, sections 7 and 8 for older installations and recovery. | Implemented; installer tests. The real run is the 1.0.0 acceptance on a freshly flashed card. |
 | 2026-11-29 | Guided setup I4 (part 3): the first install runs without a web configuration. Compose preflight, review scope (`configuration: absent …`) and runtime checks accept its absence; `install_pi` writes no minimal configuration (D6 done, `--zones`/`--inputs` removed) and installs one from the host folder only when present. | Implemented; tests. Accepted with the 1.0.0 run on a freshly flashed card. |
-| 2026-11-29 | Guided setup I5 (step-by-step setup on the configuration page, #194) and I6 (results after saving, #196); with I4 the guided setup for 1.0.0 is complete. The tooling update to 73df2ee from the Status page left `/opt/mpdrussoundpi-deploy` readable without a manual `chmod` (umask fix #190 confirmed). | Implemented; checked in headless Chrome against a local server. On the Pi with a real controller and agent: to do. |
+| 2026-11-29 | Guided setup I5 (step-by-step setup on the configuration page, #194) and I6 (results after saving, #196); with I4 the guided setup for 1.0.0 is complete. The tooling update to 73df2ee from the System page left `/opt/mpdrussoundpi-deploy` readable without a manual `chmod` (umask fix #190 confirmed). | Implemented; checked in headless Chrome against a local server. On the Pi with a real controller and agent: to do. |
 | 2026-11-30 | Fresh-card pre-flight with `--channel dev` (develop 385b598) passed. On the owner's request the three deploy steps of a first installation approve themselves when the review is exactly as expected (`deployment_operator --expect`, `install_pi` expectations: the selected images, no adoption or other layout change; the first audio activation that only creates; the named playback connection); `--review` asks for each, updates always ask. The install guide's intro no longer says audio is missing. | Implemented; tests with the real reviews of the pre-flight. To repeat on the test card. |
 
 ## Goal for 1.0.0
@@ -78,7 +78,7 @@ controller on a USB serial adapter can:
 3. open `https://<pi>.local`, trust the CA once, set the admin password and
    configure controllers, rooms, inputs and playback in the browser;
 4. hear playback on the configured outputs and control the Russound zones;
-5. later update everything from the Status page, as today.
+5. later update everything from the System page, as today.
 
 The reference Pi stays installed and updatable throughout; nothing in this plan
 reinstalls it.
@@ -223,9 +223,9 @@ previous units.
 | A3 | Apply: audio stack, MPD units, supervisor (from the staged candidate) | Fresh card: outputs play the seed stations |
 | A4 | Agent activation with token, proxy and egress | Agent health `ok` through the proxy; non-public streams blocked |
 | A5 | Web connection (layout addition 3, first-install baseline) | Playback page shows the outputs; updates keep the connection |
-| A6 | Updates of the audio side through the Status page | A later release updates audio like the images today |
+| A6 | Updates of the audio side through the System page | A later release updates audio like the images today |
 
-A6 is part of 1.0.0, together with tooling updates from the Status page (decided
+A6 is part of 1.0.0, together with tooling updates from the System page (decided
 2026-11-29): without them only a controller with the operator can update audio.
 Design below.
 
@@ -350,16 +350,16 @@ ownership markers of the generated audio files
   in, before it ever gets an `audio-deploy`; if its files lack the markers, the
   documented migration comes first.
 
-### Design of A6: updates of the audio side from the Status page (confirmed 2026-11-29)
+### Design of A6: updates of the audio side from the System page (confirmed 2026-11-29)
 
 **Why:** today an audio update needs the controller: `upgrade-deployment.yml`
 for the tooling, then `audio-deploy` with the backup sent to the controller.
 The audio code comes from the tooling commit (Q1), so a new release can only
 bring new audio code together with new tooling. A user without the controller
-setup can update the images from the Status page, but never the tooling or the
+setup can update the images from the System page, but never the tooling or the
 audio side.
 
-**Goal:** one guided update per release on the Status page, in three steps,
+**Goal:** one guided update per release on the System page, in three steps,
 each with its own review, approval, backup and restore, as today:
 
 1. **Tooling** (`/opt/mpdrussoundpi-deploy`) to the release's commit;
@@ -446,7 +446,7 @@ confirmation word goes away. Reviews still expire after their window, so an old
 tab cannot approve. Mock-up (states, wording, layout):
 [Guided update mock-up](https://claude.ai/artifact/89wEVt7zZj3egKEKF8J26j).
 
-#### Step 3 and the Status page
+#### Step 3 and the System page
 
 - **Step 3:** the image update as today.
 - **The page:** one card "Update to 1.0.1" with the three steps and their
@@ -482,8 +482,8 @@ tab cannot approve. Mock-up (states, wording, layout):
 | A6a | Release identity of the tooling, part versions from tree IDs; updater `capabilities` | The check names the target commit and which parts changed, for both channels |
 | A6b | Tooling update and restore by the updater, its self-restart | The fresh Pi updates and restores its tooling from the updater's socket |
 | A6c | Audio update and restore by the updater, backup on the Pi, `audio.json` installed | The fresh Pi updates and restores audio from the socket |
-| A6d | Status page: the guided update card; checkbox approval for every review | A development update on the fresh Pi runs all three steps from the browser |
-| A6e | Guide and acceptance | A release candidate updates the fresh Pi from the Status page alone |
+| A6d | System page: the guided update card; checkbox approval for every review | A development update on the fresh Pi runs all three steps from the browser |
+| A6e | Guide and acceptance | A release candidate updates the fresh Pi from the System page alone |
 
 ## Part 3: guided setup
 
@@ -503,7 +503,7 @@ On the spare card, from a freshly flashed image:
 - the guide and one installer command lead to a running system with HTTPS,
   the Russound controller over USB and audio playback on all outputs;
 - the browser setup configures rooms, inputs and the playback mapping;
-- updates work from the Status page in all three steps (tooling, audio, web
+- updates work from the System page in all three steps (tooling, audio, web
   app). Release candidates are not a channel ([release channels, decision
   3](general_done_release-channels.md#decisions-confirmed-by-the-user-on-2026-11-27)): a Pi installed with
   `--version 1.0.0-rc.1` is never offered a later candidate, so the update is
@@ -517,7 +517,7 @@ On the spare card, from a freshly flashed image:
      build (moved from the release channels plan, stage 5);
   4. that build is tagged as the next candidate (`v1.0.0-rc.2`, the same
      commit) and the release is made from it, so `v1.0.0` contains the
-     installed build: the Status page offers `1.0.0` and it installs;
+     installed build: the System page offers `1.0.0` and it installs;
 - delivery to another network (the use case behind the
   [Wi-Fi bootstrap](general_open_wifi-bootstrap.md) and
   [network relocation](general_open_network-relocation.md), added 2026-12-01):
@@ -546,14 +546,14 @@ Collected 2026-11-29; each is small and independent unless noted.
   unit, `Environment=PYTHONDONTWRITEBYTECODE=1` or a `PYTHONPYCACHEPREFIX`
   below `/var/cache/mpdrussoundpi-updater`.
 - ~~Name the reason when an update stops before any interruption~~ (done
-  2026-11-29: the target's own refusal reaches the Status page).
+  2026-11-29: the target's own refusal reaches the System page).
 - **Progress lines for recovery and native operations**, like the deploy has.
 - ~~Web UI certificate follows the addresses~~ and ~~web to agent path by
   name~~ (both done 2026-11-29): [network relocation idea](general_open_network-relocation.md)
   (aspects 9 and 2).
 - **Q4:** inspect the reference Pi's audio configuration read-only.
 - **Rollback of a committed audio deployment.**
-- **An automatic security installation seen on the Status page** (the last item of
+- **An automatic security installation seen on the System page** (the last item of
   the Pi system updates plan): passive, needs the next Debian security update.
 - **Restart a single service without a reboot** and **updates or restarts on
   other hosts** (split layouts): the two items of the update status plan that no

@@ -1,4 +1,4 @@
-# Pi system updates from the Status page
+# Pi system updates from the System page
 
 **Status:** done (2026-12-01). Stages 1 to 6 are implemented, rolled out and
 accepted: check, install from the page, restart, automatic security updates
@@ -8,12 +8,12 @@ restart and shut down at any time (used by the owner from the page, confirmed
 installs a security update on the page; it moved to the installer plan's
 follow-ups. History: decisions 1 to 4 confirmed by the user on
 2026-11-26; stages 1 to 4 implemented on 2026-11-26 (`tool/system_updates.py`,
-the "Pi system" section of the Status page, the automatic security updates in
+the "Pi system" section of the System page, the automatic security updates in
 `deploy-updater.yml`). Takes the Pi package part and the reboot
 action out of [Update status and controlled restarts](./general_done_update-status-and-restarts.md)
 and builds them like the
 [user-triggered image updates](./general_done_user-triggered-image-updates.md):
-the administrator updates the Pi from the Status page, without OS access.
+the administrator updates the Pi from the System page, without OS access.
 
 ## Why
 
@@ -30,7 +30,7 @@ security fixes should not wait for someone to remember.
 1. **Debian security updates install automatically, without an automatic
    reboot.** `unattended-upgrades` installs only packages whose candidate
    version comes from the `Debian-Security` origin, once a day. When one needs a
-   reboot, the Status page says so and offers the restart button (decision 3).
+   reboot, the System page says so and offers the restart button (decision 3).
    The alternatives were a reboot at a fixed night time, or announcing only.
 2. **"Install system updates" on the page installs everything pending**: all
    configured repositories (Debian, Debian security and updates, Raspberry Pi,

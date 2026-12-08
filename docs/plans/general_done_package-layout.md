@@ -166,7 +166,7 @@ and readiness ok, unchanged gains, all user and system units active.
 | Audio | `mpd-setup --install` first refused: `~/.config/mpd` was group-writable and the units, MPD configs and egress drop-ins predated the ownership markers. After the [documented migration](../documentation/mpd-headless-deployment.md#migrating-units-written-before-ownership-markers) (diff proved generator output; markers added, group write removed) it rewrote only the marker lines and command paths. Supervisor restarted from the candidate after `mpd-supervisor --once`. |
 | Egress | `deploy-playback-egress.yml`: package-shaped install, unit and drop-ins rewritten, filter and MPD restarted (both start checks passed), old flat files removed. |
 | Agent | Unit `ExecStart` switched to the candidate's `playback-agent` with unchanged arguments; health, capabilities and web playback health ok. |
-| Web | Reviewed `deploy --update` with the handover's `compose_spec` and resolved `dev` images at `5ed0e04` (operation `d5edfa95-095c-4ee7-a03c-a988faacff53`): containers, HTTP, backend, playback and apply checks passed. Live: config revision and `428` without it, `no-store`, escaped Status page. |
+| Web | Reviewed `deploy --update` with the handover's `compose_spec` and resolved `dev` images at `5ed0e04` (operation `d5edfa95-095c-4ee7-a03c-a988faacff53`): containers, HTTP, backend, playback and apply checks passed. Live: config revision and `428` without it, `no-store`, escaped System page. |
 
 Two playback interruptions occurred (MPD restart by the egress playbook,
 supervisor restart); both recovered on their own. Left unchanged:

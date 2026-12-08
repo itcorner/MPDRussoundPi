@@ -18,7 +18,7 @@
               <a class="page-menu-link" href="/">Rooms</a>
               <a class="page-menu-link" href="/playback">Playback</a>
               <a class="page-menu-link is-active" href="/config" aria-current="page">Configuration</a>
-              <a class="page-menu-link" href="/status">Status</a>
+              <a class="page-menu-link" href="/system">System</a>
             </nav>
           </details>
         </div>
@@ -48,6 +48,24 @@
           <label class="config-check"><input id="setupPasswordShort" type="checkbox" />
             <span>Allow a short password such as a PIN (weaker)</span></label>
         </form>
+        <div id="setupRestoreChoice" class="setup-restore-choice" hidden>
+          <button id="setupRestoreStart" class="power-button is-off setup-nav-button" type="button">Restore from a backup</button>
+        </div>
+        <div id="setupRestoreFile" class="setup-restore" hidden>
+          <label class="field config-name-field">Backup file
+            <input id="setupRestoreInput" type="file" accept=".musicpi-backup,.zip,application/zip" />
+          </label>
+        </div>
+        <div id="setupRestoreSummary" class="setup-review setup-restore" hidden>
+          <div id="setupRestoreDetails"></div>
+          <fieldset id="setupRestoreIdentity" class="setup-restore-identity" hidden>
+            <legend>Which Pi is this?</legend>
+            <label class="config-check"><input type="radio" name="setupRestoreIdentity" value="backup" checked />
+              <span>This Pi replaces the one in the backup. Phones find it as the same Pi.</span></label>
+            <label class="config-check"><input type="radio" name="setupRestoreIdentity" value="keep" />
+              <span>Keep this Pi separate, for example a second Pi with the same rooms.</span></label>
+          </fieldset>
+        </div>
         <div id="setupStations" class="setup-stations" hidden>
           <div id="setupStationList" class="setup-station-list"></div>
           <form id="setupStationSearch" class="setup-station-search">

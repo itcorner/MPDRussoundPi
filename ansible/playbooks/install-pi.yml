@@ -122,7 +122,7 @@
         fail_msg: >-
           This Pi already has an MPDRussoundPi installation
           ({{ install_pi_markers.results | selectattr('stat.exists') | map(attribute='item') | join(', ') }}).
-          The installer is for new cards only; update an existing Pi from the Status page.
+          The installer is for new cards only; update an existing Pi from the System page.
 
     - name: Prepare the installer's private directory
       ansible.builtin.file:

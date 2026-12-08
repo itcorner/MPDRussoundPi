@@ -17,7 +17,7 @@ how to roll it back. Background and decisions:
   the page.
 - Port 443 also serves the updater's public status at **`/update-status.json`**
   (a static file the updater writes to `/run/mpdrussoundpi-updater-public/`,
-  never cached). The Status page reads it while the web application restarts
+  never cached). The System page reads it while the web application restarts
   during an update, so it can show the real step instead of an estimate. It
   holds only what `GET /api/status/update-operation` shows without a login.
 - The certificates come from a **local CA owned by this installation**. Its
@@ -43,7 +43,7 @@ Files on the Pi (`/etc/mpdrussoundpi-web-tls`, `root:caddy 0750`):
 | `ca/ca.crt` | `0644` | The root certificate devices trust |
 | `server.key` | `root:caddy 0640` | Server key, replaced on every renewal |
 | `server.crt` | `0644` | Server certificate |
-| `public/` | `0755` | Trust page, certificate and iOS profile served at `/ca/`, plus `status.json` (certificate expiry, names, CA fingerprint) for the Status page |
+| `public/` | `0755` | Trust page, certificate and iOS profile served at `/ca/`, plus `status.json` (certificate expiry, names, CA fingerprint) for the System page |
 | `nginx-disabled` | `0644` | Marker: this play disabled the nginx default site |
 
 **The CA is created once and never replaced** by the play or the timer. If the
@@ -68,7 +68,7 @@ ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-web-tls.yml 
 The play prints the **CA SHA-256 fingerprint** and copies the public root
 certificate to `docker/secrets/<inventory host>-web-ca.crt` on the controller
 (`musicpi-web-ca.crt` for the reference Pi; one file per Pi, so a second Pi
-never overwrites the first one's copy). It verifies `https://<pi>/status` with
+never overwrites the first one's copy). It verifies `https://<pi>/system` with
 the CA pinned, the redirect on port 80 and the trust page. On a new Pi this
 play runs before the first deploy: then no web app answers yet, the HTTPS
 check accepts the proxy's 502 (certificate and CA are still verified) and the
@@ -105,10 +105,10 @@ settings without the loopback listener:
   **Only safe on a loopback publish address**: on a port the network can reach,
   any client could claim HTTPS or another address and bypass the login rules.
 - `RUSSOUND_REQUIRE_HTTPS_LOGIN=true`: the administrator login and
-  reauthentication are refused over plain HTTP. The Status page then shows the
+  reauthentication are refused over plain HTTP. The System page then shows the
   HTTPS address instead of the password field. The server does not start with
   this setting but without a trusted proxy, because nobody could log in.
-- `public/` mounted read-only at `/run/web-tls`: the Status page's web section
+- `public/` mounted read-only at `/run/web-tls`: the System page's web section
   shows "HTTPS certificate: valid until …", a warning below 30 days (the
   renewal has failed) and a problem once expired.
 

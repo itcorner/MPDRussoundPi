@@ -79,6 +79,11 @@ class WebTlsTemplateTests(unittest.TestCase):
         self.assertEqual(service(), ("_mpdrussoundpi._tcp", "443", ["txtvers=1", "url=https://musicpi.local"]))
         self.assertEqual(service(web_tls_https_port=8443),
                          ("_mpdrussoundpi._tcp", "8443", ["txtvers=1", "url=https://musicpi.local:8443"]))
+        # The installation ID (docs/plans/general_open_app-finds-its-pi.md) right after txtvers, only when valid.
+        identity = "0123456789abcdef0123456789abcdef"
+        self.assertEqual(service(web_tls_installation_id=identity),
+                         ("_mpdrussoundpi._tcp", "443", ["txtvers=1", f"id={identity}", "url=https://musicpi.local"]))
+        self.assertEqual(service(web_tls_installation_id="")[2], ["txtvers=1", "url=https://musicpi.local"])
 
     def test_proxy_unit_binds_low_ports_with_one_capability_only(self):
         text = render("web-proxy.service.j2")
@@ -140,6 +145,13 @@ class WebTlsPlaybookTests(unittest.TestCase):
         self.assertEqual(announce["when"], ["web_tls_start | bool", "web_tls_avahi.stat.isdir | default(false)"])
         self.assertLess(names.index("Verify the web UI over HTTPS with the CA pinned"), names.index(announce["name"]))
         self.assertEqual(announce["ansible.builtin.template"]["dest"], "{{ web_tls_avahi_service }}")
+        read = self.tasks["Read the installation ID, if the updater created one"]
+        self.assertEqual(read["ansible.builtin.slurp"]["src"], "{{ web_tls_installation_file }}")
+        self.assertEqual(read["failed_when"], False, "a Pi without the updater is announced without an ID")
+        self.assertLess(names.index(read["name"]), names.index(announce["name"]))
+        remember = self.tasks["Remember the installation ID for the announcement"]
+        self.assertIn("match('^[0-9a-f]{32}$')", remember["ansible.builtin.set_fact"]["web_tls_installation_id"],
+                      "only a valid ID reaches the announcement")
         self.assertEqual(self.tasks["Stop announcing the web UI"]["ansible.builtin.file"],
                          {"path": "{{ web_tls_avahi_service }}", "state": "absent"})
 

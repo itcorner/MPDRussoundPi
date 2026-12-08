@@ -137,9 +137,16 @@ class RussoundController:
 
     def build_config_editor_payload(
         self,
+        draft: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        config = self.load_config()
-        config_required = config is None
+        """The editor's view of the saved configuration, or of ``draft`` (a checked backup to restore).
+
+        A draft only replaces what the editor shows: whether a configuration exists, whether it can be
+        written and its revision stay those of the saved file, so the save remains conditional.
+        """
+        saved = self.load_config()
+        config_required = saved is None
+        config = deepcopy(draft) if draft is not None else saved
         if config is None:
             config = {
                 "backend": {"host": "", "port": 6666},
@@ -193,7 +200,8 @@ class RussoundController:
             # Settings saved by a newer application version are shown, never saved (dataschema).
             "config_writable": self.config_path is not None and self.config_snapshot().read_only is None,
             "read_only": self.config_snapshot().read_only,
-            "effective_backend": backend_endpoint_metadata(None if config_required else coerce_russound_config(config)),
+            "effective_backend": backend_endpoint_metadata(None if config_required and draft is None
+                                                           else coerce_russound_config(config)),
             "backend_overrides": {
                 name: value for name in ("RUSSOUND_BACKEND_HOST", "RUSSOUND_BACKEND_PORT")
                 if (value := env_str(name))
@@ -207,11 +215,15 @@ class RussoundController:
         self,
         payload: dict[str, Any] | None = None,
         expected_revision: str | None = None,
+        base: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Validate and save the editor payload.
 
         With ``expected_revision`` the save only proceeds if the config file is
         still exactly the one the editor loaded; callers serialize writers.
+        ``base`` is what the payload is applied to instead of the saved configuration:
+        a checked backup on a restore, so fields the editor does not show (notes, the
+        protocol log) come from the backup too.
         """
         if payload is None:
             raise ValueError("Invalid request body")
@@ -225,6 +237,8 @@ class RussoundController:
             self._config_store.writable()  # settings saved by a newer version stay read-only
         config = self.load_config()
         replacing_invalid = config is None
+        if base is not None:
+            config = deepcopy(base)
         if config is None:
             config = {"zones": [], "inputs": [], "shortcuts": []}
             if "backend" not in payload or "controllers" not in payload:

@@ -30,7 +30,7 @@ Examples:
 The server exposes three response types:
 
 - JSON API responses from `/api/*`
-- HTML pages from `/`, `/index.html`, `/config`, and `/status`
+- HTML pages from `/`, `/index.html`, `/playback`, `/config`, `/setup` and `/system`
 - Server-Sent Events from `/api/events`
 
 Most mutating API routes return the latest Rooms snapshot after the change is applied, including the latest backend connectivity banner state.
@@ -40,7 +40,7 @@ Exceptions:
 - `GET /api/events` returns an event stream, not JSON
 - `GET /api/status` returns connected-client and event-history data, not the main controller view payload
 - `GET /api/status/host` returns validated host facts of each configured playback agent's host, or of this Pi from the updater when no agent delivers them (see below)
-- `GET /api/status/overview` returns the component and audio sections of the Status page (see below)
+- `GET /api/status/overview` returns the component and audio sections of the System page (see below)
 - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`, `POST /api/admin/reauthenticate` handle the administrator session (see below)
 - `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore|parts-check|tooling-review|tooling-restore|audio-review|audio-restore` (administrator) install updates through the updater service (see below)
 - `GET /api/status/system-updates` (public) and `GET /api/admin/system-updates`, `POST /api/admin/system-updates/check|review|approve|cancel` (administrator) check and install Pi package updates, and restart or shut down the Pi (see below)
@@ -84,7 +84,7 @@ and DNS rebinding instead, so open pages keep working across server restarts.
 The backend tracks frontend sessions using an HTTP cookie (`russound_session_id`).
 
 - The cookie is set by the server on normal page/API responses.
-- SSE client grouping on the status page uses this cookie session id.
+- SSE client grouping on the System page uses this cookie session id.
 - Frontend code does not need to generate or send custom session headers.
 
 Examples:
@@ -155,10 +155,18 @@ snapshot:
   "shortcuts": [
     {"id": "party", "name": "Party", "source": 1}
   ],
+  "installation_id": "0123456789abcdef0123456789abcdef",
   "revision": 7,
   "epoch": "f3a81c90d2e44b17"
 }
 ```
+
+`installation_id` names this installation: 32 lowercase hex characters, created
+once by the updater service and kept across updates, address changes and a
+restore that replaces this installation. It is `null` where no updater service
+runs or before its first answer. It is not secret and proves nothing by itself;
+apps use it to find the same Pi again and still verify its certificate
+([the app finds its Pi](../docs/plans/general_open_app-finds-its-pi.md)).
 
 Only visible zones and enabled inputs are listed; advanced sound values,
 zone addresses and the raw configuration are not part of this snapshot.
@@ -444,7 +452,7 @@ Response shape:
 
 ### GET /api/status/overview
 
-Returns the sections shown in the Status page's "System overview":
+Returns the sections shown in the System page's "System overview":
 `web` (uptime, runtime, build revision, live clients), `gateway` (transport,
 endpoint with its source, last hardware poll, controllers and zone counts), and
 per playback agent `agent:{id}` (connection, features, controls, TLS certificate
@@ -664,7 +672,7 @@ build is read from GitHub's public compare API (commit identifiers only). A fail
 `check_failed: true` and `stale: true`; the error text is fixed. Nothing is ever
 pulled or installed. `build` identifies the running build for every kind of
 build (`revision` and `built_at`, `null` when the build does not report them). An
-open Status page remembers it and reloads itself once when it changes, so after
+open System page remembers it and reloads itself once when it changes, so after
 an update or a restore the page runs the new code. The details are shown in the
 "Software updates" block, above the System overview; the overview carries no
 update information.
@@ -954,6 +962,68 @@ Request body:
 `source_slots` is optional; each supplied entry needs an integer id from `1` to `6`,
 a string name, and a boolean `enabled`. New source ids can be enabled during setup.
 
+### Backup and restore
+
+[Backup and restore](../docs/plans/general_open_backup-and-restore.md). A backup
+file (`.musicpi-backup`) is a zip archive with `manifest.json` (format, version,
+time, the Pi's name, the installation ID and each member's size and SHA-256),
+`config.json` (the saved configuration with its `schema_version`),
+`stations.json` (per playback agent: favorites and each output's station, no
+stream URLs) and `settings.json` (the release channel). It holds no password
+hash, key, token, Wi-Fi password or zone state.
+
+All routes need the administrator session and, for POST, the CSRF token; while
+no administrator password exists yet (first setup), they are open like
+`POST /api/config`.
+
+- `GET /api/admin/backup` downloads a backup of the current installation as an
+  attachment. `409 invalid_backup` while there is no configuration. The
+  download is recorded with the configuration revision.
+- `GET /api/admin/backup/status` returns `{available, last_download_at,
+  changed_since_download, safety_copy}`; `safety_copy` is `null` or
+  `{created_at, valid}`.
+- `POST /api/admin/backup/check` with `{"file": "<base64 of the file>"}` (at
+  most 1 MiB decoded) checks the whole file and writes nothing. A damaged,
+  foreign or incomplete file answers `400 invalid_backup`, one made by a newer
+  version `400 newer`, each with a message to show. On success:
+
+  ```json
+  {
+    "api_version": 1,
+    "token": "<opaque, valid 30 minutes for this session>",
+    "summary": {"name": "musicpi", "created_at": "2026-12-08T10:00:00Z", "rooms": ["Living Room"],
+                "sources": ["Radio"], "shortcuts": [], "controllers": [1], "channel": "stable",
+                "favorites": 3, "stations": [{"agent_id": "musicpi", "output_id": "radio1", "label": "Radio 1",
+                "station": "Hitradio Ö3"}], "installation_id": "…", "software_version": "1.0.0"},
+    "identity": {"backup": "…", "current": "…", "differs": true},
+    "changes": ["5 rooms instead of 6"],
+    "stations": {"agents": [...]},
+    "editor": {"...": "the GET /api/config payload, showing the backup's configuration"}
+  }
+  ```
+
+  `editor` keeps the saved file's `configuration.revision` and
+  `config_required`, so the restore stays a conditional save.
+- `GET /api/admin/backup/safety-copy` downloads the safety copy written before
+  the last restore on an installed Pi (`404` when there is none);
+  `POST /api/admin/backup/safety-copy/check` (body `{}`) checks it like an
+  upload, which is how "Undo the last restore" starts.
+
+**Restoring** is a configuration save: `POST /api/config` with the editor's
+payload, `X-Config-Revision`, and additionally `X-Restore-Token` (from the check)
+and, when `identity.differs`, `X-Restore-Identity: backup` (this Pi replaces the
+one in the backup and takes its installation ID) or `keep`. The payload is
+applied to the backup's configuration instead of the saved one, so fields the
+editor does not show come from the backup. On an installed Pi the save needs the
+password entered within the last few minutes (`403 reauthenticate`). In this
+order, before the configuration is written: the safety copy of the current state
+(failure: `500`, nothing restored), the release channel and the installation ID
+through the updater. The response is the usual editor payload plus
+`restore: {safety_copy, channel, installation_id, notes}`; `notes` lists what
+could not be changed. A token from another session or an expired one answers
+`409 invalid_backup`. Stations are not part of the save: the page sends them to
+the playback agents afterwards, as the guided setup does.
+
 ### POST /api/controller/{controllerId}/zone/{zoneNumber}/power
 
 Sets power for a single zone.
@@ -1054,7 +1124,7 @@ Balance is normalized to the range `-10..10`.
 
 - `GET /` and `GET /index.html` serve the dashboard page.
 - `GET /config` serves the configuration editor.
-- `GET /status` serves the status dashboard.
+- `GET /system` serves the System page (updates, backup and restore, the Pi, status, clients and events).
 - `GET /static/*` serves frontend assets (JS/CSS).
 
 ## Server startup
@@ -1082,7 +1152,7 @@ python web/russound_server.py \
 
 - The current server uses HTTP, not HTTPS. For non-local deployments, place it behind a TLS-terminating reverse proxy if transport encryption is required.
 - There is no user authentication; state-changing requests are protected against cross-site requests (see "Request protection"). Anyone who can reach the web port can control the system.
-- The status API and status page expose client IP addresses and recent frontend-triggered actions; restrict access accordingly when deploying outside a trusted network.
+- The status API and System page expose client IP addresses and recent frontend-triggered actions; restrict access accordingly when deploying outside a trusted network.
 
 ## Config reference
 

@@ -1,6 +1,6 @@
 """Validation, assessment and display rows for the agent's host facts (``/v1/host``).
 
-The status page has no login, so nothing the agent sends is forwarded as it
+The System page has no login, so nothing the agent sends is forwarded as it
 arrived: every section is rebuilt from an allowlist of fields with strict types
 and bounds, and anything else is dropped. Fields the page must never show (MAC
 addresses, serial number, machine id, boot id, host name, Wi-Fi network name,

@@ -123,7 +123,7 @@ function render(clients, events, options = {}) {
 
 const markup = '<img src=x onerror="alert(1)">';
 
-test("status page renders peer-controlled client fields as text", () => {
+test("System page renders peer-controlled client fields as text", () => {
   const { clientsList, clientCount } = render([{
     id: 3,
     ip: markup,
@@ -141,7 +141,7 @@ test("status page renders peer-controlled client fields as text", () => {
   assert.equal(clientsList.find((node) => node.tagName === "IMG"), null);
 });
 
-test("status page renders event path, IP and payload as text", () => {
+test("System page renders event path, IP and payload as text", () => {
   const { eventsTableBody } = render([], [{
     timestamp: "2026-11-20T10:00:00+00:00",
     ip: markup,
@@ -413,7 +413,7 @@ test("an empty overview shows the placeholder and an unknown level", () => {
 
 
 // The session and the login dialog belong to admin.js (tests/test_admin_mode.js); the
-// Status page keeps the token for privileged requests and shows the update sections.
+// System page keeps the token for privileged requests and shows the update sections.
 function renderStatusView(session, login = []) {
   const elements = {
     updatesState: new FakeElement("span"), adminMessage: new FakeElement("p"), adminUpdate: new FakeElement("section"),

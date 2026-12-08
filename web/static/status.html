@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Russound Status</title>
+    <title>Russound System</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
@@ -11,14 +11,14 @@
     <main class="app-shell status-shell">
       <section class="panel system-panel">
         <div class="panel-header">
-          <h1>Russound status</h1>
+          <h1>Russound system</h1>
           <details class="page-navigation">
             <summary class="menu-toggle"><span class="menu-icon" aria-hidden="true"><span></span><span></span><span></span></span>Menu</summary>
             <nav class="page-menu" aria-label="Page navigation">
               <a class="page-menu-link" href="/">Rooms</a>
               <a class="page-menu-link" href="/playback">Playback</a>
               <a class="page-menu-link" href="/config">Configuration</a>
-              <a class="page-menu-link is-active" href="/status" aria-current="page">Status</a>
+              <a class="page-menu-link is-active" href="/system" aria-current="page">System</a>
             </nav>
           </details>
         </div>
@@ -47,9 +47,36 @@
           </div>
         </details>
 
+        <details id="backupPanel" class="panel status-panel collapsible-panel" hidden>
+          <summary class="collapsible-summary">
+            <h2 class="section-title">Backup and restore</h2>
+            <span id="backupState" class="status-pill host-level host-level-unknown">Checking…</span>
+          </summary>
+          <div class="collapsible-body">
+            <section class="admin-update" aria-live="polite">
+              <p class="status-meta">A backup holds the rooms, sources, shortcuts, radio stations and release channel,
+                and which Pi this is. It holds no passwords. Keep it on your phone or computer: it brings this
+                installation back onto a new SD card.</p>
+              <div id="backupInfo"></div>
+              <div class="admin-buttons">
+                <button id="backupDownload" type="button" class="compact-button compact-button-primary admin-action" hidden>Download backup</button>
+                <button id="backupRestore" type="button" class="compact-button admin-action">Restore from a backup…</button>
+              </div>
+              <div id="backupSafety" hidden>
+                <p id="backupSafetyText" class="status-meta"></p>
+                <div class="admin-buttons">
+                  <button id="backupUndo" type="button" class="compact-button admin-action">Undo the last restore</button>
+                  <button id="backupSafetyDownload" type="button" class="compact-button admin-action">Download the safety copy</button>
+                </div>
+              </div>
+              <p id="backupMessage" class="admin-message" role="alert" hidden></p>
+            </section>
+          </div>
+        </details>
+
         <details id="restorePanel" class="panel status-panel collapsible-panel" hidden>
           <summary class="collapsible-summary">
-            <h2 class="section-title">Restore backup</h2>
+            <h2 class="section-title">Undo a failed update</h2>
             <span id="restoreState" class="status-pill host-level host-level-unknown">Available</span>
           </summary>
           <div class="collapsible-body">
@@ -254,5 +281,6 @@
     <script src="/static/api.js"></script>
     <script src="/static/admin.js"></script>
     <script src="/static/status.js"></script>
+    <script src="/static/backup.js"></script>
   </body>
 </html>

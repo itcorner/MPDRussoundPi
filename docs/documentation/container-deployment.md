@@ -1195,7 +1195,7 @@ tooling directory) prints the current state.
 **Pi system updates.** The same service checks and installs the Pi's package
 updates, and restarts or shuts down the Pi
 ([`tool/system_updates.py`](../../tool/system_updates.py),
-[plan](../plans/general_done_pi-system-updates.md)). The Status page's "Pi
+[plan](../plans/general_done_pi-system-updates.md)). The System page's "Pi
 system" section shows the pending count, how many are security updates, when
 the package lists were refreshed and whether a restart is needed;
 administrators also see the packages, the last automatic run, "Check now"

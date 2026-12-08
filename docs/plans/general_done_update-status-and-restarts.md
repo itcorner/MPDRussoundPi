@@ -15,7 +15,7 @@ Pi package updates and every restart or reboot action remain unimplemented and
 still need the decisions below. Proposed as an idea on 2026-11-12.
 *2026-11-26:* checking and installing Pi package updates, automatic security
 updates and the Pi restart moved to
-[Pi system updates from the Status page](./general_done_pi-system-updates.md),
+[Pi system updates from the System page](./general_done_pi-system-updates.md),
 with the user's decisions; service restarts and other hosts stay here.
 
 ## Goal
@@ -158,7 +158,7 @@ implement; the decisions above stay open for everything else.
   version; a release is newer than its own candidates. A development image is
   never offered a stable release and vice versa.
 - **Who sees and who triggers (decision 1):** the check is read-only, reveals only
-  public tag names, and installs nothing, so the Status page shows it without a
+  public tag names, and installs nothing, so the System page shows it without a
   login. Confirmed 2026-11-21 against the unmerged 2026-11-16 preparation, which
   had made manual checks administrator-only: "Check now" stays public. The manual **Check now** button uses the existing same-origin POST
   guard and is coalesced and rate-limited (one check per 60 s).

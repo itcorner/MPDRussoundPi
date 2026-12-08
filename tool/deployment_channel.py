@@ -32,7 +32,7 @@ _ABSOLUTE_PATH = re.compile(r"(?<![\w.])/(?:[\w.@+-]+/)+([\w.@+-]+)")
 
 
 def public_reason(error: BaseException) -> str | None:
-    """A refusal written by this tooling, safe to show on the Status page; None for anything else.
+    """A refusal written by this tooling, safe to show on the System page; None for anything else.
 
     Only the deployment tools' own error classes (``tool.*``, all ``ValueError``) carry texts we
     wrote; system errors and foreign exceptions may contain anything and stay in the evidence.

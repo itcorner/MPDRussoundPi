@@ -1,4 +1,4 @@
-"""Component and audio sections of the Status page overview.
+"""Component and audio sections of the System page overview.
 
 Pure functions over already available data: the playback client's cached
 snapshots (validated), the Russound configuration and its last hardware poll,

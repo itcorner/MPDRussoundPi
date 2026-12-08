@@ -4,7 +4,7 @@
 
 Validates, assesses and formats the host facts that the playback agent reports
 (`GET /v1/host`, see the [read contract](../mpd-playback-read-api.md#host-information)).
-The Status page has no login, so nothing the agent sends is forwarded as it
+The System page has no login, so nothing the agent sends is forwarded as it
 arrived: each of the eight sections (`system`, `cpu`, `memory`, `temperature`,
 `power`, `disk`, `network`, `clock`) is rebuilt from an allowlist with exact
 keys, strict types and bounds (booleans are not numbers, text is printable ASCII
