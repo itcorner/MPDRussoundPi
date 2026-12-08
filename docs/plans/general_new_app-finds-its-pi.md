@@ -164,7 +164,7 @@ host", 2026-12-08); the iOS simulator can.
 2. **Which answer carries the ID.** `GET /api/rooms` (read by the app anyway) or
    `/status`; and whether the trust page's `status.json` should show it too.
 3. **Two Pis restored from the same backup** would share an ID. Proposed in
-   [backup and restore](./general_new_backup-and-restore.md#restoring-onto-a-new-card):
+   [backup and restore](./general_new_backup-and-restore.md#the-restore-workflow):
    the restore asks whether the Pi replaces the old one (keeps the ID) or is an
    additional one (gets a new ID).
 4. **How long to wait** before searching, and how often to search again, to
