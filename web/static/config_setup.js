@@ -296,6 +296,10 @@ function setupReview(model, baseline) {
 // audio readiness, each from the Status page's cached observations (/api/status/overview) with
 // its age. Only an observation made after the save counts; unknown, stale or skipped is no pass.
 const RESULT_STATES = { pass: "OK", fail: "Problem", pending: "Waiting", unknown: "Not known", skipped: "Skipped" };
+// Right after the save the chosen stations start: for a few seconds an output is still stopped
+// while it should play, or its audio route is not checked yet. Within this time a report short of
+// "ok" reads as waiting, not as a problem.
+const AUDIO_SETTLE_MS = 60000;
 
 function secondsBetween(earlier, later) {
   return Math.max(0, Math.round((later - earlier) / 1000));
@@ -360,6 +364,8 @@ function setupResults(overview, savedAt) {
     results.push({ id: "audio", label: "Audio readiness", state: "unknown", detail: "The agent has not reported its audio hardware." });
   } else if (audio.level === "ok") {
     results.push({ id: "audio", label: "Audio readiness", state: "pass", detail: `Sound card and ${audio.outputs} outputs reported ready.` });
+  } else if (Number.isFinite(savedAt) && now - savedAt < AUDIO_SETTLE_MS) {
+    results.push({ id: "audio", label: "Audio readiness", state: "pending", detail: "The outputs are starting; checking again." });
   } else {
     results.push({ id: "audio", label: "Audio readiness", state: "fail", detail: "The agent reports audio problems; see the Status page." });
   }
@@ -367,7 +373,7 @@ function setupResults(overview, savedAt) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { SETUP_SHUTDOWN_TEXT, SETUP_STEPS, setupShutdownNeedsLogin, RESULT_STATES, setupStepText, validateSetupStep, setupReview, setupResults,
+  module.exports = { SETUP_SHUTDOWN_TEXT, SETUP_STEPS, setupShutdownNeedsLogin, RESULT_STATES, AUDIO_SETTLE_MS, setupStepText, validateSetupStep, setupReview, setupResults,
     stationOutputs, stationsUnreachable, stationFavorites, stationOperation, stationReviewLines, stationResult, controlRevision };
 }
 
