@@ -247,7 +247,7 @@ class PlaybackStatusTests(unittest.TestCase):
         self.assertTrue(all(header is not None and header.startswith("Bearer ") for _, header, _ in request_headers))
         self.assertNotIn("mock-value", json.dumps(result))
 
-    def test_client_revision_ignores_observation_age_but_tracks_playback_and_stale_changes(self) -> None:
+    def test_client_revision_ignores_observation_age_and_bitrate_but_tracks_playback_and_stale_changes(self) -> None:
         initial = self.fixture["healthy_inventory"]
         elapsed_only = json.loads(json.dumps(initial))
         elapsed_only["revision"] += 1
@@ -258,6 +258,8 @@ class PlaybackStatusTests(unittest.TestCase):
             output["playback"]["observed_at"] = "2026-10-14T18:50:02Z"
             output["playback"]["age_ms"] = 0
             output["playback"]["value"]["elapsed_seconds"] = 1236.5
+            # A variable-bitrate stream reports another bitrate at almost every poll.
+            output["playback"]["value"]["bitrate_kbps"] = 148.0
             for probe in output["audio"].values():
                 probe["attempted_at"] = "2026-10-14T18:50:02Z"
                 probe["observed_at"] = "2026-10-14T18:50:02Z"
