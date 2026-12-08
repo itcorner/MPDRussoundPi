@@ -3,8 +3,9 @@
 Status: **new** (2026-12-08): draft; the points marked *decided* were decided
 by the owner. Target (*decided*): making a backup by hand, the restore in the
 first-time setup and the restore on an installed Pi, all before
-`v1.0.0-rc.5`. Proposed for rc.5 as well: the snapshots on the Pi; automatic
-copies off the Pi after 1.0.0.
+`v1.0.0-rc.5`, with one safety copy before each restore on an installed Pi.
+Automatic backups come after 1.0.0, in their own plan:
+[automatic backups](./general_new_automatic-backups.md).
 
 ## Goal
 
@@ -82,8 +83,8 @@ belong on the Configuration page. The panel holds:
 - "Download backup" and when the last one was downloaded, with a hint when the
   configuration changed since then;
 - "Restore from a backup…", which opens the restore workflow below;
-- the automatic snapshots on the Pi (below), each with "Download" and
-  "Restore".
+- after a restore on an installed Pi: "Undo the last restore" and
+  "Download" for the safety copy (below).
 
 **The existing panel "Restore backup" is renamed** "Undo a failed update": it
 restores the updater's backup of a failed image update (software and data
@@ -130,7 +131,7 @@ through the same validation and the same save as a hand-made configuration.
    connection test shows it before saving.
 5. **Save.** In this order, so that an interruption leaves a state the
    workflow can simply start again from:
-   1. on an installed Pi, a snapshot of the current state (below);
+   1. on an installed Pi, the safety copy of the current state (below);
    2. stations to the playback agent, release channel, installation ID (each
       on its own, repeating one does no harm);
    3. the configuration, last. Until it is saved, a new Pi stays in setup
@@ -161,8 +162,8 @@ plan:
 - The restore needs the password re-entered (like "Undo a failed update"),
   because it replaces the whole configuration.
 - The administrator password and the Pi's certificate stay as they are.
-- A snapshot is taken first, so the restore itself can be undone from the
-  panel.
+- The safety copy is written first, so the restore itself can be undone from
+  the panel.
 - Leaving the workflow before "Save" changes nothing.
 
 Other cases:
@@ -175,25 +176,25 @@ Other cases:
 | Playback agent missing or not answering | the restore saves everything else and lists the stations as skipped; they can be set on the Playback page |
 | Two browsers in the setup at once | the configuration revision check of the save refuses the second save (as today) |
 
-### Automatic backups
+### Safety copy before a restore (*decided*)
 
-A copy that only lives on the Pi does not survive the card, so automatic
-backups have two parts:
+Before a restore on an installed Pi saves anything, the Pi writes the current
+state as a backup file in the same format, to one fixed place in the web data
+directory (so it survives updates). There is only ever one: the next restore
+replaces it.
 
-1. **Snapshots on the Pi (proposed for rc.5).** The Pi writes a backup file,
-   in the same format, after every saved configuration change and before every
-   restore, and keeps the last 10. They undo mistakes ("the restore was the
-   wrong file", "I deleted a room") and can be downloaded from the panel. They
-   do not help when the card dies, and the panel says so.
-2. **A copy off the Pi (after 1.0.0, needs a decision).** Candidates:
+- The panel shows it after a restore: the date, "Undo the last restore" and
+  "Download".
+- "Undo the last restore" opens the restore workflow with this file, so it gets
+  the same checks, summary and save, and takes its own safety copy first. An
+  undo can therefore be undone as well.
+- On a new card there is nothing to keep, so no safety copy is written.
+- It protects against restoring the wrong file, not against a dead card. For
+  mistakes in normal editing (a deleted room) there is only the last
+  downloaded backup until [automatic backups](./general_new_automatic-backups.md)
+  exist; the panel's hint "configuration changed since the last backup"
+  covers that gap.
 
-   | Target | How | For | Against |
-   |---|---|---|---|
-   | The phone app | the app fetches a backup when the configuration revision changed and keeps the last few on the phone; restore by sharing the file to the browser | no setup at all, the phone is with the owner and already trusts the Pi | the download needs the administrator or a separate permission for the app; only phones with the app |
-   | USB stick in the Pi | a host-side job copies each snapshot to a stick with a known label | works without network or phone | mounting and writing on the host (the container cannot), a stick gets lost or unplugged |
-   | Network share (SMB) | the Pi copies to a share on a NAS | familiar for NAS owners | share credentials stored on the Pi, more setup and more ways to fail |
-
-   Proposal: the phone app first, because it costs the owner nothing.
 ### Pieces outside the web container
 
 - **Stations.** The web application cannot write the agent's files. Proposed:
@@ -222,7 +223,9 @@ step. It is noted here as a possible extension, not planned.
       the host.
 - [x] Decided 2026-12-08: zone state out, release channel in, checksums per
       member; the download and both restores (new card, installed Pi) for rc.5.
-- [ ] Decide: the snapshots on the Pi for rc.5; the target for copies off the Pi.
+- [x] Decided 2026-12-08: one safety copy before a restore for rc.5; snapshots
+      and copies off the Pi after 1.0.0 in
+      [automatic backups](./general_new_automatic-backups.md).
 - [ ] Backup format and its reader and writer in one module, with tests (also
       for a damaged, a newer-schema and an older-schema file).
 - [ ] `GET /api/admin/backup` (download), the "Backup and restore" panel, and
@@ -231,7 +234,8 @@ step. It is noted here as a possible extension, not planned.
       editor model, the identity question, the save order, the results page;
       both entry points (welcome step, Status panel) and the re-entered
       password on an installed Pi.
-- [ ] Snapshots on the Pi (if decided), listed in the panel.
+- [ ] The safety copy before a restore, with "Undo the last restore" and
+      "Download" in the panel.
 - [ ] Announcement follows the ID (host path unit or updater).
 - [ ] Documentation: a user guide for "Back up and restore", [web/API.md](../../web/API.md).
 - [ ] Acceptance (below), then rename this plan to `done`.
@@ -245,21 +249,20 @@ step. It is noted here as a possible extension, not planned.
 | B3 | Restore "additional Pi" while the old Pi still runs | both work; different IDs; each phone stays with its own Pi |
 | B4 | Damaged file (one byte changed in a member, a truncated file, an extra or missing member), file from a newer version | refused with a clear message; nothing written |
 | B5 | Controller missing during the restore | restore completes; the missing controller shows on the Status page |
-| B7 | Restore on the installed reference Pi from an older backup, then undo it from the snapshot | the older configuration, then the current one again; password and certificate unchanged |
+| B6 | Screen reader and phone layout of the new setup steps and the panel | usable |
+| B7 | Restore on the installed reference Pi from an older backup, then "Undo the last restore" | the older configuration, then the current one again; password and certificate unchanged; a second undo brings the older one back |
 | B8 | Power cut during the save of a restore on a new card | after the restart the setup opens again; the restore started again completes |
 | B9 | Setup opened again with a configuration, left before saving | nothing changed |
 | B10 | Restore a backup of another Pi onto the installed reference Pi, "keep this Pi separate" | configuration restored, installation ID unchanged |
-| B6 | Screen reader and phone layout of the new setup step | usable |
 
 ## Open questions
 
-1. Snapshots on the Pi for rc.5, and how many to keep.
-2. Copies off the Pi: which target first (proposed: the phone app), and how the
-   app may fetch a backup without the administrator password.
-3. The file extension and whether the Pi's name belongs in the file name.
+1. The file extension and whether the Pi's name belongs in the file name.
 
 ## Related
 
+- [Automatic backups](./general_new_automatic-backups.md): snapshots and copies
+  off the Pi, after 1.0.0.
 - [The phone app finds its Pi again](./general_new_app-finds-its-pi.md): the
   installation ID this plan backs up.
 - [Guided first-time setup](./general_open_guided-first-time-setup.md): where the
