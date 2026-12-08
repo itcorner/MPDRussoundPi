@@ -1,8 +1,9 @@
 # Backup and restore of an installation
 
-Status: **new** (2026-12-08): draft, nothing decided beyond the points marked
-*decided*. Proposed target: the minimum (backup download, restore in the guided
-setup) before `v1.0.0-rc.5`; the rest after 1.0.0.
+Status: **new** (2026-12-08): draft; the points marked *decided* were decided
+by the owner. Target (*decided*): the backup download and the restore in the
+guided setup before `v1.0.0-rc.5`; the restore on an installed Pi and automatic
+backups after 1.0.0.
 
 ## Goal
 
@@ -30,13 +31,14 @@ and the identity apps know it by. No SSH, no controller, no files edited by hand
 |---|---|---|
 | Web configuration: controllers, zones, sources, shortcuts | web data, `config/russound_config.json` | **yes** |
 | Installation ID ([the app finds its Pi](./general_new_app-finds-its-pi.md)) | web data, file to be decided there | **yes**: it is the identity |
-| Zone state (power, source, volume) | web data, `data/russound_state.json` | proposed no: the controller holds the real state, and old values could switch rooms on |
+| Zone state (power, source, volume) | web data, `data/russound_state.json` | **no** (*decided*): the controller holds the real state, and old values could switch rooms on |
 | Radio stations: the agent's favorites and each output's chosen station | audio user's home, `.config/mpdrussoundpi/config.json` and `.local/state/mpdrussoundpi/playback.json` (*to verify* which file holds what) | **yes**, through the agent (see design) |
 | Administrator password | scrypt hash, `/run/secrets/russound-admin.scrypt` or the override next to the state | **no**: chosen again in the restore (below) |
 | Web CA key, server key | `/etc/mpdrussoundpi-web-tls/` | **no** (*decided*: the CA key never leaves the Pi) |
 | Playback agent token, proxy certificates | secrets mount, agent home | **no**: the installer creates new ones |
 | Wi-Fi networks and passwords | NetworkManager | **no**: the [Wi-Fi bootstrap](./general_open_wifi-bootstrap.md) asks for them |
-| Hostname, release channel | host, updater state | proposed: the channel yes, the hostname no (the installer sets it) |
+| Release channel | updater state | **yes** (*decided*) |
+| Hostname | host | no: the installer sets it |
 | Logs, update evidence, images | various | no |
 
 Without secrets, a backup file holds room names, source names, stations and the
@@ -51,11 +53,22 @@ version stores it as plain, readable JSON. If the CA is ever included
 One file, for example `musicpi-2026-12-08.musicpi-backup`: a zip archive with
 
 - `manifest.json`: format version, the software version that wrote it, each
-  member's [schema version](./general_done_persisted-data-schema-version.md) and
-  SHA-256, the installation ID, the Pi's name and the time;
+  member's [schema version](./general_done_persisted-data-schema-version.md),
+  size and SHA-256, the installation ID, the Pi's name and the time;
 - the members from the table above, each in its own file.
 
 Readable on any computer, so a user can check what it contains.
+
+**Integrity (*decided*: checksums in the file).** The restore refuses the whole
+file, before writing anything, when a member is missing, an unlisted member is
+present, or a size or SHA-256 differs from the manifest. The manifest itself is
+covered by the zip format's own CRC-32 and by a strict check of its structure.
+Checksums catch damage (a broken download, a bad USB stick, a truncated file);
+they do not prove who wrote the file, because anyone who edits it can compute
+new ones. That is acceptable: only the administrator uploads a backup, and the
+restore validates every member's content as strictly as the configuration API
+does, whatever its checksum says. A signature would need a key that survives
+the card, the same problem as the CA, so there is none.
 
 ### Making a backup
 
@@ -123,8 +136,8 @@ step. It is noted here as a possible extension, not planned.
 - [ ] Verify the table: which agent file holds the favorites and the chosen
       stations, whether the agent API can restore them, the web data paths on
       the host.
-- [ ] Decide: zone state and release channel in or out; the target (rc.5 or
-      after 1.0.0) for each part.
+- [x] Decided 2026-12-08: zone state out, release channel in, checksums per
+      member; the download and the restore in the guided setup for rc.5.
 - [ ] Backup format and its reader and writer in one module, with tests (also
       for a damaged, a newer-schema and an older-schema file).
 - [ ] `GET /api/admin/backup` (download) and the Status page button.
@@ -140,7 +153,7 @@ step. It is noted here as a possible extension, not planned.
 | B1 | Backup from the reference Pi, opened on a computer | readable; no password hash, keys, tokens or Wi-Fi passwords in it |
 | B2 | New card, installer, restore "replaces the old one" | same rooms, sources and stations; same installation ID in the API and the announcement; the app asks about the new CA once, then works |
 | B3 | Restore "additional Pi" while the old Pi still runs | both work; different IDs; each phone stays with its own Pi |
-| B4 | Damaged file, file from a newer version | refused with a clear message; nothing written |
+| B4 | Damaged file (one byte changed in a member, a truncated file, an extra or missing member), file from a newer version | refused with a clear message; nothing written |
 | B5 | Controller missing during the restore | restore completes; the missing controller shows on the Status page |
 | B6 | Screen reader and phone layout of the new setup step | usable |
 
