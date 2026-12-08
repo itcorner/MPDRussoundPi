@@ -158,17 +158,21 @@ host", 2026-12-08); the iOS simulator can.
    reads it. To check: the data directory's path on the host, that update
    backups and the restore include the file, and the
    [schema version](./general_done_persisted-data-schema-version.md) rules for a
-   new file.
+   new file. A [restore](./general_new_backup-and-restore.md) changes the ID
+   without any play running, so the announcement has to follow the file on its
+   own (proposed there: a host-side path unit).
 2. **Which answer carries the ID.** `GET /api/rooms` (read by the app anyway) or
    `/status`; and whether the trust page's `status.json` should show it too.
-3. **Two Pis restored from the same backup** share an ID. The app tells them
-   apart by their CAs; the second one would get the "reinstalled" question.
-   Whether a restore onto a second Pi should create a new ID instead.
+3. **Two Pis restored from the same backup** would share an ID. Proposed in
+   [backup and restore](./general_new_backup-and-restore.md#restoring-onto-a-new-card):
+   the restore asks whether the Pi replaces the old one (keeps the ID) or is an
+   additional one (gets a new ID).
 4. **How long to wait** before searching, and how often to search again, to
    balance a quick return against the phone's battery.
 
 ## Related
 
+- [Backup and restore of an installation](./general_new_backup-and-restore.md)
 - [Moving the installation to another network](./general_open_network-relocation.md)
 - [HTTPS for the web UI](../documentation/web-ui-https.md)
 - [Reliable `musicpi.local`](../documentation/mdns-hostname.md)
