@@ -88,8 +88,9 @@ test("texts follow the situation and never promise more than a saved configurati
 // Results after saving (I6).
 const { setupResults, RESULT_STATES } = require("../web/static/config_setup.js");
 const SAVED = Date.parse("2026-11-29T18:00:00Z") + 400;  // the save, in the Pi's clock
-const overview = ({ link = "responding", observed = "2026-11-29T18:00:03+00:00", agent = { status: "not_configured" }, audio } = {}) => ({
-  generated_at: "2026-11-29T18:00:05+00:00",
+const overview = ({ link = "responding", observed = "2026-11-29T18:00:03+00:00", agent = { status: "not_configured" }, audio,
+  generated = "2026-11-29T18:00:05+00:00" } = {}) => ({
+  generated_at: generated,
   sections: [
     { id: "web", facts: undefined },
     { id: "gateway", facts: { link, observed_at: observed } },
@@ -126,7 +127,14 @@ test("agent and audio results follow the agent's reports", () => {
   assert.equal(ready[4].detail, "Sound card and 3 outputs reported ready.");
   assert.equal(states(setupResults(overview({ agent: { ...agent, stale: true }, audio: { reported: true, level: "ok", outputs: 3 } }), SAVED)).agent, "unknown");
   assert.equal(states(setupResults(overview({ agent, audio: { reported: false, level: "unknown", outputs: 3 } }), SAVED)).audio, "unknown");
-  assert.equal(states(setupResults(overview({ agent, audio: { reported: true, level: "warning", outputs: 3 } }), SAVED)).audio, "fail");
+  // Starting stations: short of "ok" right after the save is waiting; after the settling time a problem.
+  for (const level of ["warning", "problem", "unknown"]) {
+    const starting = setupResults(overview({ agent, audio: { reported: true, level, outputs: 3 } }), SAVED);
+    assert.equal(states(starting).audio, "pending", level);
+    assert.equal(starting[4].detail, "The outputs are starting; checking again.");
+    const later = setupResults(overview({ agent, audio: { reported: true, level, outputs: 3 }, generated: "2026-11-29T18:01:01+00:00" }), SAVED);
+    assert.equal(states(later).audio, "fail", level);
+  }
   const down = setupResults(overview({ agent: { status: "unavailable", last_success_at: null }, audio: { reported: false, level: "problem" } }), SAVED);
   assert.deepEqual([states(down).agent, states(down).audio], ["fail", "unknown"]);
 });
@@ -237,4 +245,12 @@ test("the setup names what a shutdown stops and when the power may be unplugged"
   assert.match(SETUP_SHUTDOWN_TEXT.confirm, /Playback and this page stop/);
   assert.match(SETUP_SHUTDOWN_TEXT.confirm, /unplugged and plugged in again/);
   assert.match(SETUP_SHUTDOWN_TEXT.done, /green light .* stopped flickering/);
+});
+
+test("once a password exists, a guest signs in before the setup shuts the Pi down", () => {
+  const { setupShutdownNeedsLogin } = require("../web/static/config_setup.js");
+  assert.equal(setupShutdownNeedsLogin({ known: true, configured: false, elevated: false }), false, "no password: anyone");
+  assert.equal(setupShutdownNeedsLogin({ known: true, configured: true, elevated: false }), true, "password, guest");
+  assert.equal(setupShutdownNeedsLogin({ known: true, configured: true, elevated: true }), false, "administrator");
+  assert.equal(setupShutdownNeedsLogin(null), false, "unknown state: the server decides");
 });

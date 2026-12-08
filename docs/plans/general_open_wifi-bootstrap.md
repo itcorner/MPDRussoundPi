@@ -36,7 +36,9 @@ on site without a laptop, and keep working there
    (`mpdrussoundpi-hotspot-power`, port 8099) that acts only on requests reaching
    the Pi on an active access-point connection's own address. The guided setup
    offers the same before a configuration exists: open until an administrator
-   password exists (like the first save), then for the administrator.
+   password exists (like the first save), then for the administrator
+   (user, 2026-12-08: the link stays visible until the configuration is saved; a
+   guest who taps it after the password step is asked to sign in first).
 
 ## Test card facts (verified 2026-12-01, read-only)
 
