@@ -150,6 +150,18 @@ class BackupRestoreWebTests(unittest.TestCase):
         again = self.client.post("/api/admin/backup/safety-copy/check", headers=headers, json={}).json
         self.assertEqual(again["summary"]["rooms"], ["Living Room", "Kitchen"])
 
+    def test_the_check_says_the_same_only_when_the_whole_configuration_is_the_same(self):
+        headers = self.login()
+        data = self.download(headers).data
+        same = self.check(data, headers).json
+        self.assertEqual((same["identical"], same["changes"]), (True, ["The same configuration as now"]))
+        hidden = json.loads(self.config_path.read_text())
+        hidden["zones"][1]["visible"] = False  # same rooms and names, but one hidden on the Rooms page
+        self.config_path.write_text(json.dumps(hidden))
+        other = self.check(data, headers).json
+        self.assertFalse(other["identical"])
+        self.assertIn("Other settings differ", other["changes"][0])
+
     def test_a_restore_on_an_installed_pi_asks_for_the_password_again(self):
         headers = self.login()
         original = self.download(headers).data

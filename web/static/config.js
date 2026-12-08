@@ -526,8 +526,9 @@ function updateSaveButtonState() {
   configSaveText.setAttribute("role", failed ? "alert" : "status");
   configSaveText.textContent = saveInFlight ? "Saving…"
     : succeeded || failed ? saveResult.text
-      : configPayload?.config_required ? "The setup is not saved yet" : "Unsaved changes";
-  saveConfigButton.textContent = configPayload?.config_required ? "Save setup" : "Save";
+      : editorDraft ? "The restore is not saved yet"
+        : configPayload?.config_required ? "The setup is not saved yet" : "Unsaved changes";
+  saveConfigButton.textContent = editorDraft ? "Restore" : configPayload?.config_required ? "Save setup" : "Save";
 }
 
 // Saving the configuration is an administrator action: a guest signs in first.
@@ -567,10 +568,14 @@ function applyEditLock() {
   }
 }
 
+// Whether a field differs from what was last loaded (the saved configuration, or a backup being restored).
+function hasFieldChanges() {
+  return hashZoneSlots(collectZoneSlots()) !== baselineZoneSlotsHash || hashSourceSlots(collectSourceSlots()) !== baselineSourceSlotsHash
+    || connectionHash() !== baselineConnectionHash || JSON.stringify(collectShortcuts()) !== baselineShortcutsHash;
+}
+
 function recomputeUnsavedChanges() {
-  const currentHash = hashZoneSlots(collectZoneSlots());
-  const currentSourceHash = hashSourceSlots(collectSourceSlots());
-  hasUnsavedChanges = editorDraft || Boolean(configPayload?.config_required) || currentHash !== baselineZoneSlotsHash || currentSourceHash !== baselineSourceSlotsHash || connectionHash() !== baselineConnectionHash || JSON.stringify(collectShortcuts()) !== baselineShortcutsHash;
+  hasUnsavedChanges = editorDraft || Boolean(configPayload?.config_required) || hasFieldChanges();
   if (hasUnsavedChanges && saveResult && saveResult.ok) {
     setSaveResult(null);  // a new edit after a save: back to the buttons
     return;
