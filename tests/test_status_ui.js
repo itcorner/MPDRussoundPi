@@ -1189,6 +1189,13 @@ test("guided update: the parts and steps come first; the web app update waits fo
   const aheadText = renderUpdates(view, availableUpdates, ahead).detailsBox.allText();
   assert.match(aheadText, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+\S+\s+Newer installed\s+Waits for a release that contains it/);
   assert.match(aheadText, /Audio and playback .*Newer installed\s+Waits for a release that contains it/);
+  // A release candidate on Stable: the channel's newest release is older, nothing is offered.
+  const candidate = { ...availableUpdates, state: "up_to_date", installed: { version: "1.0.0-rc.4" },
+    result: { state: "up_to_date", available: { version: "0.9.1", revision: "b5b244e", published_at: null } } };
+  const candidateText = renderUpdates(view, candidate, ahead).detailsBox.allText();
+  assert.match(candidateText, /Web app and gateway\s+Docker images web and ser2net\s+1\.0\.0-rc\.4\s+0\.9\.1\s+Newer installed\s+Waits for a release that contains it/);
+  const sameText = renderUpdates(view, { ...candidate, installed: { version: "0.9.1" } }, ahead).detailsBox.allText();
+  assert.match(sameText, /Web app and gateway .*Up to date\s+Nothing to do/);
   const unknown = guidedStatus({ toolingMoves: false, audio: "unknown" });
   unknown.parts.parts.tooling.state = "unknown";
   const unknownText = renderUpdates(view, availableUpdates, unknown).detailsBox.allText();

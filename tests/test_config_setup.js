@@ -246,3 +246,11 @@ test("the setup names what a shutdown stops and when the power may be unplugged"
   assert.match(SETUP_SHUTDOWN_TEXT.confirm, /unplugged and plugged in again/);
   assert.match(SETUP_SHUTDOWN_TEXT.done, /green light .* stopped flickering/);
 });
+
+test("once a password exists, a guest signs in before the setup shuts the Pi down", () => {
+  const { setupShutdownNeedsLogin } = require("../web/static/config_setup.js");
+  assert.equal(setupShutdownNeedsLogin({ known: true, configured: false, elevated: false }), false, "no password: anyone");
+  assert.equal(setupShutdownNeedsLogin({ known: true, configured: true, elevated: false }), true, "password, guest");
+  assert.equal(setupShutdownNeedsLogin({ known: true, configured: true, elevated: true }), false, "administrator");
+  assert.equal(setupShutdownNeedsLogin(null), false, "unknown state: the server decides");
+});

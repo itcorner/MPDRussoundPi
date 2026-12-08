@@ -18,6 +18,13 @@ const SETUP_SHUTDOWN_TEXT = {
     + "then unplug the power.",
 };
 
+// Before the first configuration exists the setup offers the shutdown. Without a password anyone may
+// use it; once a password exists only the administrator, so a guest signs in first (the server
+// checks the same).
+function setupShutdownNeedsLogin(adminState) {
+  return Boolean(adminState && adminState.configured && !adminState.elevated);
+}
+
 const SETUP_STEPS = [
   { id: "welcome", label: "Welcome" },
   { id: "password", label: "Administrator" },
@@ -366,7 +373,7 @@ function setupResults(overview, savedAt) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { SETUP_SHUTDOWN_TEXT, SETUP_STEPS, RESULT_STATES, AUDIO_SETTLE_MS, setupStepText, validateSetupStep, setupReview, setupResults,
+  module.exports = { SETUP_SHUTDOWN_TEXT, SETUP_STEPS, setupShutdownNeedsLogin, RESULT_STATES, AUDIO_SETTLE_MS, setupStepText, validateSetupStep, setupReview, setupResults,
     stationOutputs, stationsUnreachable, stationFavorites, stationOperation, stationReviewLines, stationResult, controlRevision };
 }
 
@@ -811,7 +818,16 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
       powerToggle.setAttribute("aria-expanded", String(shown));
       if (shown) powerText.textContent = SETUP_SHUTDOWN_TEXT.confirm;
     };
-    powerToggle.addEventListener("click", () => { if (!shuttingDown) showPowerConfirm(powerConfirm.hidden); });
+    const askLogin = () => {
+      if (typeof window.adminLogin !== "function") return false;
+      window.adminLogin({ reason: "Shut down the Pi", onSuccess: () => showPowerConfirm(true) });
+      return true;
+    };
+    powerToggle.addEventListener("click", () => {
+      if (shuttingDown) return;
+      if (powerConfirm.hidden && setupShutdownNeedsLogin(adminState()) && askLogin()) return;
+      showPowerConfirm(powerConfirm.hidden);
+    });
     powerCancel.addEventListener("click", () => showPowerConfirm(false));
     powerNow.addEventListener("click", async () => {
       powerNow.disabled = true;
@@ -823,7 +839,12 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
           headers: { "Content-Type": "application/json", ...(token ? { "X-CSRF-Token": token } : {}) },
         });
         const body = await response.json().catch(() => null);
+        if (response.status === 401) {  // the session ended meanwhile: sign in, then confirm again
+          showPowerConfirm(false);
+          if (askLogin()) return;
+        }
         if (!response.ok) {
+          showPowerConfirm(true);
           powerText.textContent = body?.error?.message || `The Pi could not be shut down (${response.status}).`;
           return;
         }
