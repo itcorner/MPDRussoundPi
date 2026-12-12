@@ -27,6 +27,7 @@ class FakeCollector:
         self.refresh = Mock()
         self.close = Mock()
         self.apply_state = Mock()
+        self.playback_running = Mock(return_value=False)
 
     def snapshot(self):
         return self.outputs
@@ -117,7 +118,7 @@ class PlaybackAgentTests(unittest.TestCase):
         output = self.get("/v1/outputs/front").json
         self.assertEqual(output["output"], inventory["outputs"][0])
         self.assertEqual(output["revision"], inventory["revision"])
-        self.assertEqual(inventory["outputs"][0]["playback"], self.fixtures["pending_probe"])
+        self.assertEqual(inventory["outputs"][0]["playback"], {**self.fixtures["pending_probe"], "matches_selection": None})
         self.assertEqual(self.get("/v1/outputs/absent").json, self.fixtures["not_found"])
         self.assertEqual(self.get("/v1/outputs/absent").status_code, 404)
         self.backend.configuration_snapshot.assert_not_called()
@@ -238,6 +239,52 @@ class PlaybackAgentTests(unittest.TestCase):
             self.collector.refresh.reset_mock()
             self.observer.tick()
             self.collector.refresh.assert_called_once_with(audio=True, playback=False)
+
+    def test_observe_now_reads_state_and_output_at_the_next_tick(self):
+        with patch.object(agent.time, "monotonic", return_value=100):
+            self.observer.tick()
+        # As after a fresh observation: the next one is two seconds away.
+        self.observer._due["front"] = 102
+        self.collector.refresh.reset_mock()
+        reads = self.backend.configuration_snapshot.call_count
+        with patch.object(agent.time, "monotonic", return_value=100.5):
+            self.observer.tick()
+            self.collector.refresh.assert_not_called()
+            self.observer.observe_now("front")
+            self.observer.observe_now("unknown")
+            self.observer.tick()
+        self.assertEqual(self.backend.configuration_snapshot.call_count, reads + 1)
+        self.collector.apply_state.assert_called()
+        self.collector.refresh.assert_called_once_with(output_ids=("front",))
+
+    def test_observe_now_waits_for_a_running_observation(self):
+        with patch.object(agent.time, "monotonic", return_value=100):
+            self.observer.tick()
+        # As after a fresh observation: the next one is two seconds away.
+        self.observer._due["front"] = 102
+        self.collector.refresh.reset_mock()
+        self.collector.playback_running.return_value = True
+        with patch.object(agent.time, "monotonic", return_value=100.5):
+            self.observer.observe_now("front")
+            self.observer.tick()
+            self.collector.refresh.assert_not_called()
+            # The running observation may have read MPD before the change; the next one starts once it is done.
+            self.collector.playback_running.return_value = False
+            self.observer.tick()
+        self.collector.refresh.assert_called_once_with(output_ids=("front",))
+
+    def test_observe_now_without_output_reads_only_the_runtime_state(self):
+        with patch.object(agent.time, "monotonic", return_value=100):
+            self.observer.tick()
+        # As after a fresh observation: the next one is two seconds away.
+        self.observer._due["front"] = 102
+        self.collector.refresh.reset_mock()
+        reads = self.backend.configuration_snapshot.call_count
+        with patch.object(agent.time, "monotonic", return_value=100.5):
+            self.observer.observe_now()
+            self.observer.tick()
+        self.assertEqual(self.backend.configuration_snapshot.call_count, reads + 1)
+        self.collector.refresh.assert_not_called()
 
     def test_clean_shutdown_and_no_restart(self):
         self.observer.tick()

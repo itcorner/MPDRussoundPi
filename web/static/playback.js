@@ -352,6 +352,14 @@ function updateCommandStatus(element, command) {
   element.textContent = command?.message || "";
 }
 
+// A station change is saved before MPD switches. Until MPD plays the selected station, the agent reports
+// matches_selection false (and no song), and the output says it is switching instead of showing what plays.
+function switchingStation(output, observed) {
+  if (output.playback?.matches_selection !== false || observed.state !== "play") return null;
+  return [output.selection?.station_name, output.selection?.label]
+    .find((value) => typeof value === "string" && value) || "the new station";
+}
+
 function updateOutputDialog(state) {
   if (activeOutputKey !== state.key || !state.dialogElements) return;
   configTitle.textContent = state.output.label;
@@ -373,7 +381,9 @@ function updateOutputDialog(state) {
   const station = [state.output.selection?.station_name, observed.now_playing?.station]
     .find((value) => typeof value === "string" && value);
   const playbackState = observed.state || state.output.playback?.status || "unknown";
-  nowPlaying.textContent = station ? `${station} · ${playbackState}`
+  const switching = switchingStation(state.output, observed);
+  nowPlaying.textContent = switching ? `Switching to ${switching}…`
+    : station ? `${station} · ${playbackState}`
     : stationless ? `No station · ${playbackState}` : playbackState;
   sourceError.textContent = playbackSourceError(state.agent, state.output);
   sourceError.hidden = !sourceError.textContent;
@@ -881,7 +891,8 @@ function renderPlayback(playback) {
       const entry = outputCardEntry(controlState);
       const { card, config } = entry;
       const observed = playbackProbe.value || playbackProbe.last_known?.value || {};
-      const nowPlaying = observed.now_playing || {};
+      const switching = switchingStation(output, observed);
+      const nowPlaying = switching ? {} : observed.now_playing || {};
       const track = [nowPlaying.artist, nowPlaying.title].filter((value) => typeof value === "string" && value).join(" — ");
       // An unchanged scrolling title keeps its element; detaching or rebuilding it would restart the scroll animation.
       const keepTrack = Boolean(track) && entry.trackLine != null && entry.trackText === track;
@@ -901,7 +912,8 @@ function renderPlayback(playback) {
         .find((value) => typeof value === "string" && value);
       const playbackState = observed.state || playbackProbe.status || "unknown";
       const stationText = station || (output.control?.has_station === false ? "No station" : "");
-      appendPlaybackText(before, "playback-state", `${playbackState}${stationText ? ` · ${stationText}` : ""}`);
+      appendPlaybackText(before, "playback-state", switching ? `Switching to ${switching}…`
+        : `${playbackState}${stationText ? ` · ${stationText}` : ""}`);
       const beforeAnchor = keepTrack ? entry.trackLine : config;
       for (const child of Array.from(before.children)) card.insertBefore(child, beforeAnchor);
       if (track && !keepTrack) {

@@ -274,6 +274,22 @@ paused/last selected, not assert current audible playback.
 
 Use bounded song-ID consistency checks around `status`/`currentsong`; races that
 do not settle are `snapshot_inconsistent`, not mismatched title/state success.
+
+### Song and selected station
+
+An output's `playback` object also carries `matches_selection`, next to the
+probe fields: `true` when MPD's current song is the selected station's stream,
+`false` when it is another one, `null` when there is nothing to compare (no
+station, no current value, empty queue). The agent compares MPD's full `file`
+with the selected station's full resolved URL; neither is published.
+
+A station change saves the station before MPD switches, so for a moment the
+new selection and the previous song are observed together. While
+`matches_selection` is `false`, `now_playing` in `value` and `last_known` is
+reported empty, so no client pairs the previous station's song with the new
+station. The operation worker asks the observer to read the runtime state and
+the output at once when the station is saved and when the operation ends,
+instead of waiting for the 2-second schedule.
 Do not use route/signal checks as evidence of physical audible delivery.
 
 ### Audio values

@@ -1,7 +1,7 @@
 """Durable, single-worker manual operations; playback state remains backend-owned."""
 
 import fcntl
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 import json
 import logging
@@ -90,8 +90,11 @@ class OperationManager:
         self, backend: MPDBackend, path: str | Path, *,
         capacity: int = 32, ledger_limit: int = 1000, deadline_seconds: float = 30,
         tunein_selection_enabled: bool = True,
+        on_change: Callable[[str | None], None] | None = None,
     ) -> None:
         self.backend = backend
+        # Told the output (None for the favorites) when an operation may have changed what is observed.
+        self._on_change = on_change
         self.tunein_selection_enabled = tunein_selection_enabled
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -271,6 +274,9 @@ class OperationManager:
             elif phase == "source_persisted":
                 changes["requested_source_persisted"] = True
             self._update(operation, **changes)
+            if phase == "source_persisted":
+                # The new station is saved; MPD still plays the old one until the switch finishes.
+                self._changed(operation["output_id"])
 
         try:
             while True:
@@ -338,7 +344,12 @@ class OperationManager:
                          error={"code": code, "message": text, "retryable": False})
         else:
             self._update(operation, status="applied", phase="complete", applied=True)
+        self._changed(operation["output_id"])
         return True
+
+    def _changed(self, identity: str | None) -> None:
+        if self._on_change is not None:
+            self._on_change(identity)
 
     def start(self) -> None:
         if self._thread is not None:

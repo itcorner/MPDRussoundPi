@@ -247,7 +247,7 @@ class PlaybackStatusTests(unittest.TestCase):
         self.assertTrue(all(header is not None and header.startswith("Bearer ") for _, header, _ in request_headers))
         self.assertNotIn("mock-value", json.dumps(result))
 
-    def test_client_revision_ignores_observation_age_and_bitrate_but_tracks_playback_and_stale_changes(self) -> None:
+    def test_client_revision_ignores_observation_age_and_bitrate_but_tracks_playback_stale_and_match_changes(self) -> None:
         initial = self.fixture["healthy_inventory"]
         elapsed_only = json.loads(json.dumps(initial))
         elapsed_only["revision"] += 1
@@ -270,10 +270,14 @@ class PlaybackStatusTests(unittest.TestCase):
         stale_changed = json.loads(json.dumps(metadata_changed))
         stale_changed["revision"] += 1
         stale_changed["outputs"][0]["playback"]["stale"] = True
+        # A station change: the song MPD plays is no longer the selected station's.
+        match_changed = json.loads(json.dumps(stale_changed))
+        match_changed["revision"] += 1
+        match_changed["outputs"][0]["playback"]["matches_selection"] = False
 
         replies = [
             reply
-            for inventory in (initial, elapsed_only, metadata_changed, stale_changed)
+            for inventory in (initial, elapsed_only, metadata_changed, stale_changed, match_changed)
             for reply in (self.health, self.capabilities, inventory)
         ]
         with tempfile.TemporaryDirectory() as directory:
@@ -289,6 +293,8 @@ class PlaybackStatusTests(unittest.TestCase):
                 self.assertEqual(client.snapshot()["revision"], 2)
                 self.assertTrue(client.poll_once())
                 self.assertEqual(client.snapshot()["revision"], 3)
+                self.assertTrue(client.poll_once())
+                self.assertEqual(client.snapshot()["revision"], 4)
 
     def test_agent_failure_preserves_last_snapshot_and_hides_upstream_details(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
