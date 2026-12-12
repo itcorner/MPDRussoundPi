@@ -1,10 +1,9 @@
 # The song shown belongs to the station shown
 
-Status: **open** (2026-12-12): found while testing the phone app's Radio tab
-against the reference Pi; design agreed with the owner. Agent, web server, web
-page and docs implemented on `feature/now-playing-matches-station`, app on MusicPi
-`main` (`bab85c1`); not yet deployed to or accepted on a Pi. The
-points marked *decided* were decided by the owner. Covers the playback agent, the
+Status: **done** (2026-12-12): agent, web server, web page and docs merged as
+#241 (`8a00dc5`) and installed on the reference Pi through the System page's
+guided update; app on MusicPi `main` (`bab85c1`). Accepted on the Pi (see
+Acceptance below). The points marked *decided* were decided by the owner. Covers the playback agent, the
 web page and the phone app ([MusicPi](https://github.com/itcorner/MusicPi)).
 
 ## Goal
@@ -143,3 +142,20 @@ page and the app treat a missing field as "unknown" and keep today's behavior.
    test Pi with the owner's OK.
 2. App release after that (rc.3); it keeps working with Pis that do not have the
    change yet.
+
+## Acceptance (2026-12-12)
+
+On the reference Pi, after the guided update to `8a00dc5`, with `GET /api/playback`
+read every 0.25 s while switching "Stereo Rear" from the app:
+
+| Switch | What the Pi reported |
+|---|---|
+| LoungeFM → ENERGY ÖSTERREICH | LoungeFM with its song, then at once ENERGY on the new song with `matches_selection: true`; the in-between state was too short for the web server's 2-second poll to see. |
+| ENERGY → LoungeFM | For about 2 s LoungeFM selected while MPD still played ENERGY's song: `matches_selection: false` and an empty `now_playing`; then LoungeFM on its own song with its title. |
+
+In both directions no answer paired the new station with the previous station's
+song. The app (debug build against the Pi) kept the previous station and its song
+with a spinner until the switch was done, then showed the new station with its
+own song. ENERGY sends its first title several seconds after the stream starts;
+until then the Pi rightly reports no song. The web page's "Switching to …" text
+was not caught on screen in this short window; the JavaScript tests cover it.
