@@ -2,8 +2,8 @@
 
 Status: **open** (2026-12-12): found while testing the phone app's Radio tab
 against the reference Pi; design agreed with the owner. Agent, web server, web
-page and docs implemented on `docs/now-playing-matches-station`, app on MusicPi
-`main`; not yet deployed to or accepted on a Pi. The
+page and docs implemented on `feature/now-playing-matches-station`, app on MusicPi
+`main` (`bab85c1`); not yet deployed to or accepted on a Pi. The
 points marked *decided* were decided by the owner. Covers the playback agent, the
 web page and the phone app ([MusicPi](https://github.com/itcorner/MusicPi)).
 
