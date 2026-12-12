@@ -1,7 +1,9 @@
 # The song shown belongs to the station shown
 
 Status: **open** (2026-12-12): found while testing the phone app's Radio tab
-against the reference Pi; design agreed with the owner, not yet implemented. The
+against the reference Pi; design agreed with the owner. Agent, web server, web
+page and docs implemented on `docs/now-playing-matches-station`, app on MusicPi
+`main`; not yet deployed to or accepted on a Pi. The
 points marked *decided* were decided by the owner. Covers the playback agent, the
 web page and the phone app ([MusicPi](https://github.com/itcorner/MusicPi)).
 
@@ -61,15 +63,21 @@ as `file`.
 - `read_playback` also keeps MPD's full `file`, for comparing only. It is never
   published, so the URL redaction rules stay as they are.
 - The collector compares it with the chosen station's full URL (`stream.url`,
-  which it already holds) and publishes a new field in the playback value:
+  which it already holds) and publishes a new field in the output's playback
+  object, next to `status` and `stale`. It is not part of `value`, which stays
+  MPD's observation alone; the field compares that observation with the
+  selection:
 
   ```json
-  "playback": { "value": {
-    "state": "play",
+  "playback": {
+    "status": "ok",
     "matches_selection": false,
-    "now_playing": { "title": null, "artist": null, "album": null, "station": null },
-    "...": "..."
-  }}
+    "value": {
+      "state": "play",
+      "now_playing": { "title": null, "artist": null, "album": null, "station": null },
+      "...": "..."
+    }
+  }
   ```
 
   - `true`: MPD plays the chosen station; `now_playing` belongs to it.
@@ -99,7 +107,7 @@ instead of the song. Without the field (older agent) it behaves as today.
 
 ### Phone app
 
-- `PlayerState` reads `matches_selection`; the card and the station sheet show
+- `PlaybackValue` reads `matches_selection`; the card and the station sheet show
   "Switching to <station>…" (German "Wechsle zu <Sender>…") while it is `false`.
 - After its own station change the app keeps the card's spinner until the Pi
   reports `matches_selection: true` (bounded, a few seconds), so the card

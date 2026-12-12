@@ -287,6 +287,23 @@ and MPD's observed current source, respectively; they can differ after a failed
 source switch. `selection` also carries the station `key`, `provider` (`url` or
 `tunein`), `station_id` and `station_name` (all `null` without a station).
 
+`playback.matches_selection` says whether MPD's current song is the selected
+station's stream. The agent compares the full stream addresses, which are never
+published, so two stations on the same host are told apart:
+
+- `true`: `playback.value.now_playing` belongs to the selected station.
+- `false`: MPD plays something else. In practice this is the moment of a
+  station change, which saves the station before MPD switches. The agent then
+  reports `now_playing` empty (in `value` and `last_known`) so that no client
+  shows the previous station's song with the new station. Clients show the
+  output as switching while `value.state` is `play`.
+- `null`: nothing to compare (no station, no observation, or an empty queue).
+
+Agents from before this field do not send it; clients treat a missing field
+as `null`. A change of `matches_selection` causes a `playback-change` event.
+After a station change the agent observes the output at once instead of on its
+2-second schedule, so `false` usually lasts only as long as the switch itself.
+
 #### POST /api/playback/agents/{agent_id}/outputs/{output_id}/operations
 
 Submits a bounded, revision-checked operation to the configured playback agent.

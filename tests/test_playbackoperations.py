@@ -59,7 +59,9 @@ class PlaybackOperationTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "station_selection_disabled")
 
     def test_tunein_selection_uses_durable_operation_without_transmitting_stream_url(self):
-        manager = self.prepare(tunein_selection_enabled=True)
+        told = []
+        manager = self.prepare(tunein_selection_enabled=True, on_change=lambda identity: told.append(
+            (identity, [song["file"] for song in queue])))
         queue = [{"file": self.config["stations"][0]["url"], "id": "7"}]
         state = {"state": "play", "songid": "7"}
         self.client.playlistinfo.side_effect = lambda: [dict(song) for song in queue]
@@ -94,6 +96,10 @@ class PlaybackOperationTests(unittest.TestCase):
         self.assertEqual(self.api.list_outputs()[0].url, source_url)
         self.assertEqual(self.api.list_outputs()[0].station.station_id, "s231065")
         self.assertEqual(queue, [{"file": source_url, "id": "8"}])
+        # The observer is told once the station is saved (MPD still plays the old stream) and once it switched.
+        self.assertEqual(told, [
+            ("output_0", [self.config["stations"][0]["url"]]), ("output_0", [source_url]),
+        ])
 
     def test_unresolvable_tunein_station_reports_station_unavailable_without_changes(self):
         manager = self.prepare(tunein_selection_enabled=True)
@@ -308,7 +314,8 @@ class PlaybackOperationTests(unittest.TestCase):
         self.assertFalse(self.api.state_path.exists())
 
     def test_failed_mpd_command_preserves_saved_intention_and_reports_partial_outcome(self):
-        manager = self.prepare()
+        told = []
+        manager = self.prepare(on_change=told.append)
         record = manager.submit("output_0", self.request())
         self.client.stop.side_effect = backend.mpd.MPDError("private-stream-url")
         manager.run_once()
@@ -319,6 +326,7 @@ class PlaybackOperationTests(unittest.TestCase):
         self.assertIsNone(result["applied"])
         self.assertNotIn("private-stream-url", json.dumps(result))
         self.assertEqual(self.api.list_outputs()[0].intention, "stop")
+        self.assertEqual(told, ["output_0"])
 
     def test_failed_audio_readiness_preserves_play_intention(self):
         manager = self.prepare()
@@ -558,7 +566,8 @@ class PlaybackOperationTests(unittest.TestCase):
         self.client.pause.assert_not_called()
 
     def test_favorite_operations_use_global_lane_and_nullable_output(self):
-        manager = self.prepare()
+        told = []
+        manager = self.prepare(on_change=told.append)
         original = self.path.read_bytes()
         accepted = manager.submit_favorites(self.request(
             "add_favorite", station_id="s42", station_name="Favorite",
@@ -584,6 +593,7 @@ class PlaybackOperationTests(unittest.TestCase):
         self.assertNotIn("tunein:s42", [s.key for s in self.api.favorites()[0]])
         self.assertEqual(self.path.read_bytes(), original)
         self.client.connect.assert_not_called()
+        self.assertEqual(told, [None, None, None])
 
     def test_favorites_duplicate_is_noop_and_full_maps_to_favorites_full(self):
         manager = self.prepare()
