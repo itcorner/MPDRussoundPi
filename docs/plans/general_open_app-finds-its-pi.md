@@ -1,6 +1,8 @@
 # The phone app finds its Pi again
 
-Status: **open** (2026-12-08): the Pi side is implemented on `feature/installation-id-and-backup`; the app side is in progress. Covers the Pi (an installation
+Status: **open** (2026-12-13): implemented on both sides, the Pi in #236 and the app in MusicPi `19e9e3c` (with
+`4f8d445`: iOS remembers the Pi's IP addresses from the announcement); the acceptance is step 1 of the
+[1.0.0 release plan](./general_open_release-1-0-0.md). Covers the Pi (an installation
 ID in the announcement and the API) and the MusicPi phone app (finding the Pi again
 after its address changed).
 
@@ -135,8 +137,8 @@ What the app does:
 - [x] Pi: `id=` in `ansible/templates/web-avahi.service.j2`, with the playbook
       test, [mdns-hostname.md](../documentation/mdns-hostname.md) and
       [web-ui-https.md](../documentation/web-ui-https.md).
-- [ ] App: save the ID, prefer the name, keep the CA per Pi.
-- [ ] App: search again and switch; the "reinstalled" question.
+- [x] App: save the ID, prefer the name, keep the CA per Pi (MusicPi `19e9e3c`).
+- [x] App: search again and switch; the "reinstalled" question (MusicPi `19e9e3c`, `4f8d445`).
 - [ ] Acceptance (below), then rename this plan to `done`.
 
 ## Acceptance
