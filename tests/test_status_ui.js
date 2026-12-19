@@ -1194,6 +1194,8 @@ test("guided update: the parts and steps come first; the web app update waits fo
     result: { state: "up_to_date", available: { version: "0.9.1", revision: "b5b244e", published_at: null } } };
   const candidateText = renderUpdates(view, candidate, ahead).detailsBox.allText();
   assert.match(candidateText, /Web app and gateway\s+Docker images web and ser2net\s+1\.0\.0-rc\.4\s+0\.9\.1\s+Newer installed\s+Waits for a release that contains it/);
+  // The step overview says the same as the details (seen on the rc.5 card, 2026-12-19).
+  assert.match(renderUpdates(view, candidate, ahead).allText(), /Step 3\s+Web app and gateway\s+Newer installed/);
   const sameText = renderUpdates(view, { ...candidate, installed: { version: "0.9.1" } }, ahead).detailsBox.allText();
   assert.match(sameText, /Web app and gateway .*Up to date\s+Nothing to do/);
   const unknown = guidedStatus({ toolingMoves: false, audio: "unknown" });

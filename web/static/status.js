@@ -453,6 +453,14 @@ function updateButton(label, handler, { primary = false, disabled = false, privi
   return button;
 }
 
+// Nothing offered, but the channel's newest version is another one: this Pi runs a newer build (a
+// release candidate or development build on Stable), like tooling and audio. The details row and the
+// step overview say the same.
+function webImageAhead(updates = latestUpdates) {
+  const available = updates && updates.result && updates.result.available;
+  return Boolean(available && updates.installed && available.version !== updates.installed.version);
+}
+
 function updateAvailableVersion() {
   const result = latestUpdates && latestUpdates.result;
   return latestUpdates && latestUpdates.state === "update_available" && result && result.available
@@ -620,9 +628,7 @@ function renderPartsTable(box, available) {
   const offered = updateAvailableVersion();
   const installed = updates && updates.installed ? shortVersion(updates.installed.version) : "–";
   const newest = available ? shortVersion(available.version) : installed;
-  // Nothing offered, but the channel's newest version is another one: this Pi runs a newer build (a
-  // release candidate or development build on Stable), like tooling and audio in the rows above.
-  const ahead = Boolean(available && updates && updates.installed && available.version !== updates.installed.version);
+  const ahead = webImageAhead(updates);
   const [badge, level, note] = failed ? ["Update failed", "problem", "Retry it below, or restore the backup"]
     : offered ? ["Changed", "warning", "The web app restarts for about a minute"]
       : ahead ? ["Newer installed", "ok", "Waits for a release that contains it"] : ["Up to date", "ok", "Nothing to do"];
@@ -1348,7 +1354,8 @@ function renderGuided(box) {
       audio.state === "not_installed" ? "Not activated" : restingLabel(audio)));
     number += 1;
   }
-  guidedStep(steps, number, "Web app and gateway", ...stepState(["update", "restore"], Boolean(available), "Up to date"));
+  guidedStep(steps, number, "Web app and gateway", ...stepState(["update", "restore"], Boolean(available),
+    webImageAhead() ? "Newer installed" : "Up to date"));
   box.appendChild(steps);
   const reviewPending = ["awaiting_approval", "restore_awaiting_approval"].includes(status.phase);
   if (status.busy || reviewPending) {
