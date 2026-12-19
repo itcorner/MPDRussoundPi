@@ -168,16 +168,16 @@ def read(data: bytes) -> Backup:
     if not isinstance(data, (bytes, bytearray)) or not data:
         raise BackupError("Choose a backup file.")
     if len(data) > MAX_FILE:
-        raise BackupError("This file is too large to be a backup of this Pi.")
+        raise BackupError("This file is too large to be a backup.")
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except ZIP_ERRORS:
-        raise BackupError("This file is not a backup of this Pi, or it is damaged.") from None
+        raise BackupError("This file is not a backup (.musicpi-backup), or it is damaged.") from None
     with archive:
         infos = archive.infolist()
         names = [info.filename for info in infos]
         if len(names) != len(set(names)) or "manifest.json" not in names:
-            raise BackupError("This file is not a backup of this Pi, or it is damaged.")
+            raise BackupError("This file is not a backup (.musicpi-backup), or it is damaged.")
         if any(info.file_size > MAX_MEMBER for info in infos):
             raise BackupError("The backup is damaged: a part of it is too large.")
         try:
@@ -187,7 +187,7 @@ def read(data: bytes) -> Backup:
             raise BackupError("The backup is damaged and cannot be read.") from None
     manifest = _json(raw["manifest.json"], "manifest.json")
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
-        raise BackupError("This file is not a backup of this Pi.")
+        raise BackupError("This file is not a backup (.musicpi-backup).")
     version = manifest.get("format_version")
     if isinstance(version, bool) or not isinstance(version, int) or version < 1:
         raise BackupError("The backup is damaged: its format version is invalid.")
