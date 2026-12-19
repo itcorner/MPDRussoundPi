@@ -95,7 +95,7 @@ class BackupService:
         if not isinstance(encoded, str) or not encoded:
             raise BackupError("Choose a backup file.")
         if len(encoded) > installation_backup.MAX_FILE * 4 // 3 + 8:
-            raise BackupError("This file is too large to be a backup of this Pi.")
+            raise BackupError("This file is too large to be a backup.")
         try:
             data = base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError):
