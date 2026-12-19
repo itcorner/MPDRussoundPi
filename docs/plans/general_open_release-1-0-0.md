@@ -72,31 +72,34 @@ The reference Pi already runs it. No new tag needed.
 - [x] Plans brought up to date with step 1: the acceptance results and status
       lines of [backup and restore](general_open_backup-and-restore.md) and
       [the app finds its Pi](general_open_app-finds-its-pi.md).
-- [ ] Tag `v1.0.0-rc.5` on `develop` (owner approves); images on Docker Hub.
+- [x] Tag `v1.0.0-rc.5` on `develop` (owner approves); images on Docker Hub.
       The release run shows no Node.js 20 warning (the installer's Node 24
-      follow-up).
-- [ ] App: a release candidate as well if it changed since `0.9.0-rc.4`.
+      follow-up). Tagged on `54be207` (2026-12-19).
+- [x] App: a release candidate as well if it changed since `0.9.0-rc.4`.
+      Not needed: unchanged.
 
 ### 3. Acceptance of rc.5 on a freshly flashed card
 
 As a new installation for a customer. Each part is implemented and waits for
-this run.
+this run. Run on 2026-12-19 on the reference Pi itself, whose card was
+reflashed twice (card 1 and card 2); the old installation came back from the
+backup each time.
 
-- [ ] Installer: empty Raspberry Pi OS Lite card to a running system with
+- [x] Installer: empty Raspberry Pi OS Lite card to a running system with
       HTTPS, controller over USB and audio on all outputs
       ([installer](general_open_installer.md#acceptance-for-100)).
-- [ ] Guided setup, I7: rooms, inputs, playback mapping, first password,
+- [x] Guided setup, I7: rooms, inputs, playback mapping, first password,
       stations, results ([guided setup](general_open_guided-first-time-setup.md)).
-- [ ] The rc.4 fixes: a guest is asked to log in before the setup shutdown
+- [x] The rc.4 fixes: a guest is asked to log in before the setup shutdown
       once a password exists (#232), "Newer installed" for the web/gateway row
       (#233), audio readiness after the save (#234).
-- [ ] Backup and restore on the new card: B2 and B8, moved from step 1; B3
+- [x] Backup and restore on the new card: B2 and B8, moved from step 1; B3
       (the old card as a second Pi beside the new one) and B5 (controller
       unplugged during the restore).
       A backup made on the candidate names its software version in
       `manifest.json` (`1.0.0-rc.5`); on a development build it is `null`,
       because the updater knows no release version there (seen in B1).
-- [ ] Delivery to another network: prepared at home, then moved to a network
+- [x] Delivery to another network: prepared at home, then moved to a network
       the Pi has never seen (a phone hotspot will do), without a cable and
       without a laptop: the open hotspot `musicpi-setup` appears, the phone
       chooses the network, the Pi joins it, `https://musicpi.local` works and
@@ -104,13 +107,18 @@ this run.
       [network relocation](general_open_network-relocation.md)). With a cable
       plugged in no hotspot appears; pulling the cable while music plays
       continues over Wi-Fi.
-- [ ] Updates through the channels, as the installer acceptance describes: on
+- [x] Updates through the channels, as the installer acceptance describes: on
       Stable the candidate is up to date; Stable → Development offers a newer
       development build and installs it in all three steps.
-- [ ] The app against the new card: first setup, finding the Pi, a station
+- [x] The app against the new card: first setup, finding the Pi, a station
       change, the update notice. A4 (Pi renamed and redeployed) and A6 (the
       "reinstalled" question after B2), moved from step 1.
-- [ ] The reference Pi keeps updating normally.
+- [x] The reference Pi keeps updating normally.
+
+Not tested in step 3: B3 (two Pis side by side: the old card was reflashed),
+B8 (a power cut in the seconds of the save; the recoverable save was
+deferred to after 1.0.0) and A4 (renaming is no customer case for 1.0.0), by
+the owner's decision. Findings: see the log.
 
 ### 4. Fixes
 
@@ -192,6 +200,12 @@ After `v1.0.0`, because the app relies on its API.
 | 2026-12-19 | 1, B9 | Passed. "Go through the setup again", a zone renamed on the way, Cancel: the old values shown; zones, inputs, favorites, configuration revision and installation ID unchanged. |
 | 2026-12-19 | 1, app | Passed on the iPhone: first connection with the fingerprint, "Switching to …" on a station change, the title bar icons and System off, the license list in light and dark, the demo from the welcome screen. Update notice: with the Pi's CA not trusted (the phone had only the CA of an earlier card, switched off) the dialog warned, correctly; after installing and trusting the current CA it did not. |
 | 2026-12-19 | 2, fixes | Passed on the iPhone (Safari and Chrome), reference Pi on `99931fb`: no admin frame on phones, only the strip; no zoom when tapping a field in the guided setup; the login sheet stays above the keyboard. Configuration unchanged by both updates. |
+| 2026-12-19 | 3, installer | Passed twice, on card 1 and card 2: all 12 steps in about 12 minutes, no failures; images `1.0.0-rc.5` (`54be207`), certificate from a new CA, announcement `musicpi`. Findings, fixed in #250 (after rc.5): the closing lines named the folder (`musicpi-rc.local`, `musicpi-rc-setup`) instead of the Pi's host name; install-pi.yml called the tooling "installer step 3". |
+| 2026-12-19 | 3, B2 and A6 | Passed. Card 1, from the backup of the old card through "Restore from a backup" on the welcome step, "This Pi replaces the one in the backup": installation ID `86eae0dc…` in the API and the announcement, zones, inputs, favorites and configuration identical, channel Development, all three outputs playing. The app asked the "reinstalled" question with the new CA's fingerprint and worked after confirming; again on card 2. |
+| 2026-12-19 | 3, channels | Passed on card 1. Development with no newer build: up to date. Stable: up to date, `0.9.1` listed but not offered, tooling and audio `ahead`. After #250 (`2dc94f4`), Stable → Development offered tooling and the web app (audio unchanged); both installed through the reviews, the tooling kept `54be207` to restore. #233: the details said "Newer installed", the step overview "Up to date": fixed in #250. |
+| 2026-12-19 | 3, delivery | Passed with a known limit. Cable pulled: hotspot `musicpi-setup` within 2 s; the Mac chose the iPhone's hotspot, the Pi joined it as `172.20.10.3`, the stream filter followed its DNS, `https://musicpi.local` worked and radio played over mobile data. Cable back in: no hotspot. Phone hotspot off: back on the cable. **Limit (accepted by the owner):** plugging the cable in while the streams ran over the other network stopped them for 30 to 45 s until the watchdog restarted them (the cable's default route takes over and their packets leave through it); see D1. The certificate never got `172.20.10.3` (the 5-minute renewal ran before and after): renew on a network change is a follow-up. |
+| 2026-12-19 | 3, B5 | Passed on card 1: with the USB serial adapter unplugged ("controller not responding"), a restore completed and the System page kept reporting the missing controller; adapter back in, controller responding, restore undone. |
+| 2026-12-19 | 3, I7, #232, #234 | Passed on card 2: the guided setup by hand, a guest browser asked to sign in before the setup shutdown once the password was set (#232), all three outputs playing right after the save (#234). Then the backup restored on the installed Pi with "replaces": installation ID back to `86eae0dc…`, configuration identical. A backup from card 2 names `software_version` `1.0.0-rc.5`. The app (card 2): "reinstalled" question, station change, update notice for `dev-2dc94f4`. |
 
 ## Related
 
