@@ -19,8 +19,9 @@ class FakePi:
     """Answers the installer's commands; records the steps it ran."""
 
     def __init__(self, tooling="absent", committed=None, failing=None, dirty="", pushed="  origin/develop",
-                 audio_committed=None):
+                 audio_committed=None, hostname="musicpi"):
         self.tooling, self.committed, self.failing = tooling, committed, failing
+        self.hostname = hostname
         self.audio_committed = audio_committed
         self.dirty, self.pushed = dirty, pushed
         self.steps = []
@@ -42,6 +43,8 @@ class FakePi:
                 self.steps.append("playback-connect")
                 compose = "/etc/mpdrussoundpi-deploy/russound-compose-playback.json"
                 return Mock(returncode=0, stdout=json.dumps({"compose": compose, "status": "installed"}), stderr="")
+            if command == "hostname":
+                return Mock(returncode=0 if self.hostname else 255, stdout=(self.hostname or "") + "\n", stderr="")
             if "rm -f" in command:
                 self.steps.append("finish")
                 return Mock(returncode=0, stdout="", stderr="")
@@ -186,6 +189,19 @@ class InstallPiTests(unittest.TestCase):
         self.assertNotIn(("deploy-wifi-setup.yml",), pi.steps)
         self.assertIn("Skipped (--no-wifi-setup)", self.said)
         self.assertFalse(any("open hotspot" in line for line in self.said), "no on-site hint")
+
+    def test_the_closing_lines_name_the_pi_by_its_host_name_not_the_folder(self):
+        # Seen on the rc.5 card (2026-12-19): folder musicpi-rc, host name musicpi.
+        key = self.base / "key"
+        install_host.init("musicpi-rc", "192.168.1.97", "musicpi", base=self.base, known_hosts_from=key)
+        install_pi.Installer("musicpi-rc", base=self.base, run=FakePi(), say=self.said.append).install()
+        self.assertTrue(any("Installed. Open https://musicpi.local " in line for line in self.said))
+        self.assertTrue(any("open hotspot musicpi-setup;" in line for line in self.said))
+        self.assertFalse(any("musicpi-rc.local" in line or "musicpi-rc-setup" in line for line in self.said))
+        self.said[:] = []
+        install_pi.Installer("musicpi-rc", base=self.base, run=FakePi(hostname=None), say=self.said.append).install()
+        self.assertTrue(any("Installed. Open https://musicpi-rc.local " in line for line in self.said),
+                        "the folder's name when the host name cannot be read")
 
     def test_an_older_folder_gets_its_audio_specification(self):
         (self.folder / "audio.json").unlink()

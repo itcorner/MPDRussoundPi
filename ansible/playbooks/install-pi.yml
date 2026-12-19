@@ -314,4 +314,4 @@
         msg:
           - "Checks passed and packages installed:"
           - "{{ install_pi_versions.stdout_lines }}"
-          - "Next: tooling, mDNS, HTTPS and the updater (installer step 3)."
+          - "Next: tooling, mDNS, HTTPS and the updater (installer steps 2 to 5)."

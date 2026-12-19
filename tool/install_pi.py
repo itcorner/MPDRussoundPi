@@ -101,6 +101,14 @@ class Installer:
             raise InstallError(f"Could not read the Pi's state over SSH: {result.stderr.strip()[-200:]}")
         return result.stdout.strip()
 
+    def pi_hostname(self) -> str:
+        """The Pi's own host name, which makes its .local name and the hotspot's; the folder's name if unreadable."""
+        try:
+            name = self.ssh("hostname")
+        except InstallError:
+            return self.host
+        return name if name and all(c.isalnum() or c == "-" for c in name) else self.host
+
     def controller_revision(self) -> str:
         """This checkout's commit: clean where the Pi's tooling comes from, and pushed (the Pi fetches it)."""
         def git(*args: str) -> str:
@@ -172,13 +180,15 @@ class Installer:
         for number, (name, step) in enumerate(steps, 1):
             self.say(f"Step {number}/{len(steps)}: {name}")
             step()
-        self.say(f"Installed. Open https://{self.host}.local and trust the CA once ({self.folder / 'web-ca.crt'}).")
+        # The folder's name (--host) need not be the Pi's host name: the addresses below use the latter.
+        name = self.pi_hostname()
+        self.say(f"Installed. Open https://{name}.local and trust the CA once ({self.folder / 'web-ca.crt'}).")
         if not self.config_file.exists():
             self.say("Open it right away: the guided setup asks for the administrator password first (whoever "
                      "opens it first sets it), then for controllers, zones and inputs.")
         if self.wifi_setup:
             self.say(f"Wi-Fi on site: without a cable and away from known networks the Pi opens the open "
-                     f"hotspot {self.host}-setup; choose the network there (guide, 'On site').")
+                     f"hotspot {name}-setup; choose the network there (guide, 'On site').")
         if json.loads(self.selection_file.read_text()).get("kind") == "development-image-candidate":
             # Without a stored choice the updater follows the installed version's channel
             # (tool/deployment_updater.py, channel()), so nothing needs to be selected.
