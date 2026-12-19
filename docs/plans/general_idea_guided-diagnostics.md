@@ -55,6 +55,13 @@ audio stack, but its bounded history lives only in its state file on the Pi. A
 diagnosis could show it (recent restarts, deferrals, escalations, with their age),
 read-only through the agent's read API and never triggering a recovery itself.
 
+## Candidate: clock and network problems
+
+Added 2026-12-19 from the [1.0.0 release plan](./general_open_release-1-0-0.md):
+explain a wrong clock (no NTP after a move, certificates "not yet valid") and
+network problems (no DNS, no route, an address that changed) in words, with what
+to do, instead of leaving them to the logs.
+
 ## Decisions and acceptance
 
 - [ ] Define the first supported checks, source and freshness thresholds,

@@ -144,7 +144,7 @@ security fixes should not wait for someone to remember.
   - [x] Restart from the page (19:52 UTC): kernel 6.18.60, "restarted", checks
     passed, both containers healthy, all `mpdrussoundpi-*` services active,
     HTTPS 200, `/run/reboot-required` gone.
-  - [ ] One automatic security *installation* seen on the page (moved to the installer follow-ups; the daily runs happen, so far without a security update to install; needs the next Debian
+  - *Moved* to the [follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md): one automatic security *installation* seen on the page (first moved to the installer follow-ups; the daily runs happen, so far without a security update to install; needs the next Debian
     security update).
 - [x] **6. Restart and shut down at any time** (requested by the user on
   2026-11-28, **before the `0.9.0` release**; implemented 2026-11-28, rollout

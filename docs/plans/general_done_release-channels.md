@@ -163,7 +163,7 @@ incompatible target before anything is stopped.
 - [x] **4. First release candidate** (done: `v0.9.0-rc.1` to `rc.4`, then `v0.9.0`; `v0.9.1` followed) `0.9.0-rc.1` (after explicit approval of the
   tag): publication, installation on the reference Pi by the operator, the
   acceptance, then the stable tag `0.9.0` (separate approval).
-- [ ] **5. Channel acceptance** (moved 2026-11-29 to the 1.0.0 acceptance on the fresh card; the schema refusal to the schema version plan, stage 4): switch development →
+- *Moved:* **5. Channel acceptance**, now step 3 of the [1.0.0 release plan](./general_open_release-1-0-0.md#3-acceptance-of-rc5-on-a-freshly-flashed-card) (moved 2026-11-29 to the 1.0.0 acceptance on the fresh card; the schema refusal to the schema version plan, stage 4): switch development →
   stable (waits), stable → development (update offered), and the schema refusal
   with a test build.
 

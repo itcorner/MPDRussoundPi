@@ -5,10 +5,10 @@ Status: **open, implemented for 1.0.0** (2026-12-01). The setup runs on its own 
 administrator password and the radio stations (I5), and the results with their age
 (I6) are implemented and passed two fresh-card pre-flights. What remains: the I7
 acceptance with the 1.0.0 release candidate; the recoverable config/state
-transaction (I2, deferred by the owner) and the I3 remainder (server preview,
-structured field errors, conflict comparison) move to the
-[safe configuration changes plan](./web_open_safe-configuration-changes.md) when this
-plan closes. Earlier status (2026-11-20): first G1 foundations implemented. The six-hour observation prerequisite is satisfied (section
+transaction (I2, deferred by the owner), the I3 remainder (server preview,
+structured field errors, conflict comparison) and the rest of I0 moved on
+2026-12-19 to [recoverable configuration saves and a
+preview](./web_new_recoverable-config-saves-and-preview.md). Earlier status (2026-11-20): first G1 foundations implemented. The six-hour observation prerequisite is satisfied (section
 12.1). Deployment and changes to existing installations still need a separately
 reviewed rollout; this document does not authorize one.
 
@@ -400,7 +400,7 @@ Every reapplication requires a new preview and explicit save.
 ### Safe-save dependency
 
 Implement the necessary subset of
-[safe configuration changes](./web_open_safe-configuration-changes.md) first:
+[safe configuration changes](./web_done_safe-configuration-changes.md) first:
 
 1. Enumerate config/state writers, including polling, CLI helpers, both editors
    and external files. Reproduce stale-editor and failure-between-writes cases.
@@ -959,7 +959,7 @@ before wizard markup. Passing the six-hour test certified only the observed
 existing deployment, not the new setup feature.
 Do not use the running configured Pi as an empty-config setup fixture.
 
-Related: [safe configuration changes](./web_open_safe-configuration-changes.md),
+Related: [safe configuration changes](./web_done_safe-configuration-changes.md),
 [effective overrides](./web_done_effective-config-overrides.md),
 [guided diagnostics](./general_idea_guided-diagnostics.md),
 [deployment simplification](./general_done_simplify-deployment-configuration.md),
