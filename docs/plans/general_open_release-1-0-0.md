@@ -43,19 +43,26 @@ straight into the release.
 
 The reference Pi already runs it. No new tag needed.
 
-- [ ] Backup and restore, B1 to B10
-      ([acceptance](general_open_backup-and-restore.md#acceptance)). B2 and B8
-      need a new card; they can move to step 3.
-- [ ] The app finds its Pi again, A1 to A8, on the iPhone
-      ([acceptance](general_open_app-finds-its-pi.md#acceptance)). A6 follows
-      from B2.
-- [ ] The app on the iPhone: what came since rc.2 (demo, title bar, About and
+- [x] Backup and restore, B1 to B10
+      ([acceptance](general_open_backup-and-restore.md#acceptance)): B1, B4,
+      B6, B7, B9 and B10 passed. B2 and B8 need a new card and moved to step 3;
+      B3 and B5 too (a second Pi, a missing controller). One finding for rc.5:
+      the admin frame in Safari (see step 2).
+- [x] The app finds its Pi again, A1 to A8, on the iPhone
+      ([acceptance](general_open_app-finds-its-pi.md#acceptance)): A1, A2, A3,
+      A5, A7 and A8 passed. A4 (renamed and redeployed) and A6 (follows from
+      B2) moved to step 3.
+- [x] The app on the iPhone: what came since rc.2 (demo, title bar, About and
       licenses, update notice on the "Your Pi" card, a station change shows
       "Switching to …"), and the update dialog's path for a phone that
       already trusts the Pi's CA, which was never tested.
 
 ### 2. Release candidate rc.5
 
+- [ ] Fix from step 1: in admin mode, Safari on the iPhone (the floating
+      toolbar of iOS 26) ends the amber frame above its toolbar, and the page
+      shows unframed below it. `.admin-frame` is `position: fixed; inset: 0`.
+      Checked on the iPhone before the tag.
 - [ ] Plans brought up to date with step 1: the acceptance results and status
       lines of [backup and restore](general_open_backup-and-restore.md) and
       [the app finds its Pi](general_open_app-finds-its-pi.md).
@@ -75,7 +82,9 @@ this run.
 - [ ] The rc.4 fixes: a guest is asked to log in before the setup shutdown
       once a password exists (#232), "Newer installed" for the web/gateway row
       (#233), audio readiness after the save (#234).
-- [ ] Backup and restore on the new card: B2 and B8 if moved from step 1.
+- [ ] Backup and restore on the new card: B2 and B8, moved from step 1; B3
+      (the old card as a second Pi beside the new one) and B5 (controller
+      unplugged during the restore).
       A backup made on the candidate names its software version in
       `manifest.json` (`1.0.0-rc.5`); on a development build it is `null`,
       because the updater knows no release version there (seen in B1).
@@ -91,7 +100,8 @@ this run.
       Stable the candidate is up to date; Stable → Development offers a newer
       development build and installs it in all three steps.
 - [ ] The app against the new card: first setup, finding the Pi, a station
-      change, the update notice.
+      change, the update notice. A4 (Pi renamed and redeployed) and A6 (the
+      "reinstalled" question after B2), moved from step 1.
 - [ ] The reference Pi keeps updating normally.
 
 ### 4. Fixes
@@ -132,7 +142,9 @@ After `v1.0.0`, because the app relies on its API.
       [network relocation](general_open_network-relocation.md) left for later
       (D1).
 - [ ] Known follow-ups: the Pi's journal is not kept across restarts although
-      `/var/log/journal` exists; clock and network diagnostics.
+      `/var/log/journal` exists; clock and network diagnostics. App: Settings →
+      Change Pi marks every entry with the Pi's `id` as "This Pi", also one
+      that only announces it (A7); mark only the one the app is connected to.
 
 ## Open decisions
 
@@ -152,6 +164,14 @@ After `v1.0.0`, because the app relies on its API.
 | 2026-12-19 | 1, B4 | Passed, through `POST /api/admin/backup/check` (the check the System page uses; how the page shows the messages belongs to B6). One byte changed: "config.json does not match its checksum"; cut in half: "not a backup of this Pi, or it is damaged"; extra or missing member: "parts of it are missing or unexpected"; newer format and newer configuration schema: `newer`, "made by a newer version … Update this Pi first". The intact backup passed ("The same configuration as now"). Installation ID, zones, inputs, favorites and configuration revision unchanged afterwards. Finding: "not a backup of this Pi" reads as if another Pi's backup were refused, which B3 and B10 allow. |
 | 2026-12-19 | 1, B7 | Passed, through the API as the System page does it (check, password again, save with the restore token). A test backup with zone 1 renamed: restored, then "Undo the last restore" brought the current configuration back, a second undo the older one again, a third the current one. Each restore wrote a safety copy; release channel and installation ID unchanged; certificate (SHA-256 `6C:9F:…:64:A8`) and password unchanged. |
 | 2026-12-19 | 1, B10 | Passed. A test backup with another installation ID and name, zone 2 renamed, restored with "keep this Pi separate": the configuration came from the backup, the installation ID stayed `86eae0dc…` (API and announcement); undone afterwards. At the end zones, inputs, favorites, configuration revision, installation ID and certificate were as before, all three outputs playing. B9 (setup opened and left) is a browser test: with B6. |
+| 2026-12-19 | 1, A8 | Passed, iPhone with the app from `main` (`0.9.0-rc.4`). The Mac announced a second Pi (`dns-sd -R`, another `id`): it appeared in the search while the screen was open and went when the announcement stopped; Settings → Change Pi listed both, the app stayed with musicpi. |
+| 2026-12-19 | 1, A7 | Passed. The Mac announced musicpi's `id` and answered on the LAN with its own certificate (the test environment behind a TCP forward): the app stayed on musicpi without a question and never connected to it (the forward logged no connection from the phone). Finding for after 1.0.0: Settings → Change Pi marked the impostor "This Pi" as well, because the list marks by `id` only; it has no Connect button, so nothing can go wrong, but two entries marked "This Pi" confuse. |
+| 2026-12-19 | 1, A5, A3, Wi-Fi bootstrap | Passed. The app saved as `192.168.1.97`, cable unplugged: the hotspot `musicpi-setup` appeared, the phone chose the home Wi-Fi, the Pi joined it as `192.168.1.105`. The app found it again in under a second, no question, and now uses `musicpi.local`. The web certificate was reissued for the new address (`.105` and `.97`, same CA `2026-12-03`), which needs no question because the app trusts the CA. |
+| 2026-12-19 | 1, A2 | Passed. Cable plugged in again: both addresses answer with the same certificate, `musicpi.local` resolves to both, Ethernet preferred; app and playback without interruption. |
+| 2026-12-19 | 1, A1 | Passed. Wi-Fi switched off (`nmcli device disconnect wlan0`), only the cable left: the app kept working. The radio streams had been started over Wi-Fi, so they stopped; the MPD watchdog restarted both outputs "after a network change" within 25 to 35 s and they played again over the cable. Wi-Fi connected again afterwards. |
+| 2026-12-19 | 1, B6 | Passed on the iPhone in Safari: the Backup and restore panel, the download, a restore up to "Review and restore" ("The same configuration as now"), then Discard; configuration unchanged. Screen reader checked in the code, not on a device: focus moves to each step's heading, the current step is marked, errors are alerts, results and the panel are live regions, every field and button has a name. Notes: panel headings inside `<summary>` are read as buttons, not headings (all panels); the save bar's name "Unsaved configuration changes" also during a restore. Finding for rc.5: the admin frame ends above Safari's toolbar (step 2). |
+| 2026-12-19 | 1, B9 | Passed. "Go through the setup again", a zone renamed on the way, Cancel: the old values shown; zones, inputs, favorites, configuration revision and installation ID unchanged. |
+| 2026-12-19 | 1, app | Passed on the iPhone: first connection with the fingerprint, "Switching to …" on a station change, the title bar icons and System off, the license list in light and dark, the demo from the welcome screen. Update notice: with the Pi's CA not trusted (the phone had only the CA of an earlier card, switched off) the dialog warned, correctly; after installing and trusting the current CA it did not. |
 
 ## Related
 
