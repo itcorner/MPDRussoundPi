@@ -59,10 +59,16 @@ The reference Pi already runs it. No new tag needed.
 
 ### 2. Release candidate rc.5
 
-- [ ] Fix from step 1: in admin mode, Safari on the iPhone (the floating
-      toolbar of iOS 26) ends the amber frame above its toolbar, and the page
-      shows unframed below it. `.admin-frame` is `position: fixed; inset: 0`.
-      Checked on the iPhone before the tag.
+- [x] Fixes from step 1 for phones, checked on the iPhone in Safari and
+      Chrome on the reference Pi (development build `99931fb`):
+      - the amber admin frame ended above Safari's floating toolbar (iOS 26),
+        which clips every fixed element there: no frame on phones, the strip
+        alone (#245);
+      - tapping a field in the guided setup zoomed the page and it stayed
+        zoomed, cutting off the strip and the save bar: fields get at least
+        16px on touch screens (#247);
+      - the login sheet sat behind the keyboard in Safari: lifted above it
+        (#247).
 - [ ] Plans brought up to date with step 1: the acceptance results and status
       lines of [backup and restore](general_open_backup-and-restore.md) and
       [the app finds its Pi](general_open_app-finds-its-pi.md).
@@ -172,6 +178,7 @@ After `v1.0.0`, because the app relies on its API.
 | 2026-12-19 | 1, B6 | Passed on the iPhone in Safari: the Backup and restore panel, the download, a restore up to "Review and restore" ("The same configuration as now"), then Discard; configuration unchanged. Screen reader checked in the code, not on a device: focus moves to each step's heading, the current step is marked, errors are alerts, results and the panel are live regions, every field and button has a name. Notes: panel headings inside `<summary>` are read as buttons, not headings (all panels); the save bar's name "Unsaved configuration changes" also during a restore. Finding for rc.5: the admin frame ends above Safari's toolbar (step 2). |
 | 2026-12-19 | 1, B9 | Passed. "Go through the setup again", a zone renamed on the way, Cancel: the old values shown; zones, inputs, favorites, configuration revision and installation ID unchanged. |
 | 2026-12-19 | 1, app | Passed on the iPhone: first connection with the fingerprint, "Switching to …" on a station change, the title bar icons and System off, the license list in light and dark, the demo from the welcome screen. Update notice: with the Pi's CA not trusted (the phone had only the CA of an earlier card, switched off) the dialog warned, correctly; after installing and trusting the current CA it did not. |
+| 2026-12-19 | 2, fixes | Passed on the iPhone (Safari and Chrome), reference Pi on `99931fb`: no admin frame on phones, only the strip; no zoom when tapping a field in the guided setup; the login sheet stays above the keyboard. Configuration unchanged by both updates. |
 
 ## Related
 
