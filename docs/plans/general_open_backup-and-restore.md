@@ -1,8 +1,10 @@
 # Backup and restore of an installation
 
-Status: **open** (2026-12-08): implemented on `feature/installation-id-and-backup`
-(API, Status panel, restore in the guided setup), not yet accepted on a Pi; the
-points marked *decided* were decided by the owner. Target (*decided*): making a backup by hand, the restore in the
+Status: **open** (2026-12-19): implemented (#236, #237, #239), accepted on the
+installed reference Pi (B1, B4, B6, B7, B9, B10); the tests that need a new card
+or a second Pi (B2, B3, B5, B8) follow on the rc.5 card, step 3 of the
+[1.0.0 release plan](./general_open_release-1-0-0.md). The points marked
+*decided* were decided by the owner. Target (*decided*): making a backup by hand, the restore in the
 first-time setup and the restore on an installed Pi, all before
 `v1.0.0-rc.5`, with one safety copy before each restore on an installed Pi.
 Automatic backups come after 1.0.0, in their own plan:
@@ -261,6 +263,19 @@ step. It is noted here as a possible extension, not planned.
 | B8 | Power cut during the save of a restore on a new card | after the restart the setup opens again; the restore started again completes |
 | B9 | Setup opened again with a configuration, left before saving | nothing changed |
 | B10 | Restore a backup of another Pi onto the installed reference Pi, "keep this Pi separate" | configuration restored, installation ID unchanged |
+
+Results on the reference Pi, 2026-12-19 (development build `8a00dc5`; details
+in the [release plan's log](./general_open_release-1-0-0.md#log)):
+
+| # | Result |
+|---|---|
+| B1 | Passed. |
+| B4 | Passed through the API; the message for a damaged file reworded (#244). |
+| B6 | Passed on the iPhone in Safari (layout); the screen reader checked in the code, not on a device. Phone fixes from it: #245, #247. |
+| B7 | Passed through the API. |
+| B9 | Passed. |
+| B10 | Passed through the API. |
+| B2, B3, B5, B8 | On the rc.5 card (release plan, step 3). |
 
 ## Open questions
 
