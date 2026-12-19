@@ -85,6 +85,8 @@ Changes:
   `https_required` move into it.
 - **Amber elevation**:
   - frame: a fixed overlay with `pointer-events: none` and inset border;
+    not on phones (2026-12-19), whose browsers keep a toolbar over the bottom
+    of the page that the frame cannot reach: there the strip alone shows it;
   - strip: sticky above the header, shortened text on narrow screens, Extend
     appears in the last minute and the strip turns orange;
   - header button: grey lock for guests; amber shield with the countdown

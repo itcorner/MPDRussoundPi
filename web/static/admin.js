@@ -657,39 +657,24 @@ function tickAdminMode() {
   renderAdminMode();
 }
 
-// Corners of the amber frame: a desktop window has slightly rounded corners (the CSS default). On a
-// phone the page's bottom edge is straight while the browser's toolbar shows below it, and reaches
-// the rounded screen corners once the toolbar hides; its top edge sits below the status bar.
-const PHONE_SCREEN_RADIUS = "36px";
-const STATUS_BAR_ALLOWANCE = 80;  // CSS pixels above the page when no browser toolbar shows
-
-function frameCorners(view) {
-  const phone = view.coarse && Math.min(view.screenWidth, view.screenHeight) < 600;
-  if (!phone) return null;
-  const reachesScreenBottom = view.screenHeight - view.viewportHeight < STATUS_BAR_ALLOWANCE;
-  return { top: "0px", bottom: reachesScreenBottom ? PHONE_SCREEN_RADIUS : "0px" };
+// Phones show no amber frame, only the strip at the top. Their browsers keep a toolbar over the
+// bottom of the page that no fixed element can reach below: Safari on iOS 26 clips the frame at the
+// top of its floating toolbar while the page goes on underneath it (seen on an iPhone, 2026-12-19).
+// Computers and tablets keep the frame. The screen's shorter side decides, so a phone stays a phone
+// in landscape.
+function isPhone(device) {
+  return Boolean(device.coarse) && Math.min(device.screenWidth, device.screenHeight) < 600;
 }
 
-function updateFrameCorners() {
-  const root = document.documentElement;
-  const corners = frameCorners({
+function markPhone() {
+  document.documentElement.classList.toggle("admin-phone", isPhone({
     coarse: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches,
     screenWidth: screen.width, screenHeight: screen.height,
-    viewportHeight: window.visualViewport ? window.visualViewport.height : window.innerHeight,
-  });
-  if (corners === null) {
-    root.style.removeProperty("--frame-top-radius");
-    root.style.removeProperty("--frame-bottom-radius");
-    return;
-  }
-  root.style.setProperty("--frame-top-radius", corners.top);
-  root.style.setProperty("--frame-bottom-radius", corners.bottom);
+  }));
 }
 
 function startAdminMode() {
-  updateFrameCorners();
-  window.addEventListener("resize", updateFrameCorners);
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", updateFrameCorners);
+  markPhone();
   adminMode.elements = buildAdminElements();
   if (!adminMode.elements) {
     return;

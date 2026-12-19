@@ -2008,15 +2008,21 @@ input[type="range"] {
 
 /* Rounded like a desktop window's corners, so the line and its glow follow the curve instead of
    being cut off by it; the save bar's bottom corners follow the frame. */
-/* admin.js sets --frame-top-radius and --frame-bottom-radius on phones (square while the browser's
-   toolbar shows, the screen's own rounding once it hides). */
 .admin-elevated .admin-save-bar {
-  border-radius: 0 0 var(--frame-bottom-radius, var(--window-radius)) var(--frame-bottom-radius, var(--window-radius));
+  border-radius: 0 0 var(--window-radius) var(--window-radius);
 }
 
 .admin-frame {
-  border-radius: var(--frame-top-radius, var(--window-radius)) var(--frame-top-radius, var(--window-radius))
-    var(--frame-bottom-radius, var(--window-radius)) var(--frame-bottom-radius, var(--window-radius));
+  border-radius: var(--window-radius);
+}
+
+/* Phones: no frame, the strip alone shows administrator mode (admin.js sets .admin-phone). */
+.admin-phone .admin-frame {
+  display: none;
+}
+
+.admin-phone .admin-elevated .admin-save-bar {
+  border-radius: 0;
 }
 
 .admin-low .admin-frame {
