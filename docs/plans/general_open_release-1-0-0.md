@@ -76,6 +76,9 @@ this run.
       once a password exists (#232), "Newer installed" for the web/gateway row
       (#233), audio readiness after the save (#234).
 - [ ] Backup and restore on the new card: B2 and B8 if moved from step 1.
+      A backup made on the candidate names its software version in
+      `manifest.json` (`1.0.0-rc.5`); on a development build it is `null`,
+      because the updater knows no release version there (seen in B1).
 - [ ] Delivery to another network: prepared at home, then moved to a network
       the Pi has never seen (a phone hotspot will do), without a cable and
       without a laptop: the open hotspot `musicpi-setup` appears, the phone
@@ -145,6 +148,7 @@ After `v1.0.0`, because the app relies on its API.
 | Date | Step | Result |
 |---|---|---|
 | 2026-12-13 | Plan written | State as above. |
+| 2026-12-19 | 1, B1 | Passed. Backup from the reference Pi (development build `8a00dc5`), 1487 bytes, four members: zones, inputs with their outputs, five favorites, each output's station, release channel. No password hash, keys, tokens or Wi-Fi data; sizes and SHA-256 match the manifest; installation ID as in the API and the announcement. `software_version` is `null` on a development build: checked again in step 3. |
 
 ## Related
 
