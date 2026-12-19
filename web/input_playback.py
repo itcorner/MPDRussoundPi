@@ -3,6 +3,24 @@ from __future__ import annotations
 from typing import Any
 
 
+def input_stations(inputs: list[dict[str, Any]], playback: dict[str, Any]) -> tuple[tuple[Any, str, str | None], ...]:
+    """Per input bound to a playback output: its id, the name shown for it and its station's key.
+
+    What clients show for the inputs changes with these, so a change of any of them is a change of the rooms.
+    """
+    agents: dict[str, dict[str, Any]] = {agent["agent_id"]: agent for agent in playback["agents"]}
+    stations: list[tuple[Any, str, str | None]] = []
+    for item in resolve_input_names(inputs, playback):
+        binding = item.get("playback_output")
+        if not binding:
+            continue
+        agent = agents.get(binding["agent_id"]) or {}
+        outputs = (agent.get("snapshot") or {}).get("outputs", [])
+        output = next((output for output in outputs if output["id"] == binding["output_id"]), None) or {}
+        stations.append((item.get("id"), item["display_name"], (output.get("selection") or {}).get("key")))
+    return tuple(stations)
+
+
 def resolve_input_names(inputs: list[dict[str, Any]], playback: dict[str, Any]) -> list[dict[str, Any]]:
     agents: dict[str, dict[str, Any]] = {agent["agent_id"]: agent for agent in playback["agents"]}
     result: list[dict[str, Any]] = []

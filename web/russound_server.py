@@ -40,7 +40,7 @@ from web.installation_backup import BackupError, NewerBackupError
 from web.host_status import snapshot_view, validate_host_response
 from web.russound_controller import backend_status_kind
 from web.playback_status import PlaybackAgentConfig, PlaybackCommandError, PlaybackStatusClient
-from web.input_playback import resolve_input_names
+from web.input_playback import input_stations, resolve_input_names
 from mpdrussoundpi.common import dataschema
 from mpdrussoundpi.common.tunein import TuneInCatalog, TuneInError
 from mpdrussoundpi.common.runtimelogging import SafeFormatter, configure_console
@@ -226,6 +226,11 @@ class RussoundHTTPServer:
         self._event_history: deque[dict[str, Any]] = deque(maxlen=50)
         self._event_history_lock = threading.Lock()
         self.playback_revision = 0
+        # What the inputs showed at the last playback change; see broadcast_playback_change. Empty at the
+        # start, so the agent's first report with stations is a change too: a client may already show the
+        # inputs' own names.
+        self._input_stations: tuple[Any, ...] = ()
+        self._input_stations_lock = threading.Lock()
         self._started_monotonic = time.monotonic()
         log_file = env_str("RUSSOUND_LOG_FILE")
         self.updater = updater or UpdaterClient()
@@ -1716,6 +1721,25 @@ class RussoundHTTPServer:
         )
 
     def broadcast_playback_change(self) -> None:
+        self._publish_playback_change()
+        # An input bound to a playback output is named after its station (resolve_input_names): a station
+        # change renames it in /api/rooms. Clients that skip the frequent playback events for the rooms (the
+        # phone app) learn it from a state change, sent only when a name or station actually changed.
+        if self._input_stations_changed():
+            self.broadcast_state_change()
+
+    def _input_stations_changed(self) -> bool:
+        try:
+            config = self.controller.load_config() or {}
+        except Exception:  # noqa: BLE001 - an unreadable configuration has no stations to compare
+            return False
+        current = input_stations(config.get("inputs") or [], self._read_playback_snapshot())
+        with self._input_stations_lock:
+            changed = current != self._input_stations
+            self._input_stations = current
+        return changed
+
+    def _publish_playback_change(self) -> None:
         with self._event_clients_lock:
             self.playback_revision += 1
             event_text = json.dumps({
