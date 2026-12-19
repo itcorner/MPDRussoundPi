@@ -116,6 +116,9 @@ on its `inputs`, and `GET /api/config/state` always returns `resolved_inputs`.
 Resolution uses cached playback observations only, including last-known station
 names during outages; it never contacts agents on the request path.
 The `playback-change` SSE event prompts the dashboard to refresh names in place.
+When a playback change changes an input's `display_name` or its station, a
+`state-change` follows as well, so clients that refresh `/api/rooms` only on
+state changes (the phone app) show the new name.
 
 `GET /api/config` and successful configuration saves additionally return
 `playback_outputs` (agent/output identities, label, station_name and available)
@@ -370,7 +373,9 @@ Server-Sent Events stream used for multi-client synchronization.
 - `state-change` is an invalidation carrying only `revision` and `epoch`;
   clients fetch their own page snapshot (`/api/rooms` or `/api/config/state`).
 - `playback-change` is a coalesced invalidation; clients fetch `/api/playback`
-  for the latest cached snapshot.
+  for the latest cached snapshot. It also comes without a visible change.
+  When it changes what `/api/rooms` shows for an input (its `display_name` or
+  station), a `state-change` follows.
 - Both event types share a bounded per-browser queue. When a slow client falls
   behind, queued notifications are replaced by the latest state notification.
 - On connection/reconnection, the frontend fetches both `/api/rooms` and
