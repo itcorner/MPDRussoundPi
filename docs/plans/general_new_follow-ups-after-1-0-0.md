@@ -39,6 +39,27 @@ Collected from the [installer](./general_open_installer.md#follow-ups-not-requir
   exists (seen on the reference Pi in December 2026): find out why and keep it,
   with a size limit.
 
+## Network changes
+
+- [ ] **Renew the web certificate when the addresses change**, not only on the
+  timer. The renewal runs every 5 minutes and adds a new address to the
+  certificate; in the delivery test of the rc.5 acceptance (2026-12-19) the Pi
+  was on the phone's hotspot (`172.20.10.3`) for about 3.5 minutes, between
+  two runs, so the address never reached the certificate. `musicpi.local`
+  worked, by name. Idea (owner, 2026-12-19): a NetworkManager dispatcher hook
+  (`up`, `dhcp4-change`), like the Wi-Fi setup's cable hook, starts
+  `mpdrussoundpi-web-tls-renew.service` at once; the timer stays as the
+  fallback.
+
+## The app and the rooms
+
+- [ ] **Station logos in the source dropdown** (owner, 2026-12-19). The Pi adds
+  each bound input's station ID to `/api/rooms` (next to `display_name`,
+  from the same selection); the app shows the logo it already loads for the
+  Radio tab, and none without a station. A station change already sends a
+  state change (#251), so the logo follows at once. Needs an app release
+  candidate; the app must cope with Pis without the field.
+
 ## Elsewhere
 
 - Clock and network problems explained to the user: in the
