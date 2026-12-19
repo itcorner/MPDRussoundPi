@@ -69,7 +69,7 @@ The reference Pi already runs it. No new tag needed.
         16px on touch screens (#247);
       - the login sheet sat behind the keyboard in Safari: lifted above it
         (#247).
-- [ ] Plans brought up to date with step 1: the acceptance results and status
+- [x] Plans brought up to date with step 1: the acceptance results and status
       lines of [backup and restore](general_open_backup-and-restore.md) and
       [the app finds its Pi](general_open_app-finds-its-pi.md).
 - [ ] Tag `v1.0.0-rc.5` on `develop` (owner approves); images on Docker Hub.

@@ -1,8 +1,8 @@
 # The phone app finds its Pi again
 
-Status: **open** (2026-12-13): implemented on both sides, the Pi in #236 and the app in MusicPi `19e9e3c` (with
-`4f8d445`: iOS remembers the Pi's IP addresses from the announcement); the acceptance is step 1 of the
-[1.0.0 release plan](./general_open_release-1-0-0.md). Covers the Pi (an installation
+Status: **open** (2026-12-19): implemented on both sides, the Pi in #236 and the app in MusicPi `19e9e3c` (with
+`4f8d445`: iOS remembers the Pi's IP addresses from the announcement); accepted on the iPhone (A1, A2, A3, A5, A7,
+A8); A4 and A6 follow on the rc.5 card, step 3 of the [1.0.0 release plan](./general_open_release-1-0-0.md). Covers the Pi (an installation
 ID in the announcement and the API) and the MusicPi phone app (finding the Pi again
 after its address changed).
 
@@ -157,6 +157,19 @@ host", 2026-12-08); the iOS simulator can.
 | A6 | Restore onto a new card with a new CA | the "reinstalled" question with the right fingerprint; no switch without confirming |
 | A7 | A Mac announces `_mpdrussoundpi._tcp` with the same `id` (`dns-sd -R`) and its own certificate | no switch; at most the "reinstalled" question |
 | A8 | A second Pi on the same network | stays with its own Pi; the settings list both |
+
+Results on the iPhone, 2026-12-19 (app `0.9.0-rc.4` from `main`, reference Pi;
+details in the [release plan's log](./general_open_release-1-0-0.md#log)):
+
+| # | Result |
+|---|---|
+| A1 | Passed. Wi-Fi switched off: the app kept working; streams started over Wi-Fi were restarted by the MPD watchdog within 25 to 35 s. |
+| A2 | Passed. |
+| A3 | Passed, together with the Wi-Fi bootstrap (new address `.105`, web certificate reissued by the same CA). |
+| A5 | Passed. Back in under a second; the app then uses `musicpi.local`. |
+| A7 | Passed. The app never connected to the impostor. Follow-up: Settings → Change Pi marks it "This Pi" too. |
+| A8 | Passed. |
+| A4, A6 | On the rc.5 card (release plan, step 3). The Android phone: decision D4 there. |
 
 ## Open questions
 
