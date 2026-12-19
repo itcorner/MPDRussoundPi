@@ -39,6 +39,18 @@ Collected from the [installer](./general_open_installer.md#follow-ups-not-requir
   exists (seen on the reference Pi in December 2026): find out why and keep it,
   with a size limit.
 
+## Network changes
+
+- [ ] **Renew the web certificate when the addresses change**, not only on the
+  timer. The renewal runs every 5 minutes and adds a new address to the
+  certificate; in the delivery test of the rc.5 acceptance (2026-12-19) the Pi
+  was on the phone's hotspot (`172.20.10.3`) for about 3.5 minutes, between
+  two runs, so the address never reached the certificate. `musicpi.local`
+  worked, by name. Idea (owner, 2026-12-19): a NetworkManager dispatcher hook
+  (`up`, `dhcp4-change`), like the Wi-Fi setup's cable hook, starts
+  `mpdrussoundpi-web-tls-renew.service` at once; the timer stays as the
+  fallback.
+
 ## Elsewhere
 
 - Clock and network problems explained to the user: in the
