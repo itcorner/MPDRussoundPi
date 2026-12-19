@@ -29,6 +29,18 @@ input {
   font: inherit;
 }
 
+/* Safari on the iPhone (and every iPhone browser, all built on it) zooms into a field whose
+   text is smaller than 16px when it is tapped, and does not zoom back out: the strip and the
+   save bar are then cut off at the edges. Fields take their size from their surroundings, so
+   on touch screens they get at least 16px. Seen in the guided setup, 2026-12-19. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: max(1rem, 1em) !important;
+  }
+}
+
 /* The hidden attribute always wins over component display rules. */
 [hidden] {
   display: none !important;
@@ -2204,10 +2216,15 @@ input[type="range"] {
     overflow-wrap: break-word;
   }
 
+  /* A sheet at the bottom. Safari lays the keyboard over the page instead of making the page
+     smaller, so admin.js lifts the sheet above it (--keyboard-inset) and keeps it within the
+     visible part of the screen (--visible-height). */
   .admin-dialog {
     width: 100%;
     max-width: 100%;
-    margin: auto 0 0;
+    max-height: calc(var(--visible-height, 100dvh) - 0.5rem);
+    overflow-y: auto;
+    margin: auto 0 var(--keyboard-inset, 0px);
     border-radius: 22px 22px 0 0;
     padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
   }
