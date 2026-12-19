@@ -51,6 +51,15 @@ Collected from the [installer](./general_open_installer.md#follow-ups-not-requir
   `mpdrussoundpi-web-tls-renew.service` at once; the timer stays as the
   fallback.
 
+## The app and the rooms
+
+- [ ] **Station logos in the source dropdown** (owner, 2026-12-19). The Pi adds
+  each bound input's station ID to `/api/rooms` (next to `display_name`,
+  from the same selection); the app shows the logo it already loads for the
+  Radio tab, and none without a station. A station change already sends a
+  state change (#251), so the logo follows at once. Needs an app release
+  candidate; the app must cope with Pis without the field.
+
 ## Elsewhere
 
 - Clock and network problems explained to the user: in the

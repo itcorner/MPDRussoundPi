@@ -125,11 +125,20 @@ the owner's decision. Findings: see the log.
 - [ ] What step 3 finds is fixed on `develop`, then the next candidate
       (`rc.6`, …) and its acceptance, limited to what changed plus a short
       check of the rest. Repeat until a candidate passes.
+      For `rc.6` (owner, 2026-12-19: "let's make this clean", rather than
+      releasing rc.5): the installer's closing lines and the step overview
+      (#250); the source dropdown in the app kept a station's old name until
+      the next room change (#251: a station change that renames an input
+      sends a state change). Station logos in the dropdown come after 1.0.0
+      (owner, 2026-12-19).
 
 ### 5. Release `v1.0.0` of the Pi software
 
 - [ ] Release notes: what 1.0.0 brings compared with `0.9.1`, how to update,
-      known limits.
+      known limits (D1: supported networks; a cable plugged in while playing
+      over another network interrupts the streams for up to a minute).
+- [ ] Install guide: how the operator changes the Pi's address in its folder
+      after a move (D1).
 - [ ] Pull request `develop` → `main` (owner approves the merge).
 - [ ] Tag `v1.0.0` on the commit of the accepted candidate (owner approves the
       `release` environment); Docker `latest` moves to 1.0.0.
@@ -160,7 +169,7 @@ After `v1.0.0`, because the app relies on its API.
       | [Installer](general_open_installer.md) | Step 3 passed | [Follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md) (moved 2026-12-19) |
       | [Guided first-time setup](general_open_guided-first-time-setup.md) | I7 in step 3 passed; G6 reviewed | [Recoverable configuration saves and a preview](web_new_recoverable-config-saves-and-preview.md) (I0 rest, I2, I3 rest; moved 2026-12-19) |
       | [Wi-Fi bootstrap](general_open_wifi-bootstrap.md) | Delivery test in step 3 passed | What that test finds |
-      | [Network relocation](general_open_network-relocation.md) | D1 decided after the move test | A new `idea` plan for aspects 4 to 8, unless D1 puts them into 1.0.0 |
+      | [Network relocation](general_open_network-relocation.md) | D1 decided (2026-12-19) | A new `idea` plan for aspects 4 to 8 and per-interface routing |
       | [Backup and restore](general_open_backup-and-restore.md) | B2, B3, B5, B8 in step 3 passed | [Automatic backups](general_new_automatic-backups.md) exists |
       | [The app finds its Pi](general_open_app-finds-its-pi.md) | A4, A6 in step 3 passed; D4 decided | [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1); Android untested if D4 finds no phone |
       | This plan | Step 6 done | Follow-ups after 1.0.0 |
@@ -177,7 +186,7 @@ After `v1.0.0`, because the app relies on its API.
 
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | Network relocation: which of the undecided points belong in 1.0.0? Docker ranges against the new LAN (4), clock (5), operator and user access (6), special networks (7), interaction with the hotspot (8). The web certificate, the agent by name and the egress DNS resolver are implemented. | Decide after the move test in step 3: what breaks there goes into 1.0.0, the rest after it. |
+| D1 | Network relocation: which of the undecided points belong in 1.0.0? Docker ranges against the new LAN (4), clock (5), operator and user access (6), special networks (7), interaction with the hotspot (8). The web certificate, the agent by name and the egress DNS resolver are implemented. | **Decided 2026-12-19 (owner): none.** 1.0.0 supports delivery to a normal home network (WPA2/WPA3-Personal, a range outside Docker's `172.17.0.0/16` and `172.18.0.0/16`, internet with NTP, mDNS allowed), as tested in step 3. Aspects 4 to 8 and per-interface routing (the cable finding of step 3) go into a new `idea` plan after 1.0.0. For 1.0.0 only documentation: the limits in the release notes (step 5) and, in the install guide, how the operator changes the Pi's address in its folder after a move. |
 | D2 | App version number of the final version: `0.9.0` as so far, or `1.0.0` together with the Pi? | Open. |
 | D3 | iPhone: only through Xcode (with a free Apple ID the app runs for 7 days, then has to be installed again), or TestFlight or the App Store (needs the paid Apple developer account)? | Open. Xcode is enough for the owner's own phones; for customers' iPhones it is not. |
 | D4 | Android has only run in the emulator, which cannot see the network's announcements. A real Android phone for rc.5 (discovery, finding the Pi again, app lock)? | Yes, if one can be borrowed; otherwise the final release names it as untested on real Android phones. |
