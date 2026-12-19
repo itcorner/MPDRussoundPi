@@ -149,6 +149,7 @@ After `v1.0.0`, because the app relies on its API.
 |---|---|---|
 | 2026-12-13 | Plan written | State as above. |
 | 2026-12-19 | 1, B1 | Passed. Backup from the reference Pi (development build `8a00dc5`), 1487 bytes, four members: zones, inputs with their outputs, five favorites, each output's station, release channel. No password hash, keys, tokens or Wi-Fi data; sizes and SHA-256 match the manifest; installation ID as in the API and the announcement. `software_version` is `null` on a development build: checked again in step 3. |
+| 2026-12-19 | 1, B4 | Passed, through `POST /api/admin/backup/check` (the check the System page uses; how the page shows the messages belongs to B6). One byte changed: "config.json does not match its checksum"; cut in half: "not a backup of this Pi, or it is damaged"; extra or missing member: "parts of it are missing or unexpected"; newer format and newer configuration schema: `newer`, "made by a newer version … Update this Pi first". The intact backup passed ("The same configuration as now"). Installation ID, zones, inputs, favorites and configuration revision unchanged afterwards. Finding: "not a backup of this Pi" reads as if another Pi's backup were refused, which B3 and B10 allow. |
 
 ## Related
 
