@@ -101,6 +101,14 @@ class BackupFileTest(unittest.TestCase):
             with self.subTest(size=len(bad)), self.assertRaises(backup.BackupError):
                 backup.read(bad)
 
+    def test_the_message_names_the_file_type_not_this_pi(self):
+        # A backup of another Pi may be restored, so the message must not sound as if only this Pi's were accepted.
+        for bad in (make()[:200], b"hello"):
+            with self.subTest(size=len(bad)), self.assertRaises(backup.BackupError) as refused:
+                backup.read(bad)
+            self.assertIn(".musicpi-backup", str(refused.exception))
+            self.assertNotIn("this Pi", str(refused.exception))
+
     def test_a_missing_or_extra_member_is_refused(self):
         for change in (lambda members: members.pop("stations.json"),
                        lambda members: members.__setitem__("extra.txt", b"x")):

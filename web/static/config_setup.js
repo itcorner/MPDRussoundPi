@@ -1081,7 +1081,7 @@ if (typeof document !== "undefined" && document.getElementById("setupGuide")) {
           return false;
         }
         if (file.size > 1024 * 1024) {
-          showError("This file is too large to be a backup of this Pi.");
+          showError("This file is too large to be a backup.");
           return false;
         }
         body = { file: await readFile(file) };

@@ -84,7 +84,7 @@ when the SD card breaks; only a downloaded backup does.
 | Message | What it means |
 |---|---|
 | The backup is damaged … does not match its checksum | The file changed since it was made, for example a broken download. Use another copy. |
-| This file is not a backup of this Pi | Not a `.musicpi-backup` file. |
+| This file is not a backup (.musicpi-backup) | Another file was chosen, or the download was cut off. Download the backup again. A backup of another Pi is fine. |
 | This backup was made by a newer version of the software | Update this Pi on the System page first, then restore. |
 | The checked backup is no longer available | More than 30 minutes passed since the check, or you signed in again. Choose the file again. |
 | Radio stations: not restored | The playback output does not exist on this Pi, or the station was a stream that only the installer can add. Choose it on the Playback page. |
