@@ -56,19 +56,18 @@ test("session data never reaches innerHTML", () => {
   }
 });
 
-test("frame corners: desktop default, phone square with the toolbar and rounded without it", () => {
-  const fs = require("node:fs");
-  const path = require("node:path");
-  const vm = require("node:vm");
-  const source = fs.readFileSync(path.join(__dirname, "../web/static/admin.js"), "utf8");
-  const context = {};
-  vm.createContext(context);
-  vm.runInContext(source.slice(source.indexOf("const PHONE_SCREEN_RADIUS"), source.indexOf("function updateFrameCorners(")), context);
-  const corners = (view) => context.frameCorners(view);
-  assert.equal(corners({ coarse: false, screenWidth: 1920, screenHeight: 1080, viewportHeight: 900 }), null, "desktop: CSS default");
-  assert.equal(corners({ coarse: true, screenWidth: 1024, screenHeight: 1366, viewportHeight: 1200 }), null, "tablet: CSS default");
-  assert.deepEqual({ ...corners({ coarse: true, screenWidth: 412, screenHeight: 915, viewportHeight: 790 }) },
-    { top: "0px", bottom: "0px" }, "phone with the browser toolbar below");
-  assert.deepEqual({ ...corners({ coarse: true, screenWidth: 412, screenHeight: 915, viewportHeight: 891 }) },
-    { top: "0px", bottom: "36px" }, "phone with the toolbar hidden: the screen's corners");
+test("phones show no frame, computers and tablets do", () => {
+  const phone = (device) => context.isPhone(device);
+  assert.equal(phone({ coarse: false, screenWidth: 1920, screenHeight: 1080 }), false, "desktop");
+  assert.equal(phone({ coarse: true, screenWidth: 1024, screenHeight: 1366 }), false, "tablet");
+  assert.equal(phone({ coarse: false, screenWidth: 402, screenHeight: 874 }), false, "a narrow desktop window is no phone");
+  assert.equal(phone({ coarse: true, screenWidth: 402, screenHeight: 874 }), true, "iPhone");
+  assert.equal(phone({ coarse: true, screenWidth: 874, screenHeight: 402 }), true, "iPhone in landscape");
+  assert.equal(phone({ coarse: true, screenWidth: 412, screenHeight: 915 }), true, "Android phone");
+});
+
+test("the frame is hidden on phones and only there", () => {
+  const css = fs.readFileSync(path.join(root, "web/static/styles.css"), "utf8");
+  assert.match(css, /\.admin-phone \.admin-frame \{\s*display: none;/);
+  assert.doesNotMatch(css, /--frame-(top|bottom)-radius/, "no corner variables left");
 });
