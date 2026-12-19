@@ -547,23 +547,22 @@ Collected 2026-11-29; each is small and independent unless noted.
   below `/var/cache/mpdrussoundpi-updater`.
 - ~~Name the reason when an update stops before any interruption~~ (done
   2026-11-29: the target's own refusal reaches the System page).
-- **Progress lines for recovery and native operations**, like the deploy has.
+- *Moved to the [follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md), 2026-12-19:* progress lines for recovery and native operations.
 - ~~Web UI certificate follows the addresses~~ and ~~web to agent path by
   name~~ (both done 2026-11-29): [network relocation idea](general_open_network-relocation.md)
   (aspects 9 and 2).
-- **Q4:** inspect the reference Pi's audio configuration read-only.
-- **Rollback of a committed audio deployment.**
-- **An automatic security installation seen on the System page** (the last item of
-  the Pi system updates plan): passive, needs the next Debian security update.
-- **Restart a single service without a reboot** and **updates or restarts on
-  other hosts** (split layouts): the two items of the update status plan that no
-  plan took up (moved 2026-11-29).
-- **Station logos from URLs** (idea).
-- **Native arm64 check after publishing**; **Node 24** with the next release
-  candidate.
-- **Automatic reboot test** on a new card during `install-pi.yml`.
-- Guided setup: **I2** (deferred by the owner) and the **I3 remainder**
-  (server preview, structured field errors, conflict comparison).
+- *Moved (follow-ups after 1.0.0):* Q4, the reference Pi's audio configuration.
+- *Moved (follow-ups after 1.0.0):* rollback of a committed audio deployment.
+- *Moved (follow-ups after 1.0.0):* an automatic security installation seen on
+  the System page.
+- *Moved (follow-ups after 1.0.0):* restart a single service without a reboot,
+  and updates or restarts on other hosts (split layouts).
+- Station logos from URLs: stays an [idea](general_idea_url-station-logos.md).
+- *Moved (follow-ups after 1.0.0):* native arm64 check after publishing.
+  Node 24 is checked in the rc.5 release run ([release plan, step 2](general_open_release-1-0-0.md#2-release-candidate-rc5)).
+- *Moved (follow-ups after 1.0.0):* automatic reboot test on a new card.
+- *Moved:* guided setup I2 and the I3 remainder, to
+  [recoverable configuration saves and a preview](web_new_recoverable-config-saves-and-preview.md).
 
 ## Risks
 

@@ -73,6 +73,8 @@ The reference Pi already runs it. No new tag needed.
       lines of [backup and restore](general_open_backup-and-restore.md) and
       [the app finds its Pi](general_open_app-finds-its-pi.md).
 - [ ] Tag `v1.0.0-rc.5` on `develop` (owner approves); images on Docker Hub.
+      The release run shows no Node.js 20 warning (the installer's Node 24
+      follow-up).
 - [ ] App: a release candidate as well if it changed since `0.9.0-rc.4`.
 
 ### 3. Acceptance of rc.5 on a freshly flashed card
@@ -141,16 +143,27 @@ After `v1.0.0`, because the app relies on its API.
 
 ### 7. After the release
 
-- [ ] Plans with target 1.0.0 renamed to `done`, or their leftovers moved:
-      the rest of [safe configuration changes](web_open_safe-configuration-changes.md)
-      (preview, field errors, conflict comparison, recoverable transaction),
-      [automatic backups](general_new_automatic-backups.md), the parts of
-      [network relocation](general_open_network-relocation.md) left for later
-      (D1).
-- [ ] Known follow-ups: the Pi's journal is not kept across restarts although
-      `/var/log/journal` exists; clock and network diagnostics. App: Settings →
-      Change Pi marks every entry with the Pi's `id` as "This Pi", also one
-      that only announces it (A7); mark only the one the app is connected to.
+- [ ] **No plan stays `open`** (owner, 2026-12-19). Each one is renamed to
+      `done` (`git mv`, status line, links); what is left of it goes into a
+      `new` or `idea` plan first. `new` and `idea` plans stay as they are.
+
+      | Open plan | Closes when | What is left goes to |
+      |---|---|---|
+      | [Installer](general_open_installer.md) | Step 3 passed | [Follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md) (moved 2026-12-19) |
+      | [Guided first-time setup](general_open_guided-first-time-setup.md) | I7 in step 3 passed; G6 reviewed | [Recoverable configuration saves and a preview](web_new_recoverable-config-saves-and-preview.md) (I0 rest, I2, I3 rest; moved 2026-12-19) |
+      | [Wi-Fi bootstrap](general_open_wifi-bootstrap.md) | Delivery test in step 3 passed | What that test finds |
+      | [Network relocation](general_open_network-relocation.md) | D1 decided after the move test | A new `idea` plan for aspects 4 to 8, unless D1 puts them into 1.0.0 |
+      | [Backup and restore](general_open_backup-and-restore.md) | B2, B3, B5, B8 in step 3 passed | [Automatic backups](general_new_automatic-backups.md) exists |
+      | [The app finds its Pi](general_open_app-finds-its-pi.md) | A4, A6 in step 3 passed; D4 decided | [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1); Android untested if D4 finds no phone |
+      | This plan | Step 6 done | Follow-ups after 1.0.0 |
+
+      Already closed: [safe configuration changes](web_done_safe-configuration-changes.md)
+      (2026-12-19). The open checkboxes of done plans were resolved the same
+      day.
+- [x] Known follow-ups have a home (2026-12-19): the Pi's journal in the
+      [follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md); clock
+      and network problems in the [guided diagnostics idea](general_idea_guided-diagnostics.md);
+      the app's "This Pi" mark (A7) as [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1).
 
 ## Open decisions
 

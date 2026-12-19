@@ -300,9 +300,9 @@ component overview.
 
 ## Proposed implementation stages
 
-- [ ] Decide scope, disclosure policy, topology and UX; document an explicit
+- [x] Decided for one Pi (2026-12-01, status table above); topology only with split layouts. Was: decide scope, disclosure policy, topology and UX; document an explicit
   field inventory with owner, source, provenance, redaction and freshness.
-- [ ] Define and test additive contracts and mixed-version behavior across the
+- [x] Done for the sections built. Was: define and test additive contracts and mixed-version behavior across the
   agent, proxy and web, including disabled, partial and offline configurations.
 - [x] Host information, first slice: parsers with fixture-based tests for
   `/proc`, NetworkManager and `vcgencmd` output; a bounded collector in the
@@ -323,11 +323,11 @@ component overview.
   Implemented 2026-11-21 without operator changes, because CI knows the name and
   tag at build time. The digest the container was actually started from still
   needs deployment-time provisioning and stays open below.
-- [ ] Implement bounded collectors/aggregation and deployment metadata
+- [x] Collectors done; deployment metadata not needed (status table). Was: implement bounded collectors/aggregation and deployment metadata
   provisioning for approved layouts; update the deployment and API guides.
-- [ ] Add the responsive Status overview, preserving existing sections and
+- [x] Done (System page). Was: add the responsive Status overview, preserving existing sections and
   showing degraded, stale, unknown and conflicting values accessibly.
-- [ ] Verify automated coverage and perform read-only acceptance on the target
+- [x] Accepted on the reference Pi; alternate layouts not supported. Was: verify automated coverage and perform read-only acceptance on the target
   Pi and relevant alternate layouts; document limitations and results.
 
 ## Acceptance and verification

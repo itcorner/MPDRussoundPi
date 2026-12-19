@@ -4,7 +4,7 @@
 mockups are in the session that produced this plan; their decisions are recorded
 below. Related to [user-triggered image updates](./general_done_user-triggered-image-updates.md)
 (the first user of the administrator account) and
-[safe configuration changes](./web_open_safe-configuration-changes.md).
+[safe configuration changes](./web_done_safe-configuration-changes.md).
 
 ## Why
 

@@ -181,25 +181,25 @@ implement; the decisions above stay open for everything else.
 
 ## Proposed stages and acceptance
 
-- [ ] Agree on disclosure, authorization, targets, update policies and supported
+- [x] Done in the plans that replaced this one (admin mode, image updates, Pi system updates). Was: agree on disclosure, authorization, targets, update policies and supported
   deployment layouts; model host/image identity and action prerequisites.
-- [ ] Define versioned, allowlisted APIs and cached result/operation state
+- [x] Done (updater API and operation states). Was: define versioned, allowlisted APIs and cached result/operation state
   machines with mixed-version, offline and restart recovery behavior.
 - [x] Implement bounded, read-only update checks and the overview UI for the
   web image; no package or image installation (2026-11-21, first slice).
-- [ ] Read-only update checks for the Pi base system (and other images whose
+- [x] Done in [Pi system updates](./general_done_pi-system-updates.md). Was: read-only update checks for the Pi base system (and other images whose
   identity can be established).
-- [ ] Design and implement separately gated, least-privilege restart/reboot
+- [x] Reboot and shutdown done in [Pi system updates](./general_done_pi-system-updates.md); restarting a single service *moved to the [follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md)*. Was: design and implement separately gated, least-privilege restart/reboot
   operations only after administrator authentication and target safeguards
   exist; update deployment and operational documentation.
-- [ ] Test stale package indexes, network/TLS errors, private registry failures,
+- [x] Covered by the tests of the replacing plans. Was: test stale package indexes, network/TLS errors, private registry failures,
   tag/digest/platform mismatches, unsupported layouts, concurrent manual checks
   and backend restarts. Confirm no false “up to date” result or unwanted upgrade.
-- [ ] Test unauthenticated/unauthorized, CSRF/replay and arbitrary-target
+- [x] Covered by the admin mode and updater tests. Was: test unauthenticated/unauthorized, CSRF/replay and arbitrary-target
   rejection; confirm idempotency, rate limits, audit attribution, timeouts and
   recovery after web/proxy/host restart. Validate no overlapping watchdog
   recovery, no lost playback intent and honest failure/unknown reporting.
-- [ ] Perform separately approved, controlled Pi acceptance with an explicit
+- [x] Done in the acceptances of the replacing plans. Was: perform separately approved, controlled Pi acceptance with an explicit
   maintenance window and recovery access. Verify service health after each
   authorized action; do not reboot production as part of routine automated
   tests.

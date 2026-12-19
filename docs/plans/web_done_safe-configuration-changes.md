@@ -1,9 +1,12 @@
 # Plan: safe configuration change handling
 
-Status: **open, partly implemented** (2026-11-20). Proposed as an idea on
-2026-11-12; the first parts were delivered as prerequisites of
-[guided first-time setup](./general_open_guided-first-time-setup.md#implementation-progress),
-which tracks the remaining batches.
+Status: **done** (2026-12-19): the revision and conflict protection and the
+durable single-file writes are implemented (below). The rest (preview, field
+errors, conflict comparison, a recoverable two-file save, coordination with
+other writers) is not started and moved to its own plan:
+[recoverable configuration saves and a preview](./web_new_recoverable-config-saves-and-preview.md).
+History: proposed as an idea on 2026-11-12; the first parts were delivered as
+prerequisites of [guided first-time setup](./general_open_guided-first-time-setup.md#implementation-progress).
 
 **Implemented (2026-11-20, [PR #56](https://github.com/itcorner/MPDRussoundPi/pull/56)):** `GET /api/config` returns
 `configuration.load_state` and an opaque, process-keyed `configuration.revision`
@@ -12,7 +15,7 @@ for the exact config bytes or their absence. The configuration page sends it as
 `428 config_precondition_required` and a stale one `409 config_conflict`; neither
 writes anything. No transition release with unconditional saves was shipped.
 Config and state writes now sync the file before the rename and the directory
-after it, and keep existing permissions. **Still open:** a preview endpoint,
+after it, and keep existing permissions. **Moved to the new plan:** a preview endpoint,
 coordination with external/CLI writers, and a recoverable two-file
 (config + state) transaction.
 
@@ -68,15 +71,17 @@ selecting a persistence design.
 
 ## Decisions and acceptance
 
-- [ ] Reproduce stale-editor and interrupted-save cases; document all writers,
+- *Moved to the [new plan](./web_new_recoverable-config-saves-and-preview.md#acceptance), 2026-12-19:* reproduce stale-editor and interrupted-save cases; document all writers,
   locking and state ownership before designing transaction semantics.
-- [ ] Decide revision/precondition requirements for existing API clients,
-  conflict UX, backup scope and recovery after process/power failure.
-- [ ] Test concurrent tabs and cooperating writers, stale/identical revisions,
+- [x] Revision and precondition for existing API clients: required at once,
+  no transition release (decided 2026-11-20). Backup scope: decided in
+  [backup and restore](./general_open_backup-and-restore.md). *Moved:* the
+  conflict UX and the recovery after a process or power failure.
+- *Moved:* test concurrent tabs and cooperating writers, stale/identical revisions,
   invalid submissions and retained drafts. Verify config overrides and serial
   mode are not accidentally persisted or removed.
-- [ ] Inject failures before, between and after writes, during recovery and
+- *Moved:* inject failures before, between and after writes, during recovery and
   after an interrupted restart. Confirm a documented consistent outcome, no
   silent data loss and clear user-facing errors.
-- [ ] Verify preview, accessible conflict/recovery flows and deployment
+- *Moved:* verify preview, accessible conflict/recovery flows and deployment
   migration without modifying a running production installation.

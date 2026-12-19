@@ -181,5 +181,5 @@ Found and fixed during the rehearsal, before it could continue:
 - [Release channels](./general_done_release-channels.md): channel switches rely
   on the compatibility check.
 - [User-triggered image updates](./general_done_user-triggered-image-updates.md#cross-version-restore-deferred).
-- [Safe configuration changes](./web_open_safe-configuration-changes.md): the
+- [Safe configuration changes](./web_done_safe-configuration-changes.md): the
   configuration writers.
