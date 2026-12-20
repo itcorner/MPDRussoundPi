@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 import logging
 import math
@@ -114,6 +114,8 @@ class Playback:
     mpd_error: str | None
     now_playing: NowPlaying
     current_source: str | None = None
+    # MPD's full song URI, compared with the selected station's URL and never published (it can hold credentials).
+    file: str | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -154,13 +156,14 @@ def read_playback(client: MPDConnection) -> Playback:
         entries = _number(after.get("playlistlength"), integer=True, required=True)
         if not isinstance(entries, int):
             raise InvalidObservation("Invalid queue length")
+        file = song.get("file")
         return Playback(
             state, song_id, entries, _number(after.get("elapsed")),
             _number(after.get("duration")), _number(after.get("bitrate")),
             _text(after.get("audio")), "MPD reported a playback error." if _text(after.get("error")) else None,
             NowPlaying(_text(song.get("title")), _text(song.get("artist")),
                        _text(song.get("album")), _text(song.get("name"))),
-                       source_display(song.get("file")),
+            source_display(file), file if isinstance(file, str) else None,
         )
     raise InconsistentSnapshot("MPD snapshot did not settle")
 
@@ -237,6 +240,29 @@ class OutputObservation:
     readiness: Probe[Readiness] = Probe()
     route: Probe[Route] = Probe()
     gain: Probe[Gain] = Probe()
+    # The selected station's full resolved URL, as MPD is given it; never published.
+    selected_url: str = field(default="", repr=False)
+
+    def matches_selection(self, playback: Playback) -> bool | None:
+        """Whether MPD's song is the selected station's stream, or None when there is nothing to compare.
+
+        A station change saves the station before MPD switches, so for a moment the new station and the old song
+        are observed together.
+        """
+        if self.station is None or not self.selected_url or playback.file is None:
+            return None
+        return playback.file == self.selected_url
+
+    def _playback_dict(self, now: float) -> dict[str, object]:
+        result = self.playback.to_dict(now, 10)
+        current = self.playback.current
+        result["matches_selection"] = self.matches_selection(current.value) if current else None
+        # A song that is not the selected station's is never shown with that station, here or in last_known.
+        for timed, holder in ((current, result), (self.playback.last_known, result.get("last_known"))):
+            if timed is not None and isinstance(holder, dict) and self.matches_selection(timed.value) is False:
+                value = cast(dict[str, object], cast(dict[str, object], holder)["value"])
+                value["now_playing"] = NowPlaying(None, None, None, None).to_dict()
+        return result
 
     def to_dict(self, now: float) -> dict[str, object]:
         route = self.route
@@ -256,7 +282,7 @@ class OutputObservation:
                 "station_name": station.name if station else None,
             },
             "gain": {"configured_db": self.configured_db},
-            "playback": self.playback.to_dict(now, 10),
+            "playback": self._playback_dict(now),
             "audio": {
                 "readiness": self.readiness.to_dict(now, 30),
                 "route": route.to_dict(now, 30), "gain": self.gain.to_dict(now, 30),
@@ -278,6 +304,7 @@ class PlaybackCollector:
             self._streams[stream.id] = stream
             self._outputs[stream.id] = OutputObservation(
                 stream.id, label, stream.gain_db, stream.station, source_display(stream.url),
+                selected_url=stream.url,
             )
         config = cast(JSONValue, configuration.raw)
         self._config = config
@@ -298,6 +325,7 @@ class PlaybackCollector:
                 self._outputs[stream.id] = replace(
                     self._outputs[stream.id], configured_db=stream.gain_db,
                     station=stream.station, selected_source=source_display(stream.url),
+                    selected_url=stream.url,
                 )
 
     def snapshot(self) -> tuple[OutputObservation, ...]:
@@ -331,6 +359,12 @@ class PlaybackCollector:
                             previous.result()
                         self._jobs[key] = pool.submit(operation, identity)
             return tuple(self._jobs.values())
+
+    def playback_running(self, identity: str) -> bool:
+        """Whether a playback observation of the output is in progress (it may predate a change just made)."""
+        with self._lock:
+            job = self._jobs.get((identity, "playback"))
+            return job is not None and not job.done()
 
     def close(self) -> None:
         with self._lock:

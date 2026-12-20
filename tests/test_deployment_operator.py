@@ -76,6 +76,17 @@ class OperatorContractTests(unittest.TestCase):
         with patch("tool.deployment_compose.local_engine", return_value="default"):
             return ComposeDeployment(self.spec, self.selection, self.storage)
 
+    def test_the_review_and_local_inventory_name_the_target_host(self):
+        from tool.deployment_compose import target_host
+        for name, expected in (("MusicPi.local", "musicpi"), ("musicpi", "musicpi"), ("", "localhost"),
+                               ("bad host!", "localhost"), ("-dash", "localhost")):
+            with self.subTest(name=name), patch("tool.deployment_compose.socket.gethostname", return_value=name):
+                self.assertEqual(target_host(), expected)
+        with patch("tool.deployment_compose.socket.gethostname", return_value="musicpi"):
+            target = self.target()
+        self.assertEqual(target.host, "musicpi")
+        self.assertTrue(target.inventory.read_text().startswith("musicpi ansible_connection=local "))
+
     def test_operator_lock_excludes_other_operations_and_releases_on_exit(self):
         with operator_lock(self.storage["evidence"]):
             with self.assertRaisesRegex(ChannelError, "Another target operator"):
@@ -149,7 +160,8 @@ class OperatorContractTests(unittest.TestCase):
                                   bundle=None, backup=None, backup_sha256=None)
         operation = str(uuid4())
         log = self.storage["evidence"] / (operation + ".ssh.log")
-        failure = ChannelError("Target operation failed; keep private evidence and inspect pending state before recovery")
+        failure = ChannelError("Target operation failed; keep private evidence and inspect pending state before recovery",
+                               "a refusal")
         with patch("tool.deployment_operator.subprocess.Popen") as popen, \
                 patch("tool.deployment_operator.controller", side_effect=failure), \
                 patch("tool.deployment_operator.threading.Timer"), \
@@ -158,6 +170,7 @@ class OperatorContractTests(unittest.TestCase):
             remote(args, {"action": "deploy", "operation": operation}, timeout_seconds=60)
         self.assertEqual(str(raised.exception), f"{failure} (target messages: {log})")
         self.assertIs(raised.exception.__cause__, failure)
+        self.assertEqual(raised.exception.reason, "a refusal", "the target's reason survives the SSH wrapper")
         self.assertEqual(log.stat().st_mode & 0o777, 0o600, "the named log stays private")
         argv = ["deployment_operator", "resume-original", "--host", "127.0.0.1", "--user", "fixture",
                 "--known-hosts", "known_hosts", "--evidence", "evidence", "--deployment", "fixture",
@@ -418,6 +431,27 @@ class OperatorContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ComposeError, "playback requires acceptance"):
             self.target()
 
+    def test_the_web_service_maps_exactly_the_agent_name_when_it_connects_by_name(self):
+        from tool.deployment_compose import AGENT_EXTRA_HOST, AGENT_HOST, playback_agents_value
+        self.spec = {**self.spec, "require_playback": True}
+        for value, hosts, accepted in (
+                (playback_agents_value("musicpi", AGENT_HOST), [AGENT_EXTRA_HOST], True),
+                (playback_agents_value("musicpi", AGENT_HOST), None, False),
+                (playback_agents_value("musicpi", "192.168.1.105"), [AGENT_EXTRA_HOST], False),
+                (playback_agents_value("musicpi", AGENT_HOST), [AGENT_EXTRA_HOST, "other:1.2.3.4"], False)):
+            config = copy.deepcopy(self.config)
+            web = config["services"]["russound-web"]
+            web["environment"] = {**web.get("environment", {}), "RUSSOUND_PLAYBACK_AGENTS": value}
+            if hosts is not None:
+                web["extra_hosts"] = hosts
+            self.compose.write_bytes(encoded(config))
+            with self.subTest(value=value, hosts=hosts):
+                if accepted:
+                    self.target()
+                else:
+                    with self.assertRaisesRegex(ComposeError, "maps exactly the playback agent's name"):
+                        self.target()
+
     def test_dummy_requires_verified_local_image_and_isolated_headless_route(self):
         spec = {**self.spec, "gateway": "dummy", "require_controller": True}
         bundle, checksum, _ = fixture_bundle(self.root, "dummy")
@@ -491,6 +525,29 @@ class OperatorContractTests(unittest.TestCase):
                 patch.object(target, "inspect_all", return_value=[foreign]):
             target.preflight()
         self.assertEqual(target.baseline, [])
+        self.assertEqual(target.scope()["configuration"], "present")
+
+    def test_managed_preflight_without_configuration_leaves_the_setup_to_the_browser(self):
+        # Guided first-time setup (I4): the first deploy runs without a configuration, even with
+        # controller acceptance, and the review says so; nothing validates a file that is not there.
+        target = self.target()
+        target.spec.update(gateway="managed", serial_gid=20, require_controller=True)
+        info = {"Architecture": "aarch64", "OSType": "linux", "SecurityOptions": [], "ID": "fixture"}
+        with patch("tool.deployment_compose.sys.platform", "linux"), \
+                patch("tool.deployment_compose.os.geteuid", return_value=0), \
+                patch("tool.deployment_compose.check_data"), \
+                patch("tool.deployment_compose.validate_runtime_files"), \
+                patch("tool.deployment_compose.safe_path") as safe, \
+                patch("tool.deployment_compose.check_port"), \
+                patch("tool.deployment_compose.check_serial"), \
+                patch("web.config_types.validate_russound_config") as validate, \
+                patch.object(target, "command", return_value=encoded(info)), \
+                patch.object(target, "inspect_all", return_value=[]):
+            target.preflight()
+        validate.assert_not_called()
+        self.assertFalse(any("russound_config" in str(call) for call in safe.call_args_list))
+        self.assertEqual(target.scope()["configuration"],
+                         "absent: the web app opens the guided setup in the browser")
 
     def test_runtime_signature_ignores_mount_order_but_detects_mount_changes(self):
         target = self.target()
@@ -687,6 +744,21 @@ class OperatorContractTests(unittest.TestCase):
             with self.subTest(response=response), self.assertRaises(ChannelError):
                 controller(Channel(io.BytesIO(wire.getvalue()), io.BytesIO()), request,
                            self.storage["evidence"], lambda review: review["digest"], bundle=self.bundle)
+
+    def test_controller_reports_its_own_steps_as_progress(self):
+        operation = str(uuid4())
+        request = {"action": "resume-original", "deployment": "fixture", "operation": operation}
+        wire = io.BytesIO()
+        target = Channel(io.BytesIO(), wire)
+        target.send({"event": "review", "digest": "sha256:" + "a" * 64,
+                     "plan": {"operation": operation, "deployment": "fixture"}})
+        target.send({"event": "recovered", "operation": operation})
+        shown = []
+        result = controller(Channel(io.BytesIO(wire.getvalue()), io.BytesIO()), request, self.storage["evidence"],
+                            lambda review: review["digest"],
+                            progress=lambda message, detail=None: shown.append(message))
+        self.assertEqual(result["event"], "recovered")
+        self.assertEqual(shown, ["Approval sent to the target", "Done"])
 
     def test_explicit_credential_parser_and_service_access_are_validated_without_environment_mutation(self):
         from web.playback_status import PlaybackAgentConfig

@@ -20,7 +20,8 @@ from typing import Any, cast
 from mpdrussoundpi.common import dataschema
 
 from .config_store import ConfigStore, FileSnapshot, JsonFileStore
-from .config_types import backend_endpoint_metadata, coerce_russound_config, env_str, validate_russound_config
+from .config_types import (BACKEND_HOST_ENV_VAR, backend_endpoint_metadata, coerce_russound_config, env_str,
+                           validate_russound_config)
 from .russound_backend import RussoundBackend
 from .russound_state import RussoundState
 from .zone import Zone
@@ -106,6 +107,11 @@ class RussoundController:
         """Classify the config file as missing, valid, invalid or unreadable."""
         return self.config_snapshot().load_state
 
+    def setup_required(self) -> bool:
+        """No configuration yet and one can be saved: every page leads to the guided setup."""
+        return (self.config_path is not None and self.config_snapshot().read_only is None
+                and self.config_load_state() == "missing")
+
     def configuration_metadata(self) -> dict[str, str]:
         return {"load_state": self.config_load_state(), "revision": self.config_revision()}
 
@@ -131,9 +137,16 @@ class RussoundController:
 
     def build_config_editor_payload(
         self,
+        draft: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        config = self.load_config()
-        config_required = config is None
+        """The editor's view of the saved configuration, or of ``draft`` (a checked backup to restore).
+
+        A draft only replaces what the editor shows: whether a configuration exists, whether it can be
+        written and its revision stay those of the saved file, so the save remains conditional.
+        """
+        saved = self.load_config()
+        config_required = saved is None
+        config = deepcopy(draft) if draft is not None else saved
         if config is None:
             config = {
                 "backend": {"host": "", "port": 6666},
@@ -187,7 +200,8 @@ class RussoundController:
             # Settings saved by a newer application version are shown, never saved (dataschema).
             "config_writable": self.config_path is not None and self.config_snapshot().read_only is None,
             "read_only": self.config_snapshot().read_only,
-            "effective_backend": backend_endpoint_metadata(None if config_required else coerce_russound_config(config)),
+            "effective_backend": backend_endpoint_metadata(None if config_required and draft is None
+                                                           else coerce_russound_config(config)),
             "backend_overrides": {
                 name: value for name in ("RUSSOUND_BACKEND_HOST", "RUSSOUND_BACKEND_PORT")
                 if (value := env_str(name))
@@ -201,11 +215,15 @@ class RussoundController:
         self,
         payload: dict[str, Any] | None = None,
         expected_revision: str | None = None,
+        base: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Validate and save the editor payload.
 
         With ``expected_revision`` the save only proceeds if the config file is
         still exactly the one the editor loaded; callers serialize writers.
+        ``base`` is what the payload is applied to instead of the saved configuration:
+        a checked backup on a restore, so fields the editor does not show (notes, the
+        protocol log) come from the backup too.
         """
         if payload is None:
             raise ValueError("Invalid request body")
@@ -219,6 +237,8 @@ class RussoundController:
             self._config_store.writable()  # settings saved by a newer version stay read-only
         config = self.load_config()
         replacing_invalid = config is None
+        if base is not None:
+            config = deepcopy(base)
         if config is None:
             config = {"zones": [], "inputs": [], "shortcuts": []}
             if "backend" not in payload or "controllers" not in payload:
@@ -231,7 +251,10 @@ class RussoundController:
                 raise ValueError("backend must be an object")
             validate_russound_config({"backend": backend})
             _check_api_backend_fields(backend, config.get("backend") or {})
-            if not backend.get("device") and (not isinstance(backend.get("host"), str) or not backend["host"].strip() or "port" not in backend):
+            # The environment (the Pi's Compose setup) may provide the TCP endpoint: then the
+            # file needs none of its own (guided setup; environment values are never written).
+            if (not backend.get("device") and env_str(BACKEND_HOST_ENV_VAR) is None
+                    and (not isinstance(backend.get("host"), str) or not backend["host"].strip() or "port" not in backend)):
                 raise ValueError("Backend host and port are required")
             config["backend"] = {**config.get("backend", {}), **backend}
             if not backend.get("device"):

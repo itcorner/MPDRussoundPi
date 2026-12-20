@@ -78,7 +78,7 @@ class FixtureRegistry:
 
 
 class ReleaseChannelTests(unittest.TestCase):
-    """docs/plans/general_new_release-channels.md: the stable channel resolves latest to an exact release."""
+    """docs/plans/general_done_release-channels.md: the stable channel resolves latest to an exact release."""
 
     def registry(self, version="0.9.0", revision=OTHER):
         registry = FixtureRegistry()

@@ -177,8 +177,8 @@ now-playing metadata.
 
 `GET /v1/host` returns `api_version`, `agent_id`, `epoch`, `snapshot_at` and one
 **probe object** (below) per section: `system`, `cpu`, `memory`, `temperature`,
-`power`, `disk`, `network`, `clock`. Values are read by a background collector
-every few seconds (CPU, memory, temperature, system 5 to 10 s; network 10 s;
+`power`, `disk`, `network`, `clock`, `interfaces`. Values are read by a background collector
+every few seconds (CPU, memory, temperature, system 5 to 10 s; network and interfaces 10 s;
 disk, power and clock 30 s); the route returns the cache and never starts a
 probe. `unsupported` means the host has no such source (no `vcgencmd`, thermal
 zone, NetworkManager or Wi-Fi), which is not an error. `last_known` is always
@@ -194,6 +194,7 @@ null. Failed probes use `error.code` `probe_failed` with a fixed message.
 | `disk` | `total_bytes`, `free_bytes` of the root file system |
 | `network` | `state` (`connected`, `disconnected`, `no_uplink`), `interface_type` (`wifi`, `ethernet`, `other`, null), `addresses` (global IPv4/IPv6 of the uplink interface as `{family, address, prefix}`, or null when unavailable), `wifi` (`signal_dbm`, `link_rate_mbps`, `band`; null unless Wi-Fi) |
 | `clock` | `synchronized` |
+| `interfaces` | `interfaces`: at most four physical interfaces (Ethernet and Wi-Fi; never `docker0`, bridges or other virtual interfaces), each `name`, `type` (`ethernet`, `wifi`), `state` (`connected` when the link is up, else `disconnected`), `default_route` (carries the default route), `addresses` (global IPv4/IPv6 as `{family, address, prefix}`, `[]` when not connected, null when unavailable), `speed_mbps` (Ethernet link speed or null), `wifi` (`signal_dbm`, `link_rate_mbps`, `band`; null unless a connected Wi-Fi). Added 2026-11-29; a web app treats a missing section as not reported. |
 
 **Never reported:** MAC addresses, serial number, machine id, boot id, host
 name, the Wi-Fi network name, its channel, the gateway and DNS servers, secrets
@@ -273,6 +274,22 @@ paused/last selected, not assert current audible playback.
 
 Use bounded song-ID consistency checks around `status`/`currentsong`; races that
 do not settle are `snapshot_inconsistent`, not mismatched title/state success.
+
+### Song and selected station
+
+An output's `playback` object also carries `matches_selection`, next to the
+probe fields: `true` when MPD's current song is the selected station's stream,
+`false` when it is another one, `null` when there is nothing to compare (no
+station, no current value, empty queue). The agent compares MPD's full `file`
+with the selected station's full resolved URL; neither is published.
+
+A station change saves the station before MPD switches, so for a moment the
+new selection and the previous song are observed together. While
+`matches_selection` is `false`, `now_playing` in `value` and `last_known` is
+reported empty, so no client pairs the previous station's song with the new
+station. The operation worker asks the observer to read the runtime state and
+the output at once when the station is saved and when the operation ends,
+instead of waiting for the 2-second schedule.
 Do not use route/signal checks as evidence of physical audible delivery.
 
 ### Audio values
@@ -301,8 +318,9 @@ The web client polls the Pi agent at this cadence to keep its cache and age
 measurements current, but emits `playback-change` only for semantic changes
 such as playback state, now-playing metadata, errors, configuration or
 freshness transitions. Observation timestamps, age counters, snapshot
-revisions, and elapsed playback counters alone do not invalidate browser
-content. The visible playback page retains a 5-second fallback poll; when only
+revisions, elapsed playback counters and the stream's current bitrate (which
+varies with every poll on variable-bitrate streams) alone do not invalidate
+browser content. The visible playback page retains a 5-second fallback poll; when only
 ages have changed, it updates freshness labels in place rather than rebuilding
 the stream cards. Fresh updates less than four seconds old display "Updated
 now"; older updates retain the seconds-ago label, and stale data retains its

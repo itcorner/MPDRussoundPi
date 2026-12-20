@@ -26,12 +26,35 @@ Inputs (in `ansible/roles/deployment_inputs/defaults/mdns.yml`):
 - `mdns_ipv6`
 - `mdns_check_interval`
 
+## Announcing the web UI to apps
+
+`deploy-web-tls.yml` with `web_tls_start=true` also installs
+`/etc/avahi/services/mpdrussoundpi.service`, after the web UI has answered over HTTPS. Avahi reads
+it without a restart. Apps can then list the Pis on the network instead of asking for an address:
+
+| Record | Value |
+|---|---|
+| Service type | `_mpdrussoundpi._tcp` |
+| Instance name | The Pi's host name, such as `musicpi` |
+| Port | The HTTPS port (443) |
+| TXT `txtvers` | `1` |
+| TXT `id` | The installation ID: 32 lowercase hex characters, the same as `installation_id` in `GET /api/rooms`. Missing until the updater has started once |
+| TXT `url` | The address the certificate is issued for, such as `https://musicpi.local` |
+
+The announcement is a hint, not proof: any device on the network can send one. Clients must still
+verify the Pi's certificate. The `id` only helps an app recognise its Pi after the address changed
+([the app finds its Pi](../plans/general_open_app-finds-its-pi.md)); the app reads it again over the
+verified connection. The updater keeps the record in step with the ID it stores in
+`/var/lib/mpdrussoundpi-updater/installation.json`, also after a restore sets another ID. It contains no room names, versions or credentials. It is sent only on
+the interfaces above, and `--tags rollback` of the HTTPS play removes it.
+
 ## Checking it
 
 ```sh
 systemctl status avahi-daemon mpdrussoundpi-mdns-check.timer
 journalctl -u mpdrussoundpi-mdns-check --since today   # one JSON line per check
 dns-sd -G v4v6 musicpi.local                            # on a Mac: only 192.168.1.105
+dns-sd -L musicpi _mpdrussoundpi._tcp                   # on a Mac: port and TXT records
 ```
 
 ## Noise in the Avahi log

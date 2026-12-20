@@ -16,14 +16,17 @@ from typing import Any, Callable, Generator
 from uuid import uuid4
 
 from tool.deployment_backup import FileBackup
-from tool.deployment_channel import Channel, ChannelError, portable_backup, receive_backup, send_backup
+from tool.deployment_channel import (Channel, ChannelError, error_event, portable_backup, receive_backup,
+                                     received_reason, send_backup)
 from tool.deployment_compose import ComposeDeployment, ComposeError, encoded, paths, private_read, private_write
 from tool.deployment_files import checked_directory, is_mapping
 from tool.deployment_inputs import read_file, write_file
 from tool.deployment_load import bundle_streams, select_bundle
 from tool.deployment_local import LOCAL_CANDIDATE
 from tool.deployment_images import MAX_METADATA
+from tool.deployment_audio import AudioError
 from tool.deployment_native_source import NativeError
+from tool.deployment_progress import Printer, enable as enable_progress, parse as parse_progress, report, size_text
 from tool.deployment_recovery import recover, recovery_assets, resume_original
 from tool.deployment_state import STATE_ROOT, StateError, StateStore, candidate, identity, operation_id
 from tool.deployment_transfer import ssh_arguments
@@ -31,7 +34,7 @@ from tool.deployment_transfer import ssh_arguments
 
 TOOLS = Path("/opt/mpdrussoundpi-deploy")
 STORAGE = Path("/var/lib/mpdrussoundpi-operations")
-DEPLOY_ACTIONS = ("deploy", "native-deploy", "handover-deploy")
+DEPLOY_ACTIONS = ("deploy", "native-deploy", "handover-deploy", "audio-deploy")
 DEFAULT_CONTROLLER_TIMEOUT = 3600
 MAX_CONTROLLER_TIMEOUT = 5 * 3600
 CLEANUP_NOTE = ("After a verified-complete update, this project's Docker images that neither the new "
@@ -105,6 +108,42 @@ def serve(channel: Channel, storage: dict[str, Path]) -> None:
             target_native.quiescent()
         channel.send(target_native.execute(lambda review: approve_remote(channel, review), native_offhost))
         return
+    if request.get("action") == "audio-deploy":
+        from tool.deployment_audio import AudioDeployment, recovery_assets as audio_assets
+        if set(request) != {"action", "spec", "revision", "operation"}:
+            raise ChannelError("Invalid audio deployment request")
+        target_audio = AudioDeployment(request["spec"], request["revision"], storage, operation=request["operation"])
+
+        def audio_offhost(backup: FileBackup) -> None:
+            audio_assets(backup.path, backup.operation, backup.manifest_sha256)
+            send_backup(channel, backup.path, backup.operation, backup.manifest_sha256)
+            if channel.receive() != {"event": "backup-verified", "operation": backup.operation,
+                                     "manifest_sha256": backup.manifest_sha256}:
+                raise ChannelError("Independent audio backup verification was not acknowledged")
+            target_audio.quiescent()
+        channel.send(target_audio.execute(lambda review: approve_remote(channel, review), audio_offhost))
+        return
+    if request.get("action") == "audio-recover":
+        from tool.deployment_audio import audio_recover
+        if (set(request) != {"action", "deployment", "operation", "backup"}
+                or type(request["backup"]) is not bool):
+            raise ChannelError("Invalid audio recovery request")
+        identity(request["deployment"])
+        operation_id(request["operation"])
+        audio_backup: Path | None = None
+        audio_checksum: str | None = None
+        if request["backup"]:
+            header = channel.receive()
+            if header.get("operation") != request["operation"]:
+                raise ChannelError("Recovery operation and backup differ")
+            incoming = storage["incoming"] / str(uuid4())
+            incoming.mkdir(mode=0o700)
+            audio_backup, audio_checksum = receive_backup(channel, incoming, header, restore_root=storage["restores"])
+            if audio_backup.name != request["operation"]:
+                raise ChannelError("Recovery operation and backup differ")
+        channel.send(audio_recover(storage, request["deployment"], request["operation"], audio_backup,
+                                   audio_checksum, lambda review: approve_remote(channel, review)))
+        return
     if request.get("action") == "native-resume-original":
         from tool.deployment_native import resume_original as native_resume
         if set(request) != {"action", "deployment", "operation"}:
@@ -177,7 +216,8 @@ def serve(channel: Channel, storage: dict[str, Path]) -> None:
     operation_id(request["operation"])
     target = ComposeDeployment(request["spec"], selection, storage, operation=request["operation"])
     target.preflight()
-    unchanged = target.unchanged_images()
+    # A named layout addition with the same images is an update, not an unchanged pin.
+    unchanged = target.unchanged_images() if target.layout_change is None else None
     if unchanged is not None:
         plan: dict[str, Any] = {"operation": target.operation, "deployment": target.spec["deployment"],
                 "selection": selection, "scope": target.scope(), "action": "verify-unchanged-pin"}
@@ -221,8 +261,11 @@ def serve(channel: Channel, storage: dict[str, Path]) -> None:
     # (best effort, still under the lock; neither changes the outcome).
     from tool.deployment_cleanup import after_update
     from tool.deployment_retention import after_update as retain_after_update
+    report("Removing images and old operation files no version needs")
     cleanup = after_update(target)
     retention = retain_after_update(target)
+    report("Cleanup finished", size_text((cleanup.get("freed_bytes") or 0) + (retention.get("freed_bytes") or 0))
+           + " freed")
     channel.send({"event": "complete", **result, "cleanup": cleanup, "retention": retention,
                   "acceptance": {"controller": "reported-connected" if target.spec["require_controller"] else "not-requested",
                                  "playback": "reported-healthy" if target.spec["require_playback"] else "not-configured"}})
@@ -239,7 +282,8 @@ def approve_remote(channel: Channel, review: dict[str, Any]) -> str | None:
 def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                approve: Callable[[dict[str, Any]], str | None], *,
                bundle: Path | None = None, recovery: Path | None = None,
-               recovery_checksum: str | None = None) -> dict[str, Any]:
+               recovery_checksum: str | None = None,
+               progress: Callable[[str, str | None], None] = lambda message, detail=None: None) -> dict[str, Any]:
     operation = request["operation"]
     deploying = request["action"] in DEPLOY_ACTIONS
     native = request["action"].startswith("native-")
@@ -248,6 +292,9 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
     if native:
         from tool.deployment_native import recovery_assets as native_assets
         backup_validator = native_assets
+    if request["action"].startswith("audio-"):
+        from tool.deployment_audio import recovery_assets as audio_assets
+        backup_validator = audio_assets
     channel.send(request)
     if request["action"] in ("recover", "native-recover", "handover-recover-backup",
                              "handover-recover-activated", "handover-recover-uncertain-load"):
@@ -258,6 +305,13 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
             portable_backup(recovery, operation, recovery_checksum)
         else:
             backup_validator(recovery, operation, recovery_checksum)
+        progress("Sending the backup to the target", None)
+        send_backup(channel, recovery, operation, recovery_checksum)
+    if request["action"] == "audio-recover" and request["backup"]:
+        if recovery is None or recovery_checksum is None:
+            raise ChannelError("Recovery requires the private independently held backup and identity")
+        backup_validator(recovery, operation, recovery_checksum)
+        progress("Sending the backup to the target", None)
         send_backup(channel, recovery, operation, recovery_checksum)
     reviewed = None
     backup_received = False
@@ -285,6 +339,19 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                     or event["plan"]["scope"]["playback_agents"] != [
                         item["agent_id"] for item in request["spec"]["playback_agents"]]):
                 raise ChannelError("Target reviewed a different native deployment scope")
+            if request["action"] == "audio-deploy" and (
+                    event["plan"].get("kind") != "audio-activation-review"
+                    or event["plan"].get("deployment") != request["spec"]["deployment"]
+                    or event["plan"].get("user") != request["spec"]["user"]
+                    or (request["revision"] is not None and event["plan"].get("revision") != request["revision"])
+                    or event["plan"].get("automatic_rollback") is not False):
+                raise ChannelError("Target reviewed a different audio deployment scope")
+            if request["action"] == "audio-recover" and (
+                    event["plan"].get("kind") != "audio-recovery-review"
+                    or event["plan"].get("backup_manifest_sha256") != (recovery_checksum if request["backup"] else None)
+                    or event["plan"].get("delete_nothing") is not True
+                    or event.get("digest") != "sha256:" + hashlib.sha256(encoded(event["plan"])).hexdigest()):
+                raise ChannelError("Target reviewed a different audio recovery")
             if request["action"] == "handover-deploy":
                 from tool.deployment_pi_handover import prepare
                 if not is_mapping(request["selection"]):
@@ -342,6 +409,7 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
             channel.send({"event": "approval", "digest": answer})
             if answer != event["digest"]:
                 raise ChannelError("Operation was declined; target must not interrupt services")
+            progress("Approval sent to the target", None)
         elif event.get("event") == "images":
             if (reviewed is None or request["action"] not in ("deploy", "handover-deploy") or bundle is None
                     or event != {"event": "images", "operation": operation, "intent_digest": reviewed["digest"]}):
@@ -354,12 +422,15 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                                 manifest["platform"]) as (actual, _, configs):
                 if actual != manifest or configs != selection["configs"]:
                     raise ChannelError("Source image bytes changed after review")
+                progress("Sending the image archives", size_text(sum(
+                    image["bytes"] for image in manifest["images"].values())))
                 channel.send_file(bundle / "manifest.json")
                 for component in sorted(manifest["images"]):
                     channel.send_file(bundle / manifest["images"][component]["archive"])
         elif event.get("event") == "backup":
             if reviewed is None or event["operation"] != operation or backup_received:
                 raise ChannelError("Unreviewed or duplicate recovery transfer")
+            progress("Receiving the backup on this computer", str(evidence))
             if request["action"] == "handover-deploy":
                 from tool.deployment_pi_handover import receive_handover_backup
                 if not is_mapping(request["selection"]):
@@ -374,6 +445,7 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                 private_write(evidence / (operation + ".backup-identity.json"),
                               {"operation": operation, "manifest_sha256": checksum})
                 channel.send({"event": "backup-verified", "operation": operation, "manifest_sha256": checksum})
+            progress("Backup received and verified on this computer", None)
             backup_received = True
         elif event.get("event") in ("complete", "recovered", "unchanged"):
             if reviewed is None or event["operation"] != operation:
@@ -392,11 +464,63 @@ def controller(channel: Channel, request: dict[str, Any], evidence: Path,
                             ("apply", "containers", "http", "backend", "playback"), "passed")):
                     raise ChannelError("Handover completion does not match the reviewed images and checks")
             private_write(evidence / (evidence_id + ".result.json"), event)
+            progress("Done", None)
             return event
         elif event.get("event") == "error":
-            raise ChannelError("Target operation failed; keep private evidence and inspect pending state before recovery")
+            reason = received_reason(event)
+            raise ChannelError("Target operation failed" + (f" ({reason})" if reason else "")
+                               + "; keep private evidence and inspect pending state before recovery", reason)
         else:
             raise ChannelError("Unexpected deployment response; inspect target state without retrying")
+
+
+def plan_mismatches(plan: Any, expected: Any, path: str = "") -> list[str]:
+    """Where ``plan`` differs from ``expected`` (the installer's expectation of a review).
+
+    A mapping is matched key by key (keys the expectation does not name are free); ``None``
+    means the key must be absent or null; a ``"*"`` key applies its mapping to every child of
+    that mapping (keys a child does not have are fine); anything else must be equal.
+    """
+    if isinstance(expected, dict):
+        if not isinstance(plan, dict):
+            return [f"{path or 'plan'}: expected a mapping"]
+        found: list[str] = []
+        for key, value in expected.items():
+            if key == "*":
+                for name, child in plan.items():
+                    if isinstance(child, dict) and isinstance(value, dict):
+                        found += plan_mismatches({k: v for k, v in child.items() if k in value},
+                                                 {k: v for k, v in value.items() if k in child}, f"{path}.{name}".lstrip("."))
+                continue
+            here = f"{path}.{key}".lstrip(".")
+            if value is None:
+                if plan.get(key) is not None:
+                    found.append(f"{here}: expected none, the review has {json.dumps(plan.get(key))[:120]}")
+            elif key not in plan:
+                found.append(f"{here}: missing in the review")
+            else:
+                found += plan_mismatches(plan[key], value, here)
+        return found
+    return [] if plan == expected else [f"{path}: expected {json.dumps(expected)[:120]}, the review has {json.dumps(plan)[:120]}"]
+
+
+def expected_approval(review: dict[str, Any], expectation: dict[str, Any]) -> str | None:
+    """The digest when the review is exactly what the installer expects; else None (ask the user).
+
+    Used for a first installation only (tool.install_pi): nothing runs that could be interrupted,
+    and the user chose the release when starting the installer. The plan is still printed and
+    kept in the evidence, and the approval stays bound to its digest.
+    """
+    mismatches = plan_mismatches(review.get("plan"), expectation.get("plan"))
+    if mismatches:
+        # The plan follows with the usual question (interactive).
+        print("The review differs from what the installer expects, so you approve it yourself:")
+        for line in mismatches:
+            print("  - " + line)
+        return None
+    print(json.dumps(review["plan"], indent=2))
+    print(f"Approved automatically: {expectation.get('reason', 'the review is exactly as expected')}.")
+    return review["digest"]
 
 
 def interactive(review: dict[str, Any]) -> str | None:
@@ -418,6 +542,19 @@ def interactive(review: dict[str, Any]) -> str | None:
         terminal.flush()
         answer = source.readline().strip()
     return review["digest"] if answer == expected else None
+
+
+def relay(source: Any, log: Any, show: Callable[[str, str | None], None]) -> None:
+    """Copy the target's stderr into the private log and show its progress lines; never raises."""
+    try:
+        for line in source:
+            log.write(line)
+            log.flush()
+            item = parse_progress(line)
+            if item is not None:
+                show(*item)
+    except (OSError, ValueError):
+        pass
 
 
 def remote(args: argparse.Namespace, request: dict[str, Any], *,
@@ -444,37 +581,50 @@ def remote(args: argparse.Namespace, request: dict[str, Any], *,
     log_path = evidence / (evidence_id + ".ssh.log")
     with log_path.open("xb") as log:
         os.fchmod(log.fileno(), 0o600)
-        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log) as process:
+        with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as process:
             assert process.stdin is not None and process.stdout is not None
+            show = Printer(verbose=getattr(args, "verbose", False))
+            # The target's stderr still goes to the private log; progress lines are also shown.
+            relaying = threading.Thread(target=relay, args=(process.stderr, log, show), daemon=True,
+                                        name="target-stderr")
+            relaying.start()
             # Bounded controller lifetime. Killing SSH never proves target work ended.
             timer = threading.Timer(timeout_seconds, process.kill)
             timer.start()
             try:
+                expectation = (json.loads(private_read(args.expect))
+                               if getattr(args, "expect", None) is not None else None)
+
                 def approved(review: dict[str, Any]) -> str | None:
                     print(f"SSH target: {args.user}@{args.host}:{args.port}; strict reviewed host trust")
+                    if expectation is not None and expected_approval(review, expectation) is not None:
+                        return review["digest"]
                     return interactive(review)
                 result = controller(Channel(process.stdout, process.stdin), request, evidence, approved,
                                     bundle=args.bundle, recovery=args.backup,
-                                    recovery_checksum=args.backup_sha256)
+                                    recovery_checksum=args.backup_sha256, progress=show)
                 process.stdin.close()
                 if process.wait(timeout=15):
                     raise ChannelError("SSH exit was unsuccessful; completion is uncertain")
+                relaying.join(timeout=5)
                 return result
             except ChannelError as error:
                 # The target's own reason (for example a held operator lock) is only in its stderr.
-                raise ChannelError(f"{error} (target messages: {log_path})") from error
+                raise ChannelError(f"{error} (target messages: {log_path})", error.reason) from error
             finally:
                 timer.cancel()
                 if process.poll() is None:
                     process.kill()
                     process.wait()
+                relaying.join(timeout=5)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("deploy", "recover", "resume-original", "serve",
                                           "native-deploy", "native-recover", "native-resume-original",
-                                          "handover-deploy",
+                                          "handover-deploy", "audio-deploy", "audio-recover",
                                           "handover-resume-original", "handover-recover-backup",
                                           "handover-recover-activated", "handover-recover-uncertain-load"))
     parser.add_argument("--host")
@@ -491,8 +641,15 @@ def main() -> int:
     parser.add_argument("--deployment")
     parser.add_argument("--playback-subnet", help="Dedicated RFC1918 /28 or /29 for the Pi handover bridge")
     parser.add_argument("--operation")
+    parser.add_argument("--revision", help="audio-deploy: expected tooling commit on the Pi (default: whatever it is; "
+                                           "the review shows it)")
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--backup-sha256")
+    parser.add_argument("--expect", type=Path,
+                        help="approve the review without asking when it matches this private JSON expectation "
+                             "(tool.install_pi, first installation only); otherwise ask as usual")
+    parser.add_argument("--verbose", action="store_true",
+                        help="Show the time each step took and its details (sizes, checks) in the progress lines")
     parser.add_argument("--controller-timeout-seconds", type=int,
                         help=f"Remote session limit (default {DEFAULT_CONTROLLER_TIMEOUT}, maximum "
                              f"{MAX_CONTROLLER_TIMEOUT}); does not extend an active session")
@@ -519,12 +676,13 @@ def main() -> int:
                 pass
             storage = paths(STORAGE, state_root=STATE_ROOT)
             StateStore().initialize()
+            enable_progress()
             channel = Channel(sys.stdin.buffer, sys.stdout.buffer)
             try:
                 with operator_lock(storage["evidence"]):
                     serve(channel, storage)
-            except (OSError, ValueError, subprocess.SubprocessError):
-                channel.send({"event": "error"})
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                channel.send(error_event(error))
                 raise
         else:
             if not all((args.host, args.user, args.known_hosts, args.evidence)):
@@ -554,6 +712,18 @@ def main() -> int:
                 native_candidate(selection)
                 request = {"action": args.action, "spec": spec, "selection": selection,
                            "operation": str(uuid4()), "update": args.update}
+            elif args.action == "audio-deploy":
+                if args.spec is None or args.selection is not None or args.bundle is not None:
+                    parser.error("audio-deploy requires --spec (the audio specification) and nothing else")
+                from tool.deployment_audio import specification as audio_specification
+                request = {"action": args.action, "spec": audio_specification(json.loads(private_read(args.spec))),
+                           "revision": args.revision, "operation": str(uuid4())}
+            elif args.action == "audio-recover":
+                if not all((args.deployment, args.operation)) or (args.backup is None) != (args.backup_sha256 is None):
+                    parser.error("audio-recover requires --deployment and --operation, and --backup with "
+                                 "--backup-sha256 once the backup reached this computer")
+                request = {"action": args.action, "deployment": args.deployment, "operation": args.operation,
+                           "backup": args.backup is not None}
             elif args.action == "deploy":
                 if args.spec is None:
                     parser.error("deploy requires --spec")
@@ -581,7 +751,7 @@ def main() -> int:
                 request = {"action": args.action, "deployment": args.deployment, "operation": args.operation}
             print(json.dumps(remote(args, request, timeout_seconds=timeout)))
         return 0
-    except (ComposeError, ChannelError, StateError, NativeError) as error:
+    except (ComposeError, ChannelError, StateError, NativeError, AudioError) as error:
         print(str(error) + ". Retain private evidence and inspect target state before retrying.", file=sys.stderr)
         return 1
     except (OSError, ValueError, subprocess.SubprocessError):

@@ -252,7 +252,9 @@ backup.restore_new(Path(sys.argv[4]), verify_quiescent=lambda: None)
             with self.subTest(fault=fault):
                 self.operation = str(uuid4())
                 backup = self.capture()
-                path = next(backup.path.glob("*.blob"))
+                # A blob with content, always the same: the source holds an empty file, whose blob neither
+                # "content" nor "truncated" would change, and glob's order differs between file systems.
+                path = next(blob for blob in sorted(backup.path.glob("*.blob")) if blob.stat().st_size)
                 if fault == "manifest":
                     path = backup.path / "manifest.json"
                     path.chmod(0o600)

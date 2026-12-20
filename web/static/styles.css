@@ -1,5 +1,6 @@
 :root {
   color-scheme: dark;
+  --window-radius: 12px;
   --bg: #07131f;
   --panel: #10233a;
   --panel-accent: #183653;
@@ -26,6 +27,18 @@ button,
 select,
 input {
   font: inherit;
+}
+
+/* Safari on the iPhone (and every iPhone browser, all built on it) zooms into a field whose
+   text is smaller than 16px when it is tapped, and does not zoom back out: the strip and the
+   save bar are then cut off at the edges. Fields take their size from their surroundings, so
+   on touch screens they get at least 16px. Seen in the guided setup, 2026-12-19. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: max(1rem, 1em) !important;
+  }
 }
 
 /* The hidden attribute always wins over component display rules. */
@@ -1388,6 +1401,14 @@ h1 {
   margin-top: 0;
 }
 
+/* Backup and restore panel (backup.js): its buttons in one wrapping row. */
+.admin-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+
 .admin-review {
   padding: 0.7rem 0.8rem;
   border: 1px solid rgba(91, 185, 255, 0.35);
@@ -1997,6 +2018,25 @@ input[type="range"] {
   box-shadow: inset 0 0 22px rgba(245, 185, 66, 0.33);
 }
 
+/* Rounded like a desktop window's corners, so the line and its glow follow the curve instead of
+   being cut off by it; the save bar's bottom corners follow the frame. */
+.admin-elevated .admin-save-bar {
+  border-radius: 0 0 var(--window-radius) var(--window-radius);
+}
+
+.admin-frame {
+  border-radius: var(--window-radius);
+}
+
+/* Phones: no frame, the strip alone shows administrator mode (admin.js sets .admin-phone). */
+.admin-phone .admin-frame {
+  display: none;
+}
+
+.admin-phone .admin-elevated .admin-save-bar {
+  border-radius: 0;
+}
+
 .admin-low .admin-frame {
   border-color: var(--admin-low);
 }
@@ -2176,10 +2216,15 @@ input[type="range"] {
     overflow-wrap: break-word;
   }
 
+  /* A sheet at the bottom. Safari lays the keyboard over the page instead of making the page
+     smaller, so admin.js lifts the sheet above it (--keyboard-inset) and keeps it within the
+     visible part of the screen (--visible-height). */
   .admin-dialog {
     width: 100%;
     max-width: 100%;
-    margin: auto 0 0;
+    max-height: calc(var(--visible-height, 100dvh) - 0.5rem);
+    overflow-y: auto;
+    margin: auto 0 var(--keyboard-inset, 0px);
     border-radius: 22px 22px 0 0;
     padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
   }
@@ -2578,6 +2623,27 @@ input[type="range"] {
   font-size: 0.85em;
 }
 
+.review-changes summary {
+  cursor: pointer;
+}
+
+.review-changes ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.review-changes li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.review-changes-more {
+  color: var(--muted);
+  list-style: none;
+}
+
 .review-image {
   white-space: nowrap;
 }
@@ -2667,7 +2733,7 @@ input[type="range"] {
 
 .page-menu-link[href="/config"] { --menu-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h10M18 7h2M4 17h4M12 17h8'/%3E%3Ccircle cx='16' cy='7' r='2'/%3E%3Ccircle cx='10' cy='17' r='2'/%3E%3C/svg%3E"); }
 
-.page-menu-link[href="/status"] { --menu-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-7 4 14 3-7h4'/%3E%3C/svg%3E"); }
+.page-menu-link[href="/system"] { --menu-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-7 4 14 3-7h4'/%3E%3C/svg%3E"); }
 
 /* Configuration page for guests: read-only, with a note that offers the login. */
 .config-lock-note {
@@ -2717,6 +2783,13 @@ input[type="range"] {
   -webkit-text-fill-color: var(--text);
   border-style: dashed;
   cursor: default;
+}
+
+/* The stream mapping shows its own label over the select (.stream-mapping-value); the select's
+   text stays transparent when locked too, or both texts show on top of each other. */
+.config-locked main .stream-mapping-select select:disabled {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 
 /* Password change and the forgotten-password help in the administrator dialog. */
@@ -2806,4 +2879,514 @@ input[type="range"] {
 .admin-dialog-form .admin-dialog-check {
   color: var(--text);
   font-size: 0.85rem;
+}
+
+/* Review confirmation: a checkbox and a Confirm button (installer A6). */
+.admin-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-confirm-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--admin-tint);
+}
+
+.admin-confirm-restore {
+  background: rgba(241, 92, 123, 0.14);
+}
+
+.admin-confirm-box {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  flex: none;
+}
+
+/* The guided update (installer A6): parts, then the steps in order. */
+.guided-update {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.guided-table-wrap {
+  overflow-x: auto;
+}
+
+.guided-parts {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.guided-parts th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 0.85rem;
+  color: var(--muted);
+  padding: 6px 10px 6px 0;
+}
+
+.guided-parts td {
+  border-top: 1px solid rgba(140, 160, 184, 0.2);
+  padding: 10px 10px 10px 0;
+  vertical-align: top;
+}
+
+.guided-version {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.guided-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 10px;
+}
+
+.guided-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid rgba(140, 160, 184, 0.25);
+}
+
+.guided-step-active {
+  background: var(--panel-accent);
+  border-color: var(--accent);
+}
+
+.guided-step .status-pill {
+  align-self: flex-start;
+}
+
+/* Phones: each part stacks instead of scrolling sideways. */
+@media (max-width: 600px) {
+  .guided-parts,
+  .guided-parts tbody,
+  .guided-parts td {
+    display: block;
+  }
+
+  .guided-parts .guided-head {
+    display: none;
+  }
+
+  .guided-parts tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    padding: 10px 0;
+    border-top: 1px solid rgba(140, 160, 184, 0.2);
+  }
+
+  .guided-parts td {
+    border-top: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .guided-parts td:first-child,
+  .guided-parts td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .guided-version::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+}
+
+/* Software updates summary: one headline, then channel, last check and Check now in one row. */
+.update-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.update-headline {
+  font-size: 1.1rem;
+}
+
+.update-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.update-meta-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.update-summary p {
+  margin: 0;
+}
+
+/* The global select rule is full width; in the summary row it takes only what it needs. */
+.update-meta .channel-select {
+  width: auto;
+  padding: 0.45rem 0.8rem;
+}
+
+/* The summary row centres its items; the grey labels' own top margin would push them down. */
+.update-meta .status-meta {
+  margin: 0;
+}
+
+/* One text size in the summary row: labels, values and the channel list. */
+.update-meta {
+  font-size: 0.92rem;
+}
+
+.update-meta .status-meta,
+.update-meta .channel-select {
+  font-size: inherit;
+}
+
+/* The parts table behind "Details", collapsed by default; the steps are the overview. */
+.update-details {
+  margin-top: 12px;
+}
+
+.update-details-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 2.25rem;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.92rem;
+  list-style: none;
+}
+
+.update-details-summary::-webkit-details-marker {
+  display: none;
+}
+
+.update-details-summary::before {
+  content: "▾";
+  transition: transform 180ms ease;
+}
+
+.update-details:not([open]) .update-details-summary::before {
+  transform: rotate(-90deg);
+}
+
+/* The update and Pi system sections start right under the panel's dividing line; give their
+   first line (headline or review) room. The restore section starts with its intro text. */
+.collapsible-body > .admin-update:first-child {
+  padding-top: 0.9rem;
+}
+
+/* Same for the shortcuts (each editor brings its own top padding, but with none the
+   "Add shortcut" button would sit right on the dividing line) and for an empty list's text
+   at the start of a section (e.g. "No events recorded yet." on the System page). */
+.collapsible-body > #configShortcuts:empty + #addShortcutButton,
+.collapsible-body > .empty-copy:first-child {
+  margin-top: 0.9rem;
+}
+
+/* Guided setup (config_setup.js): the steps show one editor panel at a time. */
+.setup-guide {
+  padding: 1.1rem 1.25rem 1.25rem;
+}
+
+.setup-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: setup-step;
+}
+
+.setup-steps li {
+  counter-increment: setup-step;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.setup-steps li::before {
+  content: counter(setup-step) ". ";
+}
+
+.setup-steps li.is-done::before {
+  content: "✓ ";
+}
+
+.setup-steps li[aria-current="step"] {
+  border-color: var(--accent);
+  color: var(--text);
+  font-weight: 650;
+}
+
+.setup-heading {
+  margin: 0 0 0.5rem;
+  font-size: 1.2rem;
+}
+
+.setup-heading:focus {
+  outline: none;
+}
+
+.setup-text p {
+  margin: 0 0 0.6rem;
+  line-height: 1.45;
+}
+
+.setup-text .setup-notice {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.setup-error {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.setup-review {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.4rem 0 0.8rem;
+}
+
+.setup-review-group h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.setup-review ul {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.setup-impact {
+  padding: 0.75rem 1rem 0.75rem 2rem !important;
+  border-radius: 16px;
+  border: 1px solid rgba(91, 185, 255, 0.28);
+  background: rgba(91, 185, 255, 0.12);
+}
+
+.setup-results {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.4rem 0 0.8rem;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-result {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
+  gap: 0.15rem 0.75rem;
+  align-items: baseline;
+  padding: 0.6rem 0.8rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.setup-result-state {
+  grid-row: span 2;
+  justify-self: start;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 650;
+  border: 1px solid currentColor;
+  color: var(--muted);
+}
+
+.setup-result[data-state="pass"] .setup-result-state { color: #5fd18b; }
+.setup-result[data-state="fail"] .setup-result-state { color: var(--danger); }
+.setup-result[data-state="pending"] .setup-result-state { color: var(--accent); }
+
+.setup-result-detail {
+  color: var(--muted);
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.setup-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+
+.setup-nav-button {
+  min-height: 44px;
+  min-width: 6.5rem;
+}
+
+#setupNext {
+  margin-left: auto;
+}
+
+.setup-leave {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.setup-power {
+  margin-top: 1.2rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--panel-accent);
+}
+
+.setup-power-confirm p {
+  margin: 0.4rem 0 0;
+}
+
+.setup-password {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 28rem;
+  margin: 0.2rem 0 0.6rem;
+}
+
+.setup-stations {
+  display: grid;
+  gap: 0.8rem;
+  margin: 0.2rem 0 0.6rem;
+}
+
+.setup-station-list {
+  display: grid;
+  gap: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+
+.setup-station-search {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.setup-station-search .field {
+  flex: 1 1 14rem;
+}
+
+.setup-station-results {
+  margin: 0;
+  padding-left: 1.2rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.setup-again {
+  margin: 0;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.setup-again a {
+  color: var(--muted);
+}
+
+/* /setup: no menu until the setup is saved (the steps lead the way). */
+body.setup-page .page-navigation,
+body.setup-page .setup-again {
+  display: none;
+}
+
+body.setup-page [data-setup-panel],
+body.setup-page #shortcutConfigPanel,
+body.setup-page #configEmptyState,
+body.setup-page .config-slot-sound,
+body.setup-page #backendConnectionStatus,
+body.setup-page:not([data-setup-step="review"]) #configSaveBar {
+  display: none !important;
+}
+
+body[data-setup-step="connection"] [data-setup-panel="connection"],
+body[data-setup-step="controllers"] [data-setup-panel="controllers"],
+body[data-setup-step="zones"] [data-setup-panel="zones"],
+body[data-setup-step="inputs"] [data-setup-panel="inputs"] {
+  display: block !important;
+}
+
+body[data-setup-step="zones"] [data-setup-panel="zones"] {
+  display: grid !important;
+}
+
+@media (max-width: 480px) {
+  .setup-guide {
+    padding: 0.9rem;
+  }
+
+  .setup-result {
+    grid-template-columns: 1fr;
+  }
+
+  .setup-result-state {
+    grid-row: auto;
+  }
+
+  .setup-nav {
+    flex-wrap: wrap;
+  }
+
+  .setup-leave {
+    order: 3;
+    width: 100%;
+    text-align: center;
+  }
+}
+
+/* Restore in the guided setup (config_setup.js). */
+.setup-restore-choice {
+  margin: 0.4rem 0 0.8rem;
+}
+
+.setup-restore-identity {
+  margin: 0.8rem 0 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid rgba(91, 185, 255, 0.35);
+  border-radius: 12px;
+}
+
+.setup-restore-identity legend {
+  padding: 0 0.3rem;
+  font-weight: 600;
+}
+
+.setup-restore-identity .config-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.35rem 0;
 }

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Managed by MPDRussoundPi; component=wifi-setup; schema=1
+# Exit 0 (start the setup hotspot service) only while no real Ethernet port is connected.
+# Docker's veth* devices are also type "ethernet" ("connected (externally)"): not counted.
+if /usr/bin/nmcli -t -f DEVICE,TYPE,STATE device 2>/dev/null | grep -Eq '^(eth|en)[^:]*:ethernet:connected$'; then
+  exit 1
+fi
+exit 0

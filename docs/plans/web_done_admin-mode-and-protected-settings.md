@@ -2,13 +2,13 @@
 
 **Status:** done (2026-11-25). Planned and decided on 2026-11-22. Stages 1 to 4 implemented on 2026-11-24 (after a local preview session): configuration saves need the administrator, the password can be changed on the page. Rolled out on the reference Pi on 2026-11-24 and accepted on 2026-11-25 (stage 5). The
 mockups are in the session that produced this plan; their decisions are recorded
-below. Related to [user-triggered image updates](./general_open_user-triggered-image-updates.md)
+below. Related to [user-triggered image updates](./general_done_user-triggered-image-updates.md)
 (the first user of the administrator account) and
-[safe configuration changes](./web_open_safe-configuration-changes.md).
+[safe configuration changes](./web_done_safe-configuration-changes.md).
 
 ## Why
 
-Today the administrator login is a section of the Status page, inside the update
+Today the administrator login is a section of the System page, inside the update
 workflow. That has three problems:
 
 - Sign-in is tied to one feature. Nothing else can use the account.
@@ -21,7 +21,7 @@ workflow. That has three problems:
 
 1. **Sign-in is global.** A shield button next to Menu in the existing header,
    plus one row at the bottom of the existing Menu. The Administrator section
-   leaves the Status page. The header design and the page menu stay.
+   leaves the System page. The header design and the page menu stay.
 2. **Session:** ends after **15 minutes without activity**, or when the user
    leaves admin mode. (Already implemented: `IDLE_SECONDS`; the absolute limit
    of 8 hours stays.)
@@ -85,13 +85,15 @@ Changes:
   `https_required` move into it.
 - **Amber elevation**:
   - frame: a fixed overlay with `pointer-events: none` and inset border;
+    not on phones (2026-12-19), whose browsers keep a toolbar over the bottom
+    of the page that the frame cannot reach: there the strip alone shows it;
   - strip: sticky above the header, shortened text on narrow screens, Extend
     appears in the last minute and the strip turns orange;
   - header button: grey lock for guests; amber shield with the countdown
     while elevated (word "Administrator" only on wide screens);
   - Menu row: "Sign in as administrator" / "Exit admin mode";
   - shield marker on privileged buttons and settings section headings.
-- **Status page:** the Administrator section is removed. The update card is
+- **System page:** the Administrator section is removed. The update card is
   visible to everyone. Install and restore are disabled with "Sign in to
   install updates" for guests, which opens the sheet. The
   `adminUpdate` logic in `status.js` keeps its behaviour but reads the shared
@@ -155,7 +157,7 @@ Changes:
     appear only in the dialog;
   - privileged buttons are amber with the shield for guests too;
   - menu entries got icons.
-- [x] **3. Status page** (2026-11-24):
+- [x] **3. System page** (2026-11-24):
   - the Administrator section is gone; "Software updates" shows the version
     overview, "Check now" in one group with the age of the last check, and
     "Update to …" (after a failure "Retry update to …");
@@ -221,7 +223,7 @@ Changes:
     `a785f6b`. The proper update to `8a8a08a` then succeeded. *Found and
     fixed:* the failed candidate kept running, so the page said "up to date"
     and showed no "Retry" (#117). Details in
-    [user-triggered image updates](./general_open_user-triggered-image-updates.md);
+    [user-triggered image updates](./general_done_user-triggered-image-updates.md);
   - *Network note:* during the test `musicpi.local` briefly stopped resolving
     on the Mac. The Pi answered every query, but the Wi-Fi delivered no mDNS
     multicast to the Mac. The Pi side was hardened at the same time (#115,
@@ -237,7 +239,7 @@ the rest of stage 4.
   ([plan](./general_done_web-ui-https.md)). The sheet keeps the plain-HTTP
   warning only for installations without the HTTPS proxy, and the shared
   admin module must handle the `https_required` answer (link to the HTTPS
-  address instead of a password field), as the Status page already does.
+  address instead of a password field), as the System page already does.
 - **One shared password**, no user names; the audit log records a client address
   and a short session reference only.
 - **Lock-out of the owner.** Password change must verify the current password

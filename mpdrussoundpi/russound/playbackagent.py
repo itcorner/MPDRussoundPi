@@ -48,10 +48,11 @@ def main() -> None:
     configure_console(args.debug)
     logging.getLogger("mpd").setLevel(logging.WARNING)
     backend = MPDBackend(args.json) if args.operations_db else None
+    observer = AgentObserver(args.json, backend=backend, controls_enabled=backend is not None)
     operations = OperationManager(
         backend, args.operations_db, tunein_selection_enabled=not args.disable_tunein_selection,
+        on_change=observer.observe_now,
     ) if backend is not None else None
-    observer = AgentObserver(args.json, backend=backend, controls_enabled=operations is not None)
     host = HostCollector() if not args.disable_host_info else None
     try:
         app = create_app(observer, args.agent_id, token, operations, host, not args.disable_audio_info)

@@ -1,7 +1,7 @@
 // Release publication runs in the GitHub environment "release", whose required reviewers
 // approve each version tag before the job starts. GitHub creates a missing environment on
 // first use without any protection, so the job checks the protection itself before it
-// touches the registry token (docs/plans/general_new_release-channels.md, stage 1).
+// touches the registry token (docs/plans/general_done_release-channels.md, stage 1).
 import {pathToFileURL} from "node:url";
 
 export const ENVIRONMENT = "release";

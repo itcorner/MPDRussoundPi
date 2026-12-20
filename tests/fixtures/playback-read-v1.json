@@ -57,7 +57,8 @@
               "metadata_available": true
             }
           },
-          "last_known": null
+          "last_known": null,
+          "matches_selection": null
         },
         "audio": {
           "readiness": {

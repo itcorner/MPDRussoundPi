@@ -1,9 +1,11 @@
 [Unit]
-Description=Daily check of the MPDRussoundPi web UI certificate
+Description=Check of the MPDRussoundPi web UI certificate (expiry and the Pi's addresses)
 
 [Timer]
-OnCalendar=daily
-RandomizedDelaySec=1h
+# Every 5 minutes: a new address (Ethernet plugged in, a new DHCP lease) is added within minutes.
+# An unchanged check only compares and exits.
+OnCalendar=*:0/5
+RandomizedDelaySec=30s
 Persistent=true
 
 [Install]

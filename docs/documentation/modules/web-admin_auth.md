@@ -3,12 +3,14 @@
 ## Documentation
 
 Administrator login for privileged actions, stage 1 of the
-[web-triggered update plan](../../plans/general_open_user-triggered-image-updates.md).
+[web-triggered update plan](../../plans/general_done_user-triggered-image-updates.md).
 One shared password, stored only as an scrypt hash (memory-hard, per-hash salt)
 in a file in the secrets mount. The file is re-read when it changes, so a local
 reset with `python -m web.admin_auth set` (or `hash` piped into the secrets
 file) takes effect without a restart and revokes every session and the lockout,
-both of which are bound to the hash's generation.
+both of which are bound to the hash's generation. `set_initial_password` lets the
+guided setup set the very first password (only while none exists, checked and
+written under the lock, then signed in like a login).
 
 `AdminAuth` keeps the global lockout (five failures, then 15 minutes; attempts
 during the lock extend it; persisted in `admin-lockout.json` next to the state

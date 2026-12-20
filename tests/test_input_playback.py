@@ -120,3 +120,52 @@ class InputPlaybackTests(unittest.TestCase):
                 agent.poll_once.assert_not_called()
             finally:
                 agent.close()
+
+
+class InputRenameEventTests(unittest.TestCase):
+    """A station change renames the input in /api/rooms: clients get a state change (seen in the app, 2026-12-19)."""
+
+    def test_a_state_change_follows_only_a_changed_name_or_station(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text(json.dumps({"controllers": [{"id": 1, "zone_count": 6}], "zones": [], "inputs": [INPUT]}))
+            agent = Mock()
+            agent.snapshot.return_value = {**playback(), "revision": 1}
+            server = RussoundHTTPServer(path, Path(directory) / "state.json", playback_clients=[agent])
+            try:
+                registration = server.register_event_client("127.0.0.1", "test")
+                assert registration is not None
+                _, events = registration
+
+                def state_changes() -> int:
+                    drained = [json.loads(events.get_nowait()) for _ in range(events.qsize())]
+                    for client in server._event_clients.values():
+                        client["playback_pending"] = False  # the stream sent it
+                    return sum(1 for event in drained if "event" not in event)
+
+                server.broadcast_playback_change()
+                self.assertEqual(state_changes(), 1, "the first report names the input after its station")
+                server.broadcast_playback_change()
+                self.assertEqual(state_changes(), 0, "the same station: playback only")
+                agent.snapshot.return_value = {**playback(selection={"key": "tunein:s25744", "label": "Radio 88.6"}),
+                                               "revision": 2}
+                server.broadcast_playback_change()
+                self.assertEqual(state_changes(), 1, "another station renames the input")
+                agent.snapshot.return_value = {**playback(selection={"key": "tunein:s99999", "label": "Radio 88.6"}),
+                                               "revision": 3}
+                server.broadcast_playback_change()
+                self.assertEqual(state_changes(), 1, "another station with the same name: its logo would change")
+                agent.snapshot.return_value = {**playback(status="ok", selection={"key": "tunein:s99999", "label": "Radio 88.6"}),
+                                               "revision": 4}
+                server.broadcast_playback_change()
+                self.assertEqual(state_changes(), 0, "a new song or volume: no state change")
+            finally:
+                agent.close()
+
+    def test_without_inputs_bound_to_playback_nothing_more_is_sent(self):
+        server = RussoundHTTPServer(None, None)
+        registration = server.register_event_client("127.0.0.1", "test")
+        assert registration is not None
+        _, events = registration
+        server.broadcast_playback_change()
+        self.assertEqual([json.loads(events.get_nowait())["event"] for _ in range(events.qsize())], ["playback-change"])

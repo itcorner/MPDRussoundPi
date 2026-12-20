@@ -1,0 +1,23 @@
+#!/bin/sh
+# Managed by MPDRussoundPi; component=wifi-setup; schema=1
+# Ethernet connected: no setup hotspot; Wi-Fi stays with NetworkManager's saved networks.
+# Ethernet gone: Comitup watches Wi-Fi again (and opens the hotspot when no known network is in reach).
+# Only real Ethernet ports: Docker's veth* devices come and go with containers.
+case "$1" in
+  eth*|en*) ;;
+  *) exit 0 ;;
+esac
+case "$2" in
+  up)
+    /usr/bin/systemctl stop comitup.service comitup-web.service
+    # A hotspot that is still up goes down; NetworkManager then joins a saved network.
+    /usr/bin/nmcli -t -f UUID,TYPE connection show --active | sed -n 's/:802-11-wireless$//p' | while read -r uuid; do
+      if [ "$(/usr/bin/nmcli -g 802-11-wireless.mode connection show "$uuid")" = ap ]; then
+        /usr/bin/nmcli connection down "$uuid"
+      fi
+    done
+    /usr/bin/systemctl start {{ wifi_setup_web_service }} ;;
+  down)
+    /usr/bin/systemctl --no-block start comitup.service ;;
+esac
+exit 0

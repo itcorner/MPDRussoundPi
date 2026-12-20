@@ -505,6 +505,88 @@ class PlaybackStatusTests(unittest.TestCase):
         self.assertNotIn(selected.url, json.dumps(public))
         self.assertEqual(self.output("rear").configured_db, streams[2].gain_db)
 
+    def select(self, url, station=None):
+        stream = self.api.list_outputs()[0]
+        station = station or backend.Station.tunein("s8007", "ORF Hitradio OE3")
+        self.collector.apply_state((replace(stream, station=station, url=url, intention="play"),))
+
+    def mpd_plays(self, url, title):
+        self.patch(fake_mpd, "MPDClient", side_effect=lambda: self.playing(url, title))
+
+    def playing(self, url, title):
+        client = self.client()
+        client.currentsong.return_value = {"id": "1", "title": title, "file": url}
+        return client
+
+    def test_song_of_the_selected_station_is_shown(self):
+        url = "https://orf.example/oe3/live.mp3?token=private"
+        self.select(url)
+        self.mpd_plays(url, "Song on OE3")
+        self.refresh()
+        playback = self.output().to_dict(status.time.monotonic())["playback"]
+        self.assertIs(playback["matches_selection"], True)
+        self.assertEqual(playback["value"]["now_playing"]["title"], "Song on OE3")
+
+    def test_song_of_the_previous_station_is_not_shown_with_the_new_one(self):
+        # Same host, other stream: the redacted sources look alike, the full URLs do not.
+        old, new = "https://orf.example/oe3/live.mp3", "https://orf.example/fm4/live.mp3"
+        self.select(old)
+        self.mpd_plays(old, "Song on OE3")
+        self.refresh()
+        # The station change is saved before MPD switches.
+        self.select(new, backend.Station.tunein("s8235", "ORF Radio FM4"))
+        playback = self.output().to_dict(status.time.monotonic())["playback"]
+        self.assertIs(playback["matches_selection"], False)
+        self.assertEqual(playback["value"]["now_playing"], {
+            "title": None, "artist": None, "album": None, "station": None, "metadata_available": False,
+        })
+        self.assertEqual(playback["value"]["state"], "play")
+        self.assertEqual(playback["value"]["current_source"], "https://orf.example/...")
+        self.mpd_plays(new, "Song on FM4")
+        self.refresh()
+        playback = self.output().to_dict(status.time.monotonic())["playback"]
+        self.assertIs(playback["matches_selection"], True)
+        self.assertEqual(playback["value"]["now_playing"]["title"], "Song on FM4")
+
+    def test_last_known_song_of_another_stream_is_not_shown_either(self):
+        old = status.Playback("play", "1", 1, 1.0, None, 128, None, None,
+                              status.NowPlaying("Old song", None, None, None), "https://orf.example/...",
+                              "https://orf.example/oe3/live.mp3")
+        observation = status.OutputObservation(
+            "front", "Front stream", 0, backend.Station.tunein("s8235", "ORF Radio FM4"), "https://orf.example/...",
+            playback=status.Probe("error", "now", last_known=status.TimedValue("then", 0, old),
+                                  error=status.ObservationError("mpd_unavailable", "MPD is unreachable.")),
+            selected_url="https://orf.example/fm4/live.mp3",
+        )
+        playback = observation.to_dict(1)["playback"]
+        self.assertIsNone(playback["matches_selection"])
+        self.assertIsNone(playback["last_known"]["value"]["now_playing"]["title"])
+        self.assertEqual(old.now_playing.title, "Old song")
+
+    def test_nothing_to_compare_without_station_or_song(self):
+        self.refresh()
+        self.assertIsNone(self.output().to_dict(status.time.monotonic())["playback"]["matches_selection"])
+        self.select("https://orf.example/oe3/live.mp3")
+        self.patch(fake_mpd, "MPDClient", side_effect=self.empty_queue)
+        self.refresh()
+        self.assertIsNone(self.output().to_dict(status.time.monotonic())["playback"]["matches_selection"])
+
+    def empty_queue(self):
+        client = self.client()
+        client.status.return_value = {"state": "stop", "playlistlength": "0"}
+        client.currentsong.return_value = {}
+        return client
+
+    def test_full_song_uri_is_never_published(self):
+        url = "https://user:private-pass@orf.example/oe3/live.mp3?token=private"
+        self.select(url)
+        self.mpd_plays(url, "Song")
+        self.refresh()
+        public = json.dumps(self.output().to_dict(status.time.monotonic()))
+        self.assertNotIn("private", public)
+        self.assertNotIn("/oe3/", public)
+        self.assertNotIn("private", repr(self.output()))
+
     def test_clear_station_selection_has_only_null_values(self):
         stream = self.api.list_outputs()[0]
         self.collector.apply_state((replace(stream, station=None, url="", intention="stop"),))

@@ -3,8 +3,9 @@
 Every section is a *probe object* in the same shape as the playback and audio
 probes of the read contract, so clients treat age and staleness the same way.
 
-Disclosure (see the deployment overview plan): operational facts and the
-addresses of the uplink interface only. Never read or report MAC addresses,
+Disclosure (see the deployment overview plan): operational facts, and the
+state and addresses of the host's physical network interfaces (Ethernet and
+Wi-Fi; never Docker bridges or other virtual interfaces). Never read or report MAC addresses,
 serial number, machine id, boot id, host name, the Wi-Fi network name, its
 channel, the gateway or DNS servers. No probe triggers a Wi-Fi scan, writes
 anything or takes the playback mutation lock.
@@ -25,13 +26,14 @@ import threading
 import time
 from typing import Any
 
-SCHEMA_SECTIONS = ("system", "cpu", "memory", "temperature", "power", "disk", "network", "clock")
+SCHEMA_SECTIONS = ("system", "cpu", "memory", "temperature", "power", "disk", "network", "clock", "interfaces")
 # Seconds between collections, per section. Cheap file reads are frequent;
 # probes that start a process are not.
 INTERVALS = {
     "system": 10.0, "cpu": 5.0, "memory": 5.0, "temperature": 5.0, "disk": 30.0,
-    "network": 10.0, "power": 30.0, "clock": 30.0,
+    "network": 10.0, "power": 30.0, "clock": 30.0, "interfaces": 10.0,
 }
+MAX_INTERFACES = 4
 STALE_FACTOR = 3
 COMMAND_TIMEOUT_SECONDS = 5.0
 MAX_ADDRESSES = 8
@@ -210,7 +212,7 @@ class HostCollector:
         self._sources: dict[str, Callable[[], dict[str, Any]]] = {
             "system": self._system, "cpu": self._cpu, "memory": self._memory,
             "temperature": self._temperature, "power": self._power, "disk": self._disk,
-            "network": self._network, "clock": self._clock,
+            "network": self._network, "clock": self._clock, "interfaces": self._interfaces,
         }
 
     # -- lifecycle
@@ -362,6 +364,69 @@ class HostCollector:
         if answer not in ("yes", "no"):
             raise ValueError("unexpected timedatectl output")
         return {"synchronized": answer == "yes"}
+
+    def _kind(self, interface: str) -> str:
+        sysfs = self._root / "sys/class/net" / interface
+        if (sysfs / "wireless").is_dir() or (sysfs / "phy80211").exists():
+            return "wifi"
+        if (sysfs / "device").exists() and not (sysfs / "bridge").exists():
+            return "ethernet"
+        return "other"
+
+    def _wifi_link(self, interface: str) -> dict[str, Any]:
+        dbm = parse_wireless_dbm(self._optional("/proc/net/wireless") or "", interface)
+        band = rate = None
+        if self._which("nmcli") is not None:
+            try:
+                # Current link only: never rescan (a scan interrupts the radio and stutters streams)
+                # and never request the network name.
+                band, rate = parse_link(self._run([
+                    "nmcli", "-t", "-f", "IN-USE,FREQ,RATE", "device", "wifi", "list",
+                    "ifname", interface, "--rescan", "no",
+                ]))
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+        return {"signal_dbm": dbm, "link_rate_mbps": rate, "band": band}
+
+    def _interfaces(self) -> dict[str, Any]:
+        """Every physical interface (Ethernet, Wi-Fi): state, default route, addresses, link."""
+        net = self._root / "sys/class/net"
+        if not net.is_dir():
+            raise Unsupported("/sys/class/net")
+        uplink = parse_default_interface(
+            self._optional("/proc/net/route") or "", self._optional("/proc/net/ipv6_route") or "",
+        )
+        result: list[dict[str, Any]] = []
+        for entry in sorted(net.iterdir(), key=lambda item: item.name):
+            name = entry.name
+            if INTERFACE_PATTERN.fullmatch(name) is None or ":" in name:
+                continue
+            kind = self._kind(name)
+            if kind == "other":
+                continue
+            operstate = (self._optional(f"/sys/class/net/{name}/operstate") or "unknown").strip()
+            connected = operstate == "up"
+            addresses: list[dict[str, Any]] | None = []
+            if connected:
+                try:
+                    addresses = parse_addresses(self._run(["ip", "-j", "addr", "show", "dev", name]))
+                except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+                    addresses = None
+            speed: int | None = None
+            if connected and kind == "ethernet":
+                try:
+                    value = int((self._optional(f"/sys/class/net/{name}/speed") or "").strip())
+                    speed = value if 0 < value <= 1_000_000 else None
+                except ValueError:
+                    speed = None
+            result.append({
+                "name": name, "type": kind, "state": "connected" if connected else "disconnected",
+                "default_route": name == uplink, "addresses": addresses, "speed_mbps": speed,
+                "wifi": self._wifi_link(name) if kind == "wifi" and connected else None,
+            })
+            if len(result) == MAX_INTERFACES:
+                break
+        return {"interfaces": result}
 
     def _network(self) -> dict[str, Any]:
         interface = parse_default_interface(

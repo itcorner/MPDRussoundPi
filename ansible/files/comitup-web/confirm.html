@@ -1,0 +1,22 @@
+{#- Managed by MPDRussoundPi; component=wifi-setup; schema=1. Replaces Comitup's confirm.html
+    (dpkg-divert). Variables from comitup-web 1.43: ssid, ssid_encoded, encrypted, mode (can_blink not used). -#}
+{% extends "_mpdrussoundpi_base.html" %}
+{% block title %}Connect to {{ ssid }}{% endblock %}
+{% block heading %}Connect to {{ ssid }}{% endblock %}
+{% block content %}
+<form action="/connect" method="POST" class="panel">
+  <input type="hidden" name="ssid" value="{{ ssid_encoded }}">
+  {% if encrypted == "unencrypted" %}
+  <p>This network is open; no password is needed.</p>
+  <input type="hidden" name="password" value="">
+  {% else %}
+  <label for="password">Password of {{ ssid }}</label>
+  <input id="password" type="password" name="password" autocomplete="off" autocapitalize="none" autocorrect="off" autofocus>
+  {% endif %}
+  <div class="row"><button type="submit" class="wide">Connect</button></div>
+</form>
+<p class="muted">{% if mode == "single" %}This setup network then closes and your phone leaves it. If the
+connection fails, it opens again after a short while and you can try once more.{% else %}The setup
+network stays; this page stops. If the connection fails, the page comes back.{% endif %}</p>
+<div class="row"><a class="button secondary wide" href="/">Back to the list</a></div>
+{% endblock %}

@@ -9,6 +9,7 @@ from itertools import chain
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import stat
@@ -27,11 +28,11 @@ from tool.deployment_local import LOCAL_CANDIDATE
 from tool.deployment_native_source import NATIVE_CANDIDATE, NativeError
 from tool.deployment_preflight import check_data, check_port, check_serial, mode_access, overlap, safe_path
 from tool.deployment_runner import DevelopmentRun, RunHooks
-from tool.deployment_state import StateStore, candidate, identity, operation_id
+from tool.deployment_state import StateError, StateStore, candidate, identity, operation_id
 
 
 # The one layout addition an update may make: the read-only directory that holds the
-# updater service's Unix socket (see docs/plans/general_open_user-triggered-image-updates.md).
+# updater service's Unix socket (see docs/plans/general_done_user-triggered-image-updates.md).
 # It lives outside the data root, so file backups never meet the socket.
 UPDATER_SOCKET_DIR = "/var/lib/mpdrussoundpi-updater/socket"
 UPDATER_SOCKET_TARGET = "/run/mpdrussoundpi-updater"
@@ -47,7 +48,7 @@ def is_updater_mount(mount: Any) -> bool:
 
 # HTTPS for the web UI (docs/plans/general_done_web-ui-https.md): the web listener moves to loopback
 # behind the host's Caddy proxy, the app trusts that one proxy and refuses plain-HTTP logins, and the
-# proxy certificate's public facts are mounted for the Status page. All three parts or none.
+# proxy certificate's public facts are mounted for the System page. All three parts or none.
 WEB_TLS_PUBLIC_DIR = "/etc/mpdrussoundpi-web-tls/public"
 WEB_TLS_TARGET = "/run/web-tls"
 WEB_TLS_STATUS = WEB_TLS_PUBLIC_DIR + "/status.json"
@@ -87,6 +88,54 @@ def with_https_layout(config: dict[str, Any], mount: dict[str, Any]) -> dict[str
     return result
 
 
+# The playback connection (installer A5, docs/plans/general_open_installer.md): the web service learns the
+# one playback agent on the same Pi, reached through its TLS proxy, with the token and the proxy
+# certificate under the existing read-only secrets bind. Only from empty to exactly this shape.
+PLAYBACK_AGENTS = "RUSSOUND_PLAYBACK_AGENTS"
+PLAYBACK_PROXY_PORT = 8443
+PLAYBACK_LAYOUT_CHANGE = "connects the web app to the playback agent {agent} at {url}"
+# The agent on the same Pi by a fixed name instead of its LAN address (network relocation idea,
+# aspect 2): Docker maps the name to the host's docker0 address, independent of Wi-Fi, Ethernet
+# and DHCP. The name form needs exactly this extra_hosts entry on the web service.
+AGENT_HOST = "mpdrussoundpi-agent"
+AGENT_EXTRA_HOST = AGENT_HOST + ":host-gateway"
+PLAYBACK_NAME_CHANGE = ("switches the playback connection of agent {agent} from {old} to {url} "
+                        "(a fixed name through the Docker host gateway, independent of the Pi's address)")
+
+
+def playback_agents_value(agent_id: str, proxy_host: str) -> str:
+    """The exact environment value of the playback connection."""
+    return json.dumps([{"agent_id": agent_id, "url": f"https://{proxy_host}:{PLAYBACK_PROXY_PORT}",
+                        "token_file": f"/run/secrets/{agent_id}-playback-token",
+                        "tls_ca_file": f"/run/secrets/{agent_id}-proxy.crt"}], separators=(",", ":"))
+
+
+def playback_connection(value: Any) -> tuple[str, str] | None:
+    """(agent ID, URL) when ``value`` is exactly a playback connection this tooling writes, else None.
+
+    The URL names the proxy by its IPv4 address (installer A5) or by ``AGENT_HOST``.
+    """
+    import ipaddress
+    try:
+        agents = json.loads(value) if isinstance(value, str) else None
+        if not isinstance(agents, list) or len(agents) != 1 or not is_mapping(agents[0]):
+            return None
+        agent = agents[0]
+        agent_id, url = agent.get("agent_id"), agent.get("url")
+        host = url.removeprefix("https://").removesuffix(f":{PLAYBACK_PROXY_PORT}") if isinstance(url, str) else ""
+        if (not isinstance(agent_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", agent_id)
+                or (host != AGENT_HOST and ipaddress.ip_address(host).version != 4)
+                or value != playback_agents_value(agent_id, host)):
+            return None
+        return agent_id, url
+    except ValueError:
+        return None
+
+
+def by_name(connection: tuple[str, str] | None) -> bool:
+    return connection is not None and connection[1] == f"https://{AGENT_HOST}:{PLAYBACK_PROXY_PORT}"
+
+
 def _sorted_volumes(config: dict[str, Any]) -> dict[str, Any]:
     result = copy.deepcopy(config)
     for service in result.get("services", {}).values():
@@ -98,8 +147,9 @@ def _sorted_volumes(config: dict[str, Any]) -> dict[str, Any]:
 def layout_changes(previous: dict[str, Any], current: dict[str, Any]) -> tuple[dict[str, Any], list[str]] | None:
     """The accepted layout additions from ``previous`` to ``current``: the new layout and the review texts.
 
-    Only two named, forward-only additions exist: the updater socket mount and the HTTPS layout.
-    None when anything else differs (including removing one of them again).
+    Four named, forward-only additions exist: the updater socket mount, the HTTPS layout, the
+    playback connection, and switching that connection from the agent's address to its fixed
+    name. None when anything else differs (including removing one of them again).
     """
     try:
         web = current["services"]["russound-web"]
@@ -116,6 +166,21 @@ def layout_changes(previous: dict[str, Any], current: dict[str, Any]) -> tuple[d
     if tls and not https_parts(before)["mount"]:
         trial = with_https_layout(trial, tls[0])
         texts.append(HTTPS_LAYOUT_CHANGE)
+    agents = (web.get("environment") or {}).get(PLAYBACK_AGENTS)
+    connection = playback_connection(agents)
+    previous_agents = (before.get("environment") or {}).get(PLAYBACK_AGENTS)
+    previous_connection = playback_connection(previous_agents)
+    trial_web = trial["services"]["russound-web"]
+    if not previous_agents and connection is not None:
+        trial_web["environment"] = {**(trial_web.get("environment") or {}), PLAYBACK_AGENTS: agents}
+        if by_name(connection):
+            trial_web["extra_hosts"] = [AGENT_EXTRA_HOST]
+        texts.append(PLAYBACK_LAYOUT_CHANGE.format(agent=connection[0], url=connection[1]))
+    elif (previous_connection is not None and not by_name(previous_connection) and by_name(connection)
+          and connection is not None and connection[0] == previous_connection[0]):
+        trial_web["environment"] = {**(trial_web.get("environment") or {}), PLAYBACK_AGENTS: agents}
+        trial_web["extra_hosts"] = [AGENT_EXTRA_HOST]
+        texts.append(PLAYBACK_NAME_CHANGE.format(agent=connection[0], old=previous_connection[1], url=connection[1]))
     if not texts or len(updater) > 1 or len(tls) > 1:
         return None
     return (trial, texts) if _sorted_volumes(trial) == _sorted_volumes(current) else None
@@ -266,7 +331,8 @@ class ComposeDeployment:
         private_write(self.asset / "spec.json", self.spec)
         self.generated_play = self.asset / "apply.yml"
         self.inventory = self.asset / "inventory.yml"
-        self.inventory.write_text("fixture ansible_connection=local ansible_python_interpreter=" + sys.executable + "\n")
+        self.host = target_host()
+        self.inventory.write_text(self.host + " ansible_connection=local ansible_python_interpreter=" + sys.executable + "\n")
         self.inventory.chmod(0o600)
         # The play contains only a fixed invocation of our shipped apply helper.
         self.generated_play.write_text(json.dumps([{
@@ -388,6 +454,10 @@ class ComposeDeployment:
         agents = web.get("environment", {}).get("RUSSOUND_PLAYBACK_AGENTS", "")
         if bool(agents) != spec["require_playback"]:
             raise ComposeError("Configured playback requires acceptance; disabled playback must have no agent input")
+        # The only host mapping of the web service: the agent's fixed name, exactly when it is used.
+        if web.get("extra_hosts", []) != ([AGENT_EXTRA_HOST] if by_name(playback_connection(agents)) else []):
+            raise ComposeError("The web service maps exactly the playback agent's name when it connects by name, "
+                               "and nothing else")
         if spec["gateway"] == "dummy":
             dummy = config["services"]["russound-dummy"]
             volumes = dummy.get("volumes", [])
@@ -442,14 +512,21 @@ class ComposeDeployment:
         if https_parts(web)["mount"]:
             web_tls_ready()
         validate_runtime_files(spec, web.get("environment", {}))
+        self.configuration_present = True
         if spec["gateway"] != "standalone":
-            safe_path(Path(spec["data_dir"]) / "config/russound_config.json")
-            # Validate the actual application configuration, not just its JSON shape.
-            from web.config_types import validate_russound_config
-            configuration = json.loads((Path(spec["data_dir"]) / "config/russound_config.json").read_bytes())
-            validate_russound_config(configuration)
-            if spec["require_controller"] and not configuration.get("zones"):
-                raise ComposeError("Controller acceptance requires explicit configured zone mappings")
+            path = Path(spec["data_dir"]) / "config/russound_config.json"
+            # Guided setup (docs/plans/general_open_guided-first-time-setup.md, I4): without a
+            # configuration the web app opens the setup in the browser. Accepted as exactly that;
+            # an existing file must be a valid configuration, as before.
+            self.configuration_present = path.exists() or path.is_symlink()
+            if self.configuration_present:
+                safe_path(path)
+                # Validate the actual application configuration, not just its JSON shape.
+                from web.config_types import validate_russound_config
+                configuration = json.loads(path.read_bytes())
+                validate_russound_config(configuration)
+                if spec["require_controller"] and not configuration.get("zones"):
+                    raise ComposeError("Controller acceptance requires explicit configured zone mappings")
         all_containers = self.inspect_all()
         own = self.own(all_containers)
         for item in all_containers:
@@ -519,6 +596,8 @@ class ComposeDeployment:
                 "backend": {key: self.config["services"].get("russound-web", {}).get("environment", {}).get(key)
                             for key in ("RUSSOUND_BACKEND_HOST", "RUSSOUND_BACKEND_PORT")},
                 "native_services": "untouched", "existing_data_and_secrets": "preserved",
+                "configuration": "present" if getattr(self, "configuration_present", True)
+                                 else "absent: the web app opens the guided setup in the browser",
                 **({"layout_change": self.layout_change} if self.layout_change else {})}
 
     def stop(self, *, recovery_operation: str | None = None) -> None:
@@ -600,7 +679,7 @@ class ComposeDeployment:
         self.preflight()
         private_write(self.asset / "baseline.json", self.baseline)
         return DevelopmentRun(
-            store=self.store, deployment=self.spec["deployment"], host="fixture",
+            store=self.store, deployment=self.spec["deployment"], host=self.host,
             bundle=self.storage["incoming"], manifest_sha256="", gateway=self.spec["gateway"],
             platform=self.spec["platform"], ansible=Path(sys.executable).parent / "ansible-playbook",
             playbook=self.generated_play, inventory=self.inventory,
@@ -613,6 +692,20 @@ class ComposeDeployment:
             hooks=RunHooks(self.preflight, self.stop, self.quiescent, verify_backup, self.checks),
             operation=self.operation, selection=self.selection, receive_bundle=receive_bundle,
             scope=self.scope(), source_owner_uid=self.spec["uid"])
+
+
+def target_host() -> str:
+    """The target's own short host name for the review and the local apply inventory.
+
+    Named in the reviewed plan so the operator sees which machine runs the update; an
+    unusable name (empty, or not a valid identifier) falls back to ``localhost``.
+    """
+    name = socket.gethostname().split(".", 1)[0].lower()
+    try:
+        identity(name)
+    except StateError:
+        return "localhost"
+    return name
 
 
 def check_host_writers(root: Path, *, check_files: bool = True) -> None:
@@ -730,10 +823,14 @@ def runtime_checks(target: RuntimeTarget, images: dict[str, str]) -> dict[str, s
             "print(json.dumps({'http':True,'configured':not r.get('config_required',True),"
             "'backend':r.get('backend_status',{}).get('connected',False),"
             "'playback':p.get('status')=='ok','playback_configured':p.get('configured',False)}))")
+        # Configured exactly when a configuration file exists (guided setup, I4): no file means the
+        # web app waits for the setup in the browser; an existing file must load as configured.
+        data_dir = target.spec.get("data_dir")
+        expect_configured = data_dir is None or (Path(data_dir) / "config/russound_config.json").exists()
         try:
             status = json.loads(target.command(["exec", web["Id"], "python", "-c", script], timeout=20))
-            passed = (status["configured"]
-                      and (status["backend"] or not target.spec["require_controller"])
+            passed = (status["configured"] == expect_configured
+                      and (status["backend"] or not target.spec["require_controller"] or not expect_configured)
                       and (status["playback"] and status["playback_configured"]
                            if target.spec["require_playback"] else not status["playback_configured"])
                       and all(item["State"].get("Health", {}).get("Status") == "healthy" for item in own))

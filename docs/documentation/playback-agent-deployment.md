@@ -144,7 +144,7 @@ activation as evidence that a staged agent candidate is active.
 
 An agent from this revision serves `GET /v1/host` and advertises `host_info`
 (see the [read contract](./mpd-playback-read-api.md#host-information)); the
-Status page then shows a Host card for the audio Pi: network connection and
+System page then shows a Host card for the audio Pi: network connection and
 addresses, Wi-Fi signal, CPU, memory, temperature, power and throttling, disk
 and clock. Two steps enable it on an existing installation, in this order:
 
@@ -165,7 +165,7 @@ them needs extra privileges on the reference Pi.
 
 An agent from this revision also serves `GET /v1/audio` and advertises
 `audio_info` (see the [read contract](./mpd-playback-read-api.md#audio-hardware));
-the Status page's audio section then names the sound card model, its channel
+the System page's audio section then names the sound card model, its channel
 mapping and the sink each output uses. Enable it in the same order as host
 information: run the proxy play again so the Caddy allowlist includes
 `/v1/audio`, then restart the agent from a candidate containing the route, and

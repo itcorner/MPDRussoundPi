@@ -1,0 +1,17 @@
+# Managed by MPDRussoundPi; component=wifi-setup; schema=1
+# Shut the Pi down from the Wi-Fi setup page; refuses unless the request reaches the Pi on the
+# setup hotspot's own address (docs/plans/general_open_wifi-bootstrap.md).
+[Unit]
+Description=MPDRussoundPi: shut down from the Wi-Fi setup page
+After=NetworkManager.service
+
+[Service]
+ExecStart=/usr/bin/python3 {{ wifi_setup_tool_dir }}/hotspot-power --port {{ wifi_setup_power_port }}
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

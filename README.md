@@ -96,10 +96,12 @@ The [software architecture](docs/documentation/software-architecture.md) describ
   - Main control dashboard (power, source, volume) with the backend warning banner.
 - `web/static/config.html` + `web/static/config.js`
   - Configuration editor for the backend connection, controllers, inputs and stream mapping, zones with their sound settings, and shortcuts.
+- `web/static/config_setup.js`
+  - Guided setup, served at `/setup` with the same page in setup mode: welcome, administrator password (while none exists), connection, controllers, zones, inputs, radio stations (optional), review and save, one step at a time over the editor's own panels, then the results (saved, gateway reachable, controller responding, playback agent, audio readiness, each with its age). Without a configuration every page leads there and the menu is hidden until it is saved; afterwards the configuration page only shows a small "Run the guided setup again" link, in admin mode only.
 - `web/static/playback.html` + `web/static/playback.js`
   - Playback page: per-output stream status, station selection, favorites and gain.
 - `web/static/status.html` + `web/static/status.js`
-  - Runtime status page for clients/events.
+  - System page: updates, backup and restore, the Pi, status, clients and events.
 - `web/static/styles.css`
   - Shared visual styling across all pages.
 
@@ -151,7 +153,7 @@ Then open:
 - `http://127.0.0.1:8000/` (Controller)
 - `http://127.0.0.1:8000/config` (Configuration)
 - `http://127.0.0.1:8000/playback` (Playback; configure an agent to populate it)
-- `http://127.0.0.1:8000/status` (Status)
+- `http://127.0.0.1:8000/system` (System)
 
 With no valid config, the browser opens setup. Configure the serial/TCP gateway,
 controllers, zones and sources. No hardware is needed to save configuration.
@@ -162,6 +164,7 @@ An offline hardware warning is separate from web service health.
 
 | Goal | Procedure |
 | --- | --- |
+| **Install a new Raspberry Pi** (web app, HTTPS, USB gateway, updates) | [Install a new Raspberry Pi](docs/documentation/install-new-pi.md) |
 | Run locally from source | Quick start above |
 | New isolated development containers, external/managed/dummy gateway | [Manual Compose setup](docs/documentation/container-deployment.md#1-prepare-one-deployment-file) |
 | Separate web host and prepared hybrid gateway/audio host | [Split-host development deployment](docs/documentation/container-deployment.md#split-host-deployment-on-prepared-hosts) |
@@ -303,7 +306,8 @@ or a passed-through serial device. `127.0.0.1` refers to the container itself;
 use the gateway's LAN address or its Compose service name, not the Docker host's
 loopback address. Serial-device access requires device passthrough and group permissions.
 
-- Missing, malformed, or structurally invalid configuration enters setup instead of crashing the web server.
+- Missing, malformed, or structurally invalid configuration enters setup instead of crashing the web server. A missing configuration opens the guided setup at `/setup`; edits stay in the page until **Save setup** on its last step. An invalid file is repaired on the configuration page.
+- With `RUSSOUND_BACKEND_HOST` set (the Pi's Compose setup), the configuration needs no endpoint of its own: the setup saves only the poll interval, and environment values are never written to the file.
 - Setup validates backend settings, controller ids/counts, zone addresses, and sources before saving.
 - Saving does not contact hardware; an offline gateway does not prevent configuration.
 - The collapsible Shortcuts editor adds, renames, and removes shortcuts, with a source menu and zone checkboxes. Shortcut targets and sources must remain enabled before saving.
@@ -360,7 +364,7 @@ Remove an explicit override to let browser edits take effect for that field.
 | `RUSSOUND_SERIAL_GID` | Host GID owning the serial device | required in the managed/standalone gateway layouts |
 | `RUSSOUND_CONFIG` | Config file path | `/config/russound_config.json` |
 | `RUSSOUND_STATE` | State file path | `/data/russound_state.json` |
-| `RUSSOUND_DEBUG` | Enable debug logging; Waitress remains the HTTP server and Flask's debugger is not enabled | image `false`; new dev profile `true`, prod layout `false` |
+| `RUSSOUND_DEBUG` | Enable debug logging; Waitress remains the HTTP server and Flask's debugger is not enabled | `false` in the image and both layouts; the dev profile takes `RUSSOUND_DEBUG=true` from the rendering environment |
 | `RUSSOUND_WAITRESS_THREADS` | Waitress worker threads | `24` |
 | `RUSSOUND_MAX_EVENT_STREAMS` | Max concurrent live-update (SSE) streams; capped at threads − 4 so page loads and API calls always have free threads | threads − 4 |
 | `RUSSOUND_TCP_USER_TIMEOUT_SECONDS` | Drop client connections whose sent data stays unacknowledged this long (Linux only, `0` disables) | `30` |
@@ -368,10 +372,10 @@ Remove an explicit override to let browser edits take effect for that field.
 | `RUSSOUND_ALLOWED_ORIGINS` | Extra comma-separated origins allowed to send API writes, e.g. `https://music.example` | empty |
 | `RUSSOUND_TRUSTED_PROXY_COUNT` | Number of reverse proxies whose `X-Forwarded-*` headers are trusted. Set it only when the web port is reachable from the proxy alone (for example published on `127.0.0.1`); otherwise any client can claim HTTPS or another address | `0` |
 | `RUSSOUND_REQUIRE_HTTPS_LOGIN` | Refuse administrator login and reauthentication over plain HTTP (see [HTTPS for the web UI](docs/documentation/web-ui-https.md)); needs `RUSSOUND_TRUSTED_PROXY_COUNT` | `false` |
-| `RUSSOUND_WEB_TLS_STATUS_FILE` | Public facts of the HTTPS certificate written by `tool/web_tls.py`, shown on the Status page; missing means no HTTPS row | `/run/web-tls/status.json` |
+| `RUSSOUND_WEB_TLS_STATUS_FILE` | Public facts of the HTTPS certificate written by `tool/web_tls.py`, shown on the System page; missing means no HTTPS row | `/run/web-tls/status.json` |
 | `RUSSOUND_ADMIN_PASSWORD_FILE` | Administrator password hash file set by the deployment (see [Administrator login](#administrator-login)); missing means no administrator login | `/run/secrets/russound-admin.scrypt` |
 | `RUSSOUND_ADMIN_PASSWORD_OVERRIDE_FILE` | Writable hash file for a password changed on the page; when present it wins over `RUSSOUND_ADMIN_PASSWORD_FILE` | `russound-admin.scrypt` next to the state file (`/data` in the container) |
-| `RUSSOUND_UPDATE_CHECK` | `off` stops the read-only check for a newer published web image on Docker Hub (Status page, every 6 h); local builds are never checked | `on` |
+| `RUSSOUND_UPDATE_CHECK` | `off` stops the read-only check for a newer published web image on Docker Hub (System page, every 6 h); local builds are never checked | `on` |
 
 Core server settings also have command-line flags (`--host`, `--port`,
 `--config`, `--state`, `--debug`). Explicit host, port, config and state flags
@@ -428,6 +432,12 @@ default `/run/secrets/russound-admin.scrypt` inside the container, read-only).
 Without it the login is reported as "not set up", no privileged action is
 possible, and the configuration stays open for the first setup.
 
+**First password in the browser:** while no password exists at all, the guided
+setup (`/setup`, opened by itself on a new installation) asks for it first and
+signs you in. Whoever opens the setup first sets it, so open it right after the
+installation; afterwards the step is gone and only a signed-in administrator can
+change the password.
+
 **Change it on the page:** signed in, Menu → *Change password* (current password,
 then the new one twice, at least 12 characters; 4 or more, for example a PIN, after
 accepting the risk shown in the dialog, see below). The new hash goes to a writable
@@ -440,11 +450,11 @@ password twice and writes the same file; every session ends and the lockout is
 cleared (the login dialog shows this command under "Forgot the password?"):
 
 ```sh
-docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt
+sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt
 ```
 
 To go back to the deployment's password instead, remove that file
-(`docker exec $(docker ps -qf name=russound-web) rm /data/russound-admin.scrypt`).
+(`sudo docker exec $(sudo docker ps -qf name=russound-web) rm /data/russound-admin.scrypt`).
 Setting the deployment's file itself works as before, locally on the host; a new
 file revokes every administrator session and clears the login lockout:
 
@@ -459,7 +469,7 @@ sudo chown <service uid>:<service gid> /path/to/data/secrets/russound-admin.scry
 sudo chmod 0400 /path/to/data/secrets/russound-admin.scrypt
 ```
 
-Signed in, the Software updates section of the Status page can install the newest
+Signed in, the Software updates section of the System page can install the newest
 development image: it shows a review (version, images, interruption, where the
 backup is kept), asks you to type `update` to confirm and follows the progress
 across the restart of the web application. If the update fails, the Restore

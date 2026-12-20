@@ -188,9 +188,11 @@ function renderHosts(payload) {
   hostList.replaceChildren();
   for (const host of hosts) {
     const view = host.host ? host.host.view : null;
+    // Without a playback agent the updater reports this Pi (installer plan, H1).
+    const fromUpdater = host.source === "updater";
     hostList.appendChild(overviewCard({
-      id: `host:${host.agent_id}`,
-      title: `Audio host (${host.agent_id})`,
+      id: fromUpdater ? "host:this-pi" : `host:${host.agent_id}`,
+      title: fromUpdater ? "This Pi" : `Audio host (${host.agent_id})`,
       level: view ? view.overall : "unknown",
       summary: view && view.summary.length ? view.summary.join(" · ") : "",
       note: hostFreshness(host),
@@ -366,7 +368,31 @@ const updatePhaseText = {
   restored: "The previous version was restored.",
   waiting_for_release: "No release includes this development build yet; the next one that does will be offered.",
 };
-// Stable releases or development builds (docs/plans/general_new_release-channels.md).
+// The guided update's own steps (installer A6): the image texts above are the fallback.
+const partPhaseText = {
+  tooling: {
+    resolving: "Preparing the tooling update…",
+    running: "Updating the tooling. Music and Russound control keep running.",
+    succeeded: "The tooling was updated. The updater restarts; this page continues by itself.",
+    up_to_date: "The tooling is already up to date.",
+    cancelled: "The tooling update was not started.",
+  },
+  tooling_restore: {
+    restoring: "Switching back to the previous tooling…",
+    restored: "The previous tooling is back. The updater restarts; this page continues by itself.",
+  },
+  audio: {
+    resolving: "Preparing the audio update…",
+    running: "Updating audio and playback. Playback is stopped for about one to two minutes.",
+    succeeded: "Audio and playback were updated and checked.",
+    cancelled: "The audio update was not started.",
+  },
+  audio_restore: {
+    restoring: "Restoring audio and playback…",
+    restored: "Audio and playback were restored and run again.",
+  },
+};
+// Stable releases or development builds (docs/plans/general_done_release-channels.md).
 const channelText = { stable: "Stable releases", development: "Development builds" };
 const channelConfirm = {
   stable: "Follow stable releases?\n\nA development build is usually newer than the newest release. Nothing "
@@ -427,6 +453,14 @@ function updateButton(label, handler, { primary = false, disabled = false, privi
   return button;
 }
 
+// Nothing offered, but the channel's newest version is another one: this Pi runs a newer build (a
+// release candidate or development build on Stable), like tooling and audio. The details row and the
+// step overview say the same.
+function webImageAhead(updates = latestUpdates) {
+  const available = updates && updates.result && updates.result.available;
+  return Boolean(available && updates.installed && available.version !== updates.installed.version);
+}
+
 function updateAvailableVersion() {
   const result = latestUpdates && latestUpdates.result;
   return latestUpdates && latestUpdates.state === "update_available" && result && result.available
@@ -464,6 +498,25 @@ function dockerHubLink(available) {
   return link;
 }
 
+// The summary everyone sees: what the newest state is in one headline, then channel, last check and
+// Check now in one row, then the parts table (installer A6). The table carries the versions, so
+// nothing here repeats them.
+function updateHeadline(updates, available) {
+  const failed = failedUpdateRetry();
+  if (failed) {
+    return `The update to ${shortVersion(failed.version)} failed`;
+  }
+  if (toolingPending() || audioPending() || updates.state === "update_available") {
+    const version = available ? shortVersion(available.version) : "A new version";
+    const published = available ? ageText(available.published_at) : "";
+    return `${available ? `Version ${version}` : version} is available${published ? ` (published ${published})` : ""}`;
+  }
+  return { up_to_date: "Everything is up to date", waiting_for_release: "Waiting for a release",
+    no_release: "No release published yet", pending: "Not checked yet", checking: "Checking…",
+    check_failed: "The last check failed", unsupported: "Updates are not checked here",
+    disabled: "Update checks are turned off" }[updates.state] || "Unknown";
+}
+
 function renderUpdateInfo(box) {
   // Replacing the channel list closes it while it is open. While it has the focus this part
   // stays as it is; the next refresh after the focus moves on redraws it.
@@ -477,76 +530,122 @@ function renderUpdateInfo(box) {
     box.appendChild(textElement("p", "status-meta", "Loading…"));
     return;
   }
-  const list = document.createElement("dl");
-  list.className = "host-rows";
-  const add = (label, value) => {
-    const dd = typeof value === "string" ? textElement("dd", "", value) : value;
-    list.append(textElement("dt", "", label), dd);
-  };
-  if (updates.installed) {
-    add("Installed", shortVersion(updates.installed.version));
-  }
+  const result = updates.result || null;
+  const available = result && result.available ? result.available : null;
+  const summary = document.createElement("div");
+  summary.className = "update-summary";
+  summary.appendChild(textElement("strong", "update-headline", updateHeadline(updates, available)
+    + (updates.stale ? " (last known result)" : "")));
+  const meta = document.createElement("div");
+  meta.className = "update-meta";
   const channel = selectedChannel();
   if (channel) {
+    const item = document.createElement("div");
+    item.className = "update-meta-item";
+    item.appendChild(textElement("span", "status-meta", "Channel"));
     if (adminCsrfToken && adminUpdateState && !adminUpdateState.busy) {
       const selector = channelSelector(channel);
       box.channelSelect = selector.select;
-      add("Channel", selector);
+      item.appendChild(selector.select);
     } else {
-      add("Channel", channelText[channel]);
+      item.appendChild(textElement("span", "", channelText[channel]));
     }
+    meta.appendChild(item);
   }
-  const result = updates.result || null;
-  const available = result && result.available ? result.available : null;
-  if (available) {
-    const published = ageText(available.published_at);
-    const dd = textElement("dd", "update-inline",
-      shortVersion(available.version) + (published ? ` (published ${published})` : ""));
-    const link = updateAvailableVersion() ? dockerHubLink(available) : null;
-    if (link) {
-      dd.append(" ", link);
-    }
-    add("Newest published", dd);
-  }
-  const state = failedUpdateRetry() ? "Update failed" : updateStateText[updates.state] || "Unknown";
-  add("Status", state + (updates.stale ? " (last known result)" : ""));
   if (updates.state !== "unsupported" && updates.state !== "disabled") {
-    // Label, age and button form one group: on wide screens a row of the list (the age in a
-    // fixed-width slot, so the button never moves); on phones the button sits to the right of
-    // label and age together, like a merged cell.
     const manual = updates.manual_check || {};
-    const group = document.createElement("div");
-    group.className = "update-check-group";
-    const cells = document.createElement("div");
-    cells.className = "update-check-cells";
-    const action = document.createElement("div");
-    action.className = "update-check-action";
-    action.appendChild(updateButton("Check now", requestUpdateCheck,
-      { disabled: !manual.available || updateCheckInFlight }));
-    if (!manual.available && manual.retry_after_seconds > 0) {
-      action.appendChild(textElement("span", "status-meta", `again in ${manual.retry_after_seconds} s`));
-    }
-    cells.append(textElement("dd", "update-check-age",
-      updates.checked_at ? ageText(updates.checked_at) || "unknown" : "not yet"), action);
-    group.append(textElement("dt", "", "Last check"), cells);
-    list.appendChild(group);
+    const check = document.createElement("div");
+    check.className = "update-meta-item update-check";
+    // The wait sits in the button, so the row needs no extra line on a phone.
+    const waiting = !manual.available && manual.retry_after_seconds > 0;
+    check.append(textElement("span", "status-meta", "Last check"),
+      textElement("span", "update-check-age", updates.checked_at ? ageText(updates.checked_at) || "unknown" : "not yet"),
+      updateButton(waiting ? `Check again in ${manual.retry_after_seconds} s` : "Check now", requestUpdateCheck,
+        { disabled: !manual.available || updateCheckInFlight }));
+    meta.appendChild(check);
   } else if (updates.checked_at) {
-    add("Last check", ageText(updates.checked_at) || "unknown");
+    const item = document.createElement("div");
+    item.className = "update-meta-item";
+    item.append(textElement("span", "status-meta", "Last check"), textElement("span", "", ageText(updates.checked_at) || "unknown"));
+    meta.appendChild(item);
   }
+  summary.appendChild(meta);
+  const notes = [];
   if (updates.check_failed && updates.error) {
-    add("Check failed", updates.error);
+    notes.push(["admin-message", `Check failed: ${updates.error}`]);
   }
   if (updates.reason) {
-    add("Note", updates.reason);
+    notes.push(["status-meta", updates.reason]);
   }
   if (updates.state === "no_release") {
-    add("Note", "No stable release has been published yet; the first release will be offered here.");
+    notes.push(["status-meta", "No stable release has been published yet; the first release will be offered here."]);
   }
   if (updates.state === "waiting_for_release" && available) {
-    add("Note", `You run a development build that ${shortVersion(available.version)} does not include yet; `
-      + "the next release that includes it will be offered.");
+    notes.push(["status-meta", `You run a development build that ${shortVersion(available.version)} does not include yet; `
+      + "the next release that includes it will be offered."]);
   }
-  box.appendChild(list);
+  for (const [className, text] of notes) {
+    summary.appendChild(textElement("p", className, text));
+  }
+  box.appendChild(summary);
+}
+
+// Every part with its installed and available version: tooling and audio once the updater has
+// compared them, the web app and gateway always (from the image check). Read-only for everyone.
+function renderPartsTable(box, available) {
+  const updates = latestUpdates;
+  const status = adminUpdateState || {};
+  const checked = status.parts && status.parts.state === "checked" ? status.parts.parts || {} : {};
+  const target = status.parts && status.parts.target;
+  const table = document.createElement("table");
+  table.className = "guided-parts";
+  const head = document.createElement("tr");
+  head.className = "guided-head";
+  for (const label of ["Part", "Installed", "Available", "What this means"]) {
+    head.appendChild(textElement("th", "", label));
+  }
+  table.appendChild(head);
+  const tooling = checked.tooling;
+  if (tooling) {
+    guidedRow(table, "Tooling", "Deployment tools and the updater", partVersion(tooling, "installed"),
+      availableVersion(tooling, target), tooling.moves ? (tooling.own_files_changed ? "Changed" : "New audio code") : restingLabel(tooling),
+      tooling.moves ? "warning" : "ok", tooling.moves ? "No interruption"
+        : tooling.state === "ahead" ? "Waits for a release that contains it"
+          : tooling.state === "unknown" ? "Reported by a newer updater; the web app update shows it" : "Nothing to do");
+  }
+  const capabilities = status.capabilities;
+  const audio = checked.audio && (!capabilities || (capabilities.steps || []).includes("audio")) ? checked.audio : null;
+  if (audio) {
+    const [badge, level, note] = audio.state === "changed" ? ["Changed", "warning", "Playback stops for about 1 to 2 minutes"]
+      : audio.state === "unchanged" ? [restingLabel(audio), "ok", "Nothing to do, playback keeps running"]
+        : audio.state === "ahead" ? [restingLabel(audio), "ok", "Waits for a release that contains it"]
+        : audio.state === "unknown" ? [restingLabel(audio), "unknown", "Reported by a newer updater; the web app update shows it"]
+        : ["Not activated", "unknown", "Activate audio from the controller first"];
+    guidedRow(table, "Audio and playback", "PipeWire, MPD, supervisor, agent, proxy, stream filter",
+      partVersion(audio, "installed"), availableVersion(audio, target), badge, level, note);
+  }
+  const failed = failedUpdateRetry();
+  const offered = updateAvailableVersion();
+  const installed = updates && updates.installed ? shortVersion(updates.installed.version) : "–";
+  const newest = available ? shortVersion(available.version) : installed;
+  const ahead = webImageAhead(updates);
+  const [badge, level, note] = failed ? ["Update failed", "problem", "Retry it below, or restore the backup"]
+    : offered ? ["Changed", "warning", "The web app restarts for about a minute"]
+      : ahead ? ["Newer installed", "ok", "Waits for a release that contains it"] : ["Up to date", "ok", "Nothing to do"];
+  const row = guidedRow(table, "Web app and gateway", "Docker images web and ser2net", installed, newest, badge, level, note);
+  const link = offered ? dockerHubLink(offered) : null;
+  if (link) {
+    // In the note, not beside the version: on a phone the version column has no room for it.
+    row.note.append(" · ", link);
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "guided-table-wrap";
+  wrap.appendChild(table);
+  box.appendChild(wrap);
+  if (tooling || audio) {
+    box.appendChild(textElement("p", "status-meta", "A part gets a new version only when its own files change. Tests, "
+      + "documentation and repository housekeeping never start an update."));
+  }
 }
 
 // The updater's choice; without an updater, the channel of the running build.
@@ -559,7 +658,7 @@ function selectedChannel() {
 }
 
 function channelSelector(current) {
-  const value = document.createElement("dd");
+  const value = document.createElement("span");
   value.className = "update-inline";
   const select = document.createElement("select");
   select.className = "channel-select admin-action";
@@ -629,6 +728,46 @@ function imagesRow(images) {
   return value;
 }
 
+const PULL_REQUESTS = "https://github.com/itcorner/MPDRussoundPi/pull/";
+
+// The merged pull requests the update brings, read from GitHub by the updater (shown only:
+// the approval covers the plan, not this list). Collapsed, so the review stays short.
+function changesRow(changes) {
+  const value = document.createElement("dd");
+  value.className = "review-changes";
+  if (!changes.available) {
+    value.textContent = "Not available (GitHub could not be reached).";
+    return value;
+  }
+  const entries = changes.entries || [];
+  if (!entries.length) {
+    value.textContent = "No listed changes.";
+    return value;
+  }
+  const more = changes.more > 0 ? changes.more : 0;
+  const count = entries.length + more;
+  const details = document.createElement("details");
+  details.appendChild(textElement("summary", "",
+    `${changes.more < 0 ? "More than " : ""}${count} change${count === 1 ? "" : "s"}`));
+  const list = document.createElement("ul");
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    const link = textElement("a", "", `#${entry.number}`);
+    link.setAttribute("href", PULL_REQUESTS + entry.number);
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    item.append(link, document.createTextNode(` ${entry.title}`));
+    list.appendChild(item);
+  }
+  if (more || changes.more < 0) {
+    list.appendChild(textElement("li", "review-changes-more",
+      more ? `… and ${more} more` : "… and more (GitHub listed only part)"));
+  }
+  details.appendChild(list);
+  value.appendChild(details);
+  return value;
+}
+
 function retentionText(retention) {
   if (!retention || !Number.isInteger(retention.operations) || retention.operations <= 0) {
     return "";
@@ -636,12 +775,48 @@ function retentionText(retention) {
   return `Removed the backups of ${retention.operations} older update${retention.operations === 1 ? "" : "s"} (${freedSize(retention.freed_bytes)}).`;
 }
 
-function renderReview(review) {
-  const box = document.createElement("div");
-  box.className = "admin-review";
-  const isRestore = review.action === "restore";
-  box.appendChild(textElement("strong", "", isRestore ? "Review: restore backup"
-    : `Review: update to ${review.version || `dev-${shortRevision(review.revision)}`}`));
+function reviewTitle(review, isRestore) {
+  if (review.part === "tooling") {
+    return isRestore ? `Review: switch back to the tooling ${shortRevision(review.to)}`
+      : `Review: update the tooling to ${review.version ? shortVersion(review.version) : shortRevision(review.to)}`;
+  }
+  if (review.part === "audio") {
+    return isRestore ? "Review: restore audio and playback" : "Review: update audio and playback";
+  }
+  return isRestore ? "Review: restore backup" : `Review: update to ${review.version || `dev-${shortRevision(review.revision)}`}`;
+}
+
+function reviewStatement(review, isRestore) {
+  if (review.part === "tooling") {
+    return isRestore ? "Switch back to the previous tooling now." : "I have read this review. Update the tooling now.";
+  }
+  if (review.part === "audio") {
+    return isRestore ? "Restore audio and playback to how they were before this update."
+      : "I have read this review. Stop playback and update audio now.";
+  }
+  return isRestore ? "Restore the previous version together with its data." : "I have read this review. Update the web app now.";
+}
+
+function reviewRows(review, isRestore) {
+  if (review.part === "tooling") {
+    const changes = review.own_files_changed
+      ? `The deployment tools and the updater (${(review.changed_paths || []).join(", ") || "changed files"})`
+      : "The tooling itself is unchanged; this brings the new audio code.";
+    return [["What changes", isRestore ? `Back to the tooling ${shortRevision(review.to)}` : changes],
+      ["Interruption", review.interruption || ""], ["Backup", review.backup || ""],
+      ...(review.on_failure ? [["If it fails", review.on_failure]] : [])];
+  }
+  if (review.part === "audio" && isRestore) {
+    const starts = (review.start || []).length;
+    return [["What happens", `${review.restore_files ?? 0} files are put back, ${review.move_aside_files ?? 0} created `
+      + `ones are moved aside, then ${starts} unit${starts === 1 ? "" : "s"} start again`],
+    ["Interruption", review.interruption || ""], ["Nothing is deleted", review.backup || ""]];
+  }
+  if (review.part === "audio") {
+    const outputs = (review.outputs || []).length;
+    return [["What changes", `${(review.components || []).join(", ") || "audio setup"}; ${outputs} output${outputs === 1 ? "" : "s"}`],
+      ["Interruption", review.interruption || ""], ["Kept", review.kept || ""], ["Backup", review.backup || ""]];
+  }
   const rows = [["Interruption", review.interruption || ""], ["Backup", review.backup || ""]];
   if (review.cleanup) {
     rows.push(["Old images", review.cleanup]);
@@ -652,39 +827,52 @@ function renderReview(review) {
   if (review.layout_change) {
     rows.push(["Layout change", review.layout_change]);
   }
+  return rows;
+}
+
+function renderReview(review) {
+  const box = document.createElement("div");
+  box.className = "admin-review";
+  const isRestore = review.action === "restore";
+  box.appendChild(textElement("strong", "", reviewTitle(review, isRestore)));
   const list = document.createElement("dl");
   list.className = "host-rows";
-  for (const [label, value] of rows) {
+  for (const [label, value] of reviewRows(review, isRestore)) {
     list.append(textElement("dt", "", label), textElement("dd", "", value));
   }
-  if (Object.keys(review.images || {}).length) {
+  if (!review.part && Object.keys(review.images || {}).length) {
     list.append(textElement("dt", "", "Images"), imagesRow(review.images));
+  }
+  if (review.changes && !isRestore) {
+    list.append(textElement("dt", "", "What's new"), changesRow(review.changes));
   }
   const countdown = textElement("dd", "review-countdown", `${review.expires_in_seconds} s`);
   list.append(textElement("dt", "", "Confirm within"), countdown);
   box.appendChild(list);
-  box.appendChild(confirmRow(isRestore ? "restore" : "update", isRestore ? "Confirm restore" : "Confirm update",
+  box.appendChild(confirmRow(reviewStatement(review, isRestore), isRestore ? "Confirm restore" : "Confirm update",
     () => runUpdateAction("approve", { operation: review.operation, digest: review.digest }),
-    () => runUpdateAction("cancel", { operation: review.operation })));
+    () => runUpdateAction("cancel", { operation: review.operation }), { restore: isRestore }));
   box.countdown = countdown;
   return box;
 }
 
-// The typed confirmation of every review: the button enables only for the exact word.
-function confirmRow(word, label, approve, cancel) {
-  const row = document.createElement("div");
-  row.className = "admin-form-row";
+// Every review ends with a checkbox and a Confirm button that stays off until it is ticked
+// (installer A6; it replaced the typed confirmation word). The review still expires, so an old
+// tab cannot approve. One decision per review: after confirming or cancelling the row stays
+// disabled until the request fails, so a second click never sends a second (refused) approval.
+function confirmRow(statement, label, approve, cancel, { restore = false } = {}) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "admin-confirm";
+  const field = document.createElement("label");
+  field.className = restore ? "admin-confirm-check admin-confirm-restore" : "admin-confirm-check";
   const input = document.createElement("input");
-  input.type = "text";
-  input.autocomplete = "off";
-  input.className = "admin-confirm-input";
-  input.setAttribute("aria-label", `Type ${word} to confirm`);
-  input.placeholder = `Type "${word}" to confirm`;
-  // One decision per review: after confirming or cancelling the row is disabled until the
-  // request fails, so a second Enter or click never sends a second (refused) approval.
+  input.type = "checkbox";
+  input.className = "admin-confirm-box";
+  field.append(input, textElement("span", "", statement));
   let sending = false;
   const send = async (action) => {
-    if (sending) {
+    // Never approve unticked, even if a click reaches a disabled button.
+    if (sending || (action === approve && !input.checked)) {
       return;
     }
     sending = true;
@@ -696,32 +884,22 @@ function confirmRow(word, label, approve, cancel) {
       if (!accepted) {
         sending = false;
         input.disabled = cancelButton.disabled = false;
-        confirm.disabled = input.value.trim().toLowerCase() !== word;
+        confirm.disabled = !input.checked;
       }
     }
   };
   const confirm = updateButton(label, () => send(approve), { primary: true, disabled: true, privileged: true });
   const cancelButton = updateButton("Cancel", () => send(cancel));
-  input.addEventListener("input", () => {
-    confirm.disabled = sending || input.value.trim().toLowerCase() !== word;
+  input.addEventListener("change", () => {
+    confirm.disabled = sending || !input.checked;
   });
-  // Enter in the field confirms like the button, and only when the button would: the exact
-  // word typed. Held keys and input-method composition never confirm.
-  input.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.repeat || event.isComposing) {
-      return;
-    }
-    event.preventDefault();
-    if (!confirm.disabled) {
-      send(approve);
-    }
-  });
-  row.append(input, confirm, cancelButton);
-  return row;
+  const row = document.createElement("div");
+  row.className = "admin-form-row";
+  row.append(confirm, cancelButton);
+  wrapper.append(field, row);
+  return wrapper;
 }
 
-// A restore is its own section ("Previous version"), so updating and going back are
-// never two buttons side by side. Messages and reviews go to the section of their kind.
 function isRestoreKind(status) {
   return Boolean(status && (status.kind === "restore" || ["restoring", "restored", "restore_awaiting_approval"]
     .includes(status.phase) || (status.review && status.review.action === "restore")));
@@ -730,7 +908,7 @@ function isRestoreKind(status) {
 function renderReviewInto(box, review, keyName) {
   const key = `${review.operation}/${review.digest}`;
   if (box[keyName] === key && box.reviewCard) {
-    // Same review: only the countdown changes, the typed confirmation stays.
+    // Same review: only the countdown changes, the ticked checkbox stays.
     box.reviewCard.countdown.textContent = `${review.expires_in_seconds} s`;
     return;
   }
@@ -754,8 +932,12 @@ function phaseMessage(box, status) {
   // restore also ends in "failed"); the phase text is only the fallback, so the
   // same failure is never stated twice.
   const detailed = status.error && !["cancelled", "up_to_date"].includes(phase);
+  const text = (partPhaseText[status.kind] || {})[phase] || updatePhaseText[phase];
   box.appendChild(textElement("p", phase === "failed" || phase === "outcome_unknown" ? "admin-message" : "status-meta",
-    detailed ? status.error : updatePhaseText[phase]));
+    detailed ? status.error : text));
+  if (status.step_text && ["running", "restoring"].includes(phase)) {
+    box.appendChild(textElement("p", "status-meta", status.step_text));
+  }
   if (phase === "succeeded") {
     for (const line of [cleanupText(status.cleanup), retentionText(status.retention)]) {
       if (line) {
@@ -806,6 +988,12 @@ function renderInstall(box) {
   const updateFailed = ["failed", "outcome_unknown"].includes(status.phase) && !isRestoreKind(status);
   const sameAsFailed = updateFailed && (!status.candidate_revision || isFailedCandidate(status, available));
   const reviewPending = ["awaiting_approval", "restore_awaiting_approval"].includes(status.phase);
+  // The web app update is step 3 of the guided update: it waits for the tooling and audio steps.
+  if (available && (toolingPending() || audioPending()) && !status.busy && !reviewPending) {
+    box.appendChild(textElement("p", "status-meta", `The web app update to ${shortVersion(available.version)} `
+      + "follows after the steps above."));
+    return;
+  }
   // An unknown outcome is checked on the Pi first (see its message): no retry from here.
   if (available && !status.busy && !reviewPending && status.phase !== "outcome_unknown") {
     const version = shortVersion(available.version);
@@ -988,9 +1176,11 @@ function backupEntry(backup) {
   const row = document.createElement("div");
   row.className = "admin-form-row";
   const operation = typeof backup.operation === "string" ? backup.operation : adminUpdateState.operation;
+  // A failed audio step has its own recovery (installer A6c); images use the Docker restore.
+  const action = adminUpdateState && adminUpdateState.kind === "audio" ? "audio-restore" : "restore";
   row.appendChild(updateButton("Restore this backup",
     privilegedAction(taken ? `Restore the backup from ${taken.text}` : "Restore the backup",
-      () => runUpdateAction("restore", { operation })), { primary: true, privileged: true }));
+      () => runUpdateAction(action, { operation })), { primary: true, privileged: true }));
   item.appendChild(row);
   return item;
 }
@@ -1029,10 +1219,173 @@ function reloadForNewBuild(build) {
   return true;
 }
 
+// The guided update (installer A6, docs/plans/general_open_installer.md): which parts the
+// newest version changes, and its steps in order (tooling, audio and playback, web app).
+let partsCheckedFor = null;
+
+// Everyone sees the steps; their buttons are privileged (a guest signs in first, like the update button).
+function guidedCapabilities() {
+  const capabilities = adminUpdateState && adminUpdateState.capabilities;
+  return capabilities && capabilities.parts && (capabilities.steps || []).includes("tooling") ? capabilities : null;
+}
+
+function checkedParts() {
+  const parts = adminUpdateState && adminUpdateState.parts;
+  return guidedCapabilities() && parts && parts.state === "checked" ? parts.parts || {} : null;
+}
+
+function toolingPending() {
+  const parts = checkedParts();
+  return Boolean(parts && parts.tooling && parts.tooling.moves);
+}
+
+function audioPending() {
+  const parts = checkedParts();
+  const capabilities = guidedCapabilities();
+  return Boolean(parts && capabilities.steps.includes("audio") && parts.audio && parts.audio.state === "changed");
+}
+
+// Ask the updater again after each finished step and whenever it has not compared yet.
+function maybeCheckParts() {
+  const status = adminUpdateState;
+  if (!adminCsrfToken || !guidedCapabilities() || !status || status.busy) {
+    return;  // asking the updater to compare needs the administrator session
+  }
+  const parts = status.parts || {};
+  const key = parts.state === "unchecked" ? `unchecked/${status.updated_at || ""}`
+    : ["succeeded", "restored"].includes(status.phase) ? `${status.operation}/${status.phase}` : null;
+  if (key && key !== partsCheckedFor && parts.state !== "checking") {
+    partsCheckedFor = key;
+    runUpdateAction("parts-check", {});
+  }
+}
+
+// A part the newest version does not change: "Up to date" when that version is the installed one,
+// "Unchanged" when a newer version exists that leaves this part as it is (nothing to do either way).
+function restingLabel(part) {
+  if (part.state === "ahead") return "Newer installed";  // waits for a release that contains it
+  if (part.state === "unknown") return "Not known";  // a state from a newer updater: update the web app
+  return part.installed && part.installed === part.target ? "Up to date" : "Unchanged";
+}
+
+// What is available: for an unchanged part the newest version itself (not the installed one, which
+// the comparison repeats for it), so the row never reads "1.0.0 / 1.0.0 – Unchanged".
+function availableVersion(part, target) {
+  if (part.state === "unchanged" && part.installed !== part.target) {
+    return target && target.version ? shortVersion(target.version) : shortRevision(part.target);
+  }
+  return partVersion(part, "target");
+}
+
+function partVersion(part, which) {
+  const version = part[`${which}_version`];
+  const commit = part[which];
+  return version ? shortVersion(version) : commit ? shortRevision(commit) : "–";
+}
+
+function guidedRow(table, name, scope, installed, available, badge, level, note) {
+  const row = document.createElement("tr");
+  const nameCell = document.createElement("td");
+  nameCell.append(textElement("strong", "", name), textElement("div", "status-meta", scope));
+  const badgeCell = document.createElement("td");
+  const noteElement = textElement("div", "status-meta", note);
+  badgeCell.append(textElement("span", `status-pill host-level host-level-${level}`, badge), noteElement);
+  // On phones the cells stack and the versions carry their own labels (styles.css).
+  const installedCell = textElement("td", "guided-version", installed);
+  installedCell.setAttribute("data-label", "Installed");
+  const availableCell = textElement("td", "guided-version", available);
+  availableCell.setAttribute("data-label", "Available");
+  row.append(nameCell, installedCell, availableCell, badgeCell);
+  table.appendChild(row);
+  row.note = noteElement;
+  return row;
+}
+
+function guidedStep(list, number, name, state, level, active) {
+  const item = document.createElement("li");
+  item.className = active ? "guided-step guided-step-active" : "guided-step";
+  item.append(textElement("span", "status-meta", `Step ${number}`), textElement("strong", "", name),
+    textElement("span", `status-pill host-level host-level-${level}`, state));
+  list.appendChild(item);
+}
+
+function stepState(kinds, pending, upToDateText) {
+  const status = adminUpdateState;
+  const own = status && kinds.includes(status.kind);
+  if (own && ["awaiting_approval", "restore_awaiting_approval"].includes(status.phase)) {
+    return ["Your review", "warning", true];
+  }
+  if (own && status.busy) {
+    return ["Running", "unknown", true];
+  }
+  if (own && ["failed", "outcome_unknown"].includes(status.phase)) {
+    return ["Failed", "problem", true];
+  }
+  return pending ? ["Update available", "update", false] : [upToDateText, "ok", false];
+}
+
+function renderGuided(box) {
+  box.replaceChildren();
+  const capabilities = guidedCapabilities();
+  box.hidden = !capabilities;
+  if (!capabilities) {
+    return;
+  }
+  const status = adminUpdateState;
+  const parts = status.parts || {};
+  if (parts.state === "failed") {
+    box.appendChild(textElement("p", "admin-message", parts.error || "Which parts changed could not be checked."));
+    return;
+  }
+  if (parts.state !== "checked") {
+    box.appendChild(textElement("p", "status-meta", "Checking which parts the newest version changes…"));
+    return;
+  }
+  const audio = capabilities.steps.includes("audio") ? (parts.parts || {}).audio : null;
+  const available = updateAvailableVersion();
+  const steps = document.createElement("ol");
+  steps.className = "guided-steps";
+  const tooling = (parts.parts || {}).tooling;
+  guidedStep(steps, 1, "Tooling", ...stepState(["tooling", "tooling_restore"], toolingPending(),
+    tooling ? restingLabel(tooling) : "Up to date"));
+  let number = 2;
+  if (audio) {
+    guidedStep(steps, number, "Audio and playback", ...stepState(["audio", "audio_restore"], audioPending(),
+      audio.state === "not_installed" ? "Not activated" : restingLabel(audio)));
+    number += 1;
+  }
+  guidedStep(steps, number, "Web app and gateway", ...stepState(["update", "restore"], Boolean(available),
+    webImageAhead() ? "Newer installed" : "Up to date"));
+  box.appendChild(steps);
+  const reviewPending = ["awaiting_approval", "restore_awaiting_approval"].includes(status.phase);
+  if (status.busy || reviewPending) {
+    return;
+  }
+  const row = document.createElement("div");
+  row.className = "admin-form-row";
+  if (toolingPending()) {
+    row.appendChild(updateButton("Review step 1: tooling", privilegedAction("Update the tooling",
+      () => runUpdateAction("tooling-review", {})), { primary: true, privileged: true }));
+  } else if (audioPending()) {
+    row.appendChild(updateButton("Review step 2: audio and playback", privilegedAction("Update audio and playback",
+      () => runUpdateAction("audio-review", {})), { primary: true, privileged: true }));
+  }
+  const restoreTo = status.tooling && status.tooling.restore_to;
+  if (restoreTo && ["tooling", "tooling_restore"].includes(status.kind) && ["succeeded", "failed"].includes(status.phase)) {
+    row.appendChild(updateButton(`Switch back to the tooling ${shortRevision(restoreTo)}`,
+      privilegedAction("Switch back to the previous tooling", () => runUpdateAction("tooling-restore", {})),
+      { privileged: true }));
+  }
+  if (row.children.length) {
+    box.appendChild(row);
+  }
+}
+
 function renderUpdatesState() {
   const state = latestUpdates && latestUpdates.state;
   const [text, level] = adminUpdateState && adminUpdateState.busy ? ["Updating", "update"]
     : failedUpdateRetry() ? ["Update failed", "problem"]
+    : toolingPending() || audioPending() ? ["Update available", "update"]
     : state === "update_available" ? ["Update available", "update"]
       : state === "up_to_date" ? ["Up to date", "ok"]
       : state === "waiting_for_release" ? ["Waiting for a release", "ok"]
@@ -1048,15 +1401,31 @@ function renderSoftwareUpdates() {
   if (!adminUpdate.infoBox) {
     adminUpdate.replaceChildren();
     adminUpdate.infoBox = document.createElement("div");
+    adminUpdate.guidedBox = document.createElement("div");
+    adminUpdate.guidedBox.className = "guided-update";
+    // The parts table sits in a collapsed "Details" section at the end, after the steps and their button. Built once, so a
+    // refresh replaces only its content and keeps it open or closed as the reader left it.
+    adminUpdate.detailsBox = document.createElement("details");
+    adminUpdate.detailsBox.className = "update-details";
+    adminUpdate.detailsBody = document.createElement("div");
+    adminUpdate.detailsBox.append(textElement("summary", "update-details-summary", "Details"), adminUpdate.detailsBody);
     adminUpdate.installBox = document.createElement("div");
-    adminUpdate.append(adminUpdate.infoBox, adminUpdate.installBox);
+    adminUpdate.append(adminUpdate.infoBox, adminUpdate.guidedBox, adminUpdate.installBox, adminUpdate.detailsBox);
   }
   renderUpdateInfo(adminUpdate.infoBox);
+  renderGuided(adminUpdate.guidedBox);
+  adminUpdate.detailsBody.replaceChildren();
+  if (latestUpdates) {
+    const result = latestUpdates.result || null;
+    renderPartsTable(adminUpdate.detailsBody, result && result.available ? result.available : null);
+  }
   renderInstall(adminUpdate.installBox);
   renderRestore();
   // While a review (or the password prompt that may follow) is open, it is the only thing
   // shown: the version overview and "Check now" return after cancel or completion.
   adminUpdate.infoBox.hidden = Boolean(adminUpdate.installBox.reviewCard);
+  adminUpdate.detailsBox.hidden = !latestUpdates || Boolean(adminUpdate.installBox.reviewCard);
+  adminUpdate.guidedBox.hidden = adminUpdate.guidedBox.hidden || Boolean(adminUpdate.installBox.reviewCard);
 }
 
 function scheduleAdminUpdate(delayMs) {
@@ -1086,8 +1455,13 @@ async function fetchAdminUpdate() {
     adminUpdateReceivedAt = Date.now();
     adminUpdateState = response.ok || body.configured === false ? body : { configured: true, phase: "idle" };
     renderSoftwareUpdates();
+    maybeCheckParts();
+    const parts = adminUpdateState.parts || {};
     if (adminUpdateState.busy) {
       scheduleAdminUpdate(2000);
+    } else if (guidedCapabilities() && (parts.state === "checking"
+        || (["tooling", "tooling_restore"].includes(adminUpdateState.kind) && ["succeeded", "restored"].includes(adminUpdateState.phase)))) {
+      scheduleAdminUpdate(3000);  // the updater restarts after a tooling step, then compares again
     }
   } catch {
     // During an update the web restarts: keep waiting instead of showing an error.
@@ -1175,8 +1549,11 @@ async function runUpdateAction(action, body) {
     // The password and its errors belong to the dialog (admin.js), never to this section.
     const code = payload.error && payload.error.code;
     const again = () => runUpdateAction(action, body);
-    const reason = action === "restore" ? "Restore the previous version"
-      : action === "channel" ? "Change the update channel" : "Install the update";
+    const reasons = { restore: "Restore the previous version", channel: "Change the update channel",
+      "tooling-review": "Update the tooling", "tooling-restore": "Switch back to the previous tooling",
+      "audio-review": "Update audio and playback", "audio-restore": "Restore audio and playback",
+      "parts-check": "Check which parts changed" };
+    const reason = reasons[action] || "Install the update";
     if (response.status === 403 && code === "reauthenticate" && typeof window.adminReauthenticate === "function") {
       window.adminReauthenticate({ reason, onSuccess: again });
       return false;
@@ -1196,7 +1573,7 @@ async function runUpdateAction(action, body) {
   return accepted;
 }
 
-// Pi system updates (docs/plans/general_open_pi-system-updates.md): everyone sees the counts,
+// Pi system updates (docs/plans/general_done_pi-system-updates.md): everyone sees the counts,
 // the administrator sees the packages and can install them, or restart or shut down the Pi. Like the image
 // review, the review card is built once per review so typing is never cleared.
 const systemPhaseText = {
@@ -1221,9 +1598,10 @@ const systemPhaseText = {
 };
 const systemProblems = ["checks_failed", "install_failed", "outcome_unknown", "restart_failed", "shutdown_failed"];
 const systemActions = {
-  install: { reason: "Install the system updates", word: "install", confirm: "Confirm install" },
-  restart: { reason: "Restart the Pi", word: "restart", confirm: "Confirm restart" },
-  shutdown: { reason: "Shut down the Pi", word: "shutdown", confirm: "Confirm shutdown" },
+  install: { reason: "Install the system updates", statement: "I have read this review. Install the system updates now.",
+    confirm: "Confirm install" },
+  restart: { reason: "Restart the Pi", statement: "Restart the Pi now.", confirm: "Confirm restart" },
+  shutdown: { reason: "Shut down the Pi", statement: "Shut down the Pi now.", confirm: "Confirm shutdown" },
 };
 let systemUpdateState = null;
 let systemReconnecting = false;
@@ -1387,7 +1765,7 @@ function renderSystemReview(review) {
   const countdown = textElement("dd", "review-countdown", `${review.expires_in_seconds} s`);
   list.append(textElement("dt", "", "Confirm within"), countdown);
   box.appendChild(list);
-  box.appendChild(confirmRow(systemActions[action].word, systemActions[action].confirm,
+  box.appendChild(confirmRow(systemActions[action].statement, systemActions[action].confirm,
     () => runSystemAction("approve", { operation: review.operation, digest: review.digest }),
     () => runSystemAction("cancel", { operation: review.operation })));
   box.countdown = countdown;

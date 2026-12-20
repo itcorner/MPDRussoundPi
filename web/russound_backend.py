@@ -284,7 +284,7 @@ class RussoundBackend:
                 source_id = None
                 if isinstance(source_index, int):
                     source_id = next((input_item.get("id") for input_item in inputs if input_item.get("id") == source_index + 1), None)
-                return {
+                result = {
                     "power": bool(zone_info.get("power", False)),
                     "source": source_id or (inputs[0].get("id") if inputs else ""),
                     "volume": int(zone_info.get("volume", 0)),
@@ -293,6 +293,12 @@ class RussoundBackend:
                     "loudness": bool(zone_info.get("loudness", False)),
                     "balance": int(zone_info.get("balance", 0)),
                 }
+                # Read with its own request; only when the controller answered it, so a missed
+                # answer keeps the known value. Dropped here before (rc.2 acceptance, 2026-12-02:
+                # a fresh installation showed 0 while the controller turned the zone on at 56).
+                if isinstance(zone_info.get("turn_on_volume"), int):
+                    result["turn_on_volume"] = max(0, min(100, zone_info["turn_on_volume"]))
+                return result
             logging.debug("Russound controller %s - zone %s did not answer the zone read", controller, zone_number)
             return None
         finally:

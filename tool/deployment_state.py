@@ -23,6 +23,13 @@ from tool.deployment_native_source import NATIVE_CANDIDATE, NativeError, validat
 
 
 STATE_ROOT = Path("/var/lib/mpdrussoundpi-deploy")
+# The audio side (tool/deployment_audio.py): code from the tooling commit, one audio user and its
+# configuration's hash. It names no images, so image cleanup skips it.
+AUDIO_CANDIDATE = "audio-tooling-revision"
+AUDIO_RECOVERY_CHECKS = {"previous-units": "passed"}
+_REVISION = re.compile(r"[a-f0-9]{40,64}")
+_USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+_SHA256 = re.compile(r"[a-f0-9]{64}")
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 PHASES = ("prepared", "inputs-verified", "backup-complete", "apply-complete", "checks-complete")
 _UNSET = object()
@@ -45,9 +52,21 @@ def operation_id(value: Any) -> None:
         raise StateError("Operation identity must be a canonical UUID") from None
 
 
+def audio_candidate(value: Any) -> None:
+    if (not is_mapping(value) or set(value) != {"kind", "revision", "user", "config_sha256"}
+            or value["kind"] != AUDIO_CANDIDATE
+            or not isinstance(value["revision"], str) or not _REVISION.fullmatch(value["revision"])
+            or not isinstance(value["user"], str) or not _USER.fullmatch(value["user"])
+            or not isinstance(value["config_sha256"], str) or not _SHA256.fullmatch(value["config_sha256"])):
+        raise StateError("Invalid audio candidate")
+
+
 def candidate(value: Any) -> None:
     if not is_mapping(value):
         raise StateError("Invalid development image candidate")
+    if value.get("kind") == AUDIO_CANDIDATE:
+        audio_candidate(value)
+        return
     if value.get("kind") == NATIVE_CANDIDATE:
         try:
             native_candidate(value)
@@ -539,7 +558,12 @@ class StateStore:
                         if (image["gateway"] != "managed" or image["platform"] != platform
                                 or image["revision"] != native_selection["revision"]):
                             raise StateError("Native handover recovery candidate identity differs from its baseline")
-                    if native or handover_native or handover_resume:
+                    audio = selection.get("kind") == AUDIO_CANDIDATE
+                    if audio and (restore_native or handover_native or handover_resume):
+                        raise StateError("Audio recovery keeps the committed audio deployment as it is")
+                    if audio:
+                        expected = AUDIO_RECOVERY_CHECKS
+                    elif native or handover_native or handover_resume:
                         expected = ({"original-runtime": "passed", "data-preserved": "passed"}
                                     if handover_resume else
                                     {"original-runtime": "passed", "matching-data": "passed"})
@@ -548,7 +572,7 @@ class StateStore:
                         expected = ({"containers": "passed", "gateway": "passed"}
                                     if metadata["gateway"] == "standalone" else
                                     {"containers": "passed", "http": "passed", "backend": "passed", "playback": "passed"})
-                    if receipt["required"] != expected and (native or handover_native or handover_resume
+                    if receipt["required"] != expected and (native or audio or handover_native or handover_resume
                                                              or receipt["required"] != absent):
                         raise StateError("Recovery requires matching approval and all independent runtime checks")
                     if restore_native:

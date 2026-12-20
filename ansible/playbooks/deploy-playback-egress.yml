@@ -1,8 +1,14 @@
 ---
 - name: Enforce public-only outbound MPD stream destinations
-  hosts: musicpi
+  hosts: all
   become: true
   pre_tasks:
+    - name: Require exactly one selected Pi
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
+      tags: always
     - name: Validate playback egress inputs
       ansible.builtin.import_role:
         name: ../roles/deployment_inputs

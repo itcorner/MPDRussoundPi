@@ -88,6 +88,8 @@ class CollectorTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content)
         (self.root / "sys/class/net/wlan0/wireless").mkdir(parents=True)
+        (self.root / "sys/class/net/eth0/device").mkdir(parents=True)  # a physical NIC, no cable
+        (self.root / "sys/class/net/docker0").mkdir(parents=True)  # virtual: never reported
         self.clock = Clock()
         self.calls: list[list[str]] = []
         self.tools = {"vcgencmd", "timedatectl", "nmcli", "ip"}
@@ -192,7 +194,7 @@ class CollectorTests(unittest.TestCase):
         shutil_path = self.root / "proc/net/route"
         shutil_path.write_text("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
                                "eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\n")
-        (self.root / "sys/class/net/eth0/device").mkdir(parents=True)
+        (self.root / "sys/class/net/eth0/device").mkdir(parents=True, exist_ok=True)
         (self.root / "sys/class/net/eth0/operstate").write_text("up\n")
         collector = self.collector(run=lambda argv: '[{"addr_info":[{"family":"inet","local":"10.0.0.7","prefixlen":8,"scope":"global"}]}]')
         collector.refresh("network")

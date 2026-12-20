@@ -12,7 +12,7 @@ Provides a TCP Russound simulator with configurable zone/keypad state, RNET requ
 
 ## Test Cases
 
-[Dummy backend integration tests](../../../tests/test_dummy_backend.py) cover read/write round trips, all-zone power, persistence, unsolicited broadcasts, checksum generation, broadcast and targeted keypad displays, and ignored unsimulated keypads.
+[Dummy backend tests](../../../tests/test_dummy_backend.py) compare replies, change messages and keypad events with frames recorded from a CAA66, and cover missing controllers, the ignored all-zones frame, persistence with and without the TUI, change messages through the real connector, broadcast and targeted keypad displays, and ignored unsimulated keypads.
 
 ## Blind Spots
 

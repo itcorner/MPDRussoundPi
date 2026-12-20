@@ -31,6 +31,8 @@ let hasUnsavedChanges = false;
 let baselineConnectionHash = "";
 let statusInFlight = false;
 let baselineShortcutsHash = "";
+// A restore shows a backup in the editor (loadEditorDraft): unsaved until saved, whatever the fields say.
+let editorDraft = false;
 const draftZones = new Map();
 let currentSoundZones = [];
 
@@ -126,7 +128,8 @@ function escapeAttribute(value) {
 }
 
 function collectBackend() {
-  const savedBackend = configPayload?.config?.backend || {};
+  // Without a configuration the payload's backend is only a placeholder, never a saved value.
+  const savedBackend = configPayload?.config_required ? {} : configPayload?.config?.backend || {};
   const effective = configPayload?.effective_backend;
   const pollInterval = Number(backendPollInterval.value);
   const incompleteSavedEndpoint = configPayload?.config_required === false &&
@@ -193,6 +196,13 @@ function setBackendSource(field, source) {
   badge.hidden = presentation.label === "Config file";
 }
 
+// The environment (e.g. the Pi's Compose setup) can provide the TCP endpoint: its host, with
+// the port from the environment or the default. The configuration then needs no endpoint of
+// its own and none is written (D4); the server applies the same rule.
+function effectiveEndpointComplete(effective) {
+  return effective?.host?.source === "environment" && Boolean(effective.host.value && effective.port?.value);
+}
+
 function renderBackendFields(payload) {
   const savedBackend = payload.config?.backend || {};
   const effective = payload.effective_backend;
@@ -202,9 +212,9 @@ function renderBackendFields(payload) {
   const environmentMode = modeSource === "environment";
   const savedSerialOverridden = environmentMode && Boolean(savedBackend.device);
   const incompleteSavedEndpoint = payload.config_required === false &&
-    !savedBackend.device && !(savedBackend.host && savedBackend.port);
+    !savedBackend.device && !(savedBackend.host && savedBackend.port) && !effectiveEndpointComplete(effective);
   const missingSavedEndpoint = environmentMode && !savedBackend.device &&
-    !(savedBackend.host && savedBackend.port);
+    !(savedBackend.host && savedBackend.port) && !effectiveEndpointComplete(effective);
   backendMode.value = environmentMode
     ? effective?.mode?.value || "tcp"
     : savedBackend.device ? "serial" : "tcp";
@@ -228,7 +238,9 @@ function renderBackendFields(payload) {
     details.push("The saved endpoint is serial; remove the environment override before editing TCP values.");
   }
   if (missingSavedEndpoint && payload.config_required !== false) {
-    details.push("No saved endpoint exists yet; remove the environment override to complete initial setup.");
+    if (!effectiveEndpointComplete(effective)) {
+      details.push("No saved endpoint exists yet; remove the environment override to complete initial setup.");
+    }
   } else if (missingSavedEndpoint) {
     const missingOverriddenValue = (hostSource === "environment" && !savedBackend.host) ||
       (portSource === "environment" && !savedBackend.port);
@@ -514,8 +526,9 @@ function updateSaveButtonState() {
   configSaveText.setAttribute("role", failed ? "alert" : "status");
   configSaveText.textContent = saveInFlight ? "Saving…"
     : succeeded || failed ? saveResult.text
-      : configPayload?.config_required ? "The setup is not saved yet" : "Unsaved changes";
-  saveConfigButton.textContent = configPayload?.config_required ? "Save setup" : "Save";
+      : editorDraft ? "The restore is not saved yet"
+        : configPayload?.config_required ? "The setup is not saved yet" : "Unsaved changes";
+  saveConfigButton.textContent = editorDraft ? "Restore" : configPayload?.config_required ? "Save setup" : "Save";
 }
 
 // Saving the configuration is an administrator action: a guest signs in first.
@@ -536,7 +549,7 @@ const configSignIn = document.getElementById("configSignIn");
 
 function editorControls() {
   return Array.from(document.querySelectorAll("main input, main select, main textarea, main button"))
-    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note"));
+    .filter((control) => !control.closest(".system-panel, .config-slot-sound, .config-lock-note, .setup-nav, .setup-password, .setup-power, .setup-restore-choice"));
 }
 
 function applyEditLock() {
@@ -555,10 +568,14 @@ function applyEditLock() {
   }
 }
 
+// Whether a field differs from what was last loaded (the saved configuration, or a backup being restored).
+function hasFieldChanges() {
+  return hashZoneSlots(collectZoneSlots()) !== baselineZoneSlotsHash || hashSourceSlots(collectSourceSlots()) !== baselineSourceSlotsHash
+    || connectionHash() !== baselineConnectionHash || JSON.stringify(collectShortcuts()) !== baselineShortcutsHash;
+}
+
 function recomputeUnsavedChanges() {
-  const currentHash = hashZoneSlots(collectZoneSlots());
-  const currentSourceHash = hashSourceSlots(collectSourceSlots());
-  hasUnsavedChanges = Boolean(configPayload?.config_required) || currentHash !== baselineZoneSlotsHash || currentSourceHash !== baselineSourceSlotsHash || connectionHash() !== baselineConnectionHash || JSON.stringify(collectShortcuts()) !== baselineShortcutsHash;
+  hasUnsavedChanges = editorDraft || Boolean(configPayload?.config_required) || hasFieldChanges();
   if (hasUnsavedChanges && saveResult && saveResult.ok) {
     setSaveResult(null);  // a new edit after a save: back to the buttons
     return;
@@ -567,6 +584,7 @@ function recomputeUnsavedChanges() {
 }
 
 function renderEditor(payload) {
+  editorDraft = false;
   configPayload = payload;
   controllerZones.innerHTML = "";
   configSources.innerHTML = "";
@@ -738,12 +756,18 @@ function collectSourceSlots() {
   }));
 }
 
+// An output without a station: named by its label, so several outputs stay distinguishable
+// (on a new installation nothing plays yet, and every entry read "No station selected").
+function noStationText(output) {
+  return output?.label ? `${output.label} – no station selected` : "No station selected";
+}
+
 function populatePlaybackOutputs(row, binding) {
   const select = row.querySelector('[data-field="playback-output"]');
   select.add(new Option("Not mapped", "null"));
   for (const output of configPayload.playback_outputs || []) {
     const value = JSON.stringify({ agent_id: output.agent_id, output_id: output.output_id });
-    select.add(new Option(`${output.station_name || "No station selected"} [${output.agent_id} / ${output.output_id}]${output.available ? "" : " (unavailable)"}`, value));
+    select.add(new Option(`${output.station_name || noStationText(output)} [${output.agent_id} / ${output.output_id}]${output.available ? "" : " (unavailable)"}`, value));
   }
   const value = binding ? JSON.stringify({ agent_id: binding.agent_id, output_id: binding.output_id }) : "null";
   if (!Array.from(select.options).some((option) => option.value === value)) {
@@ -763,9 +787,9 @@ function updatePlaybackPreview(row) {
     input.id === Number(row.dataset.sourceId) &&
     input.playback_output?.agent_id === binding?.agent_id &&
     input.playback_output?.output_id === binding?.output_id);
-  const station = resolved?.playback_status === "no_station" ? "No station selected"
+  const station = resolved?.playback_status === "no_station" ? noStationText(output)
     : resolved && !["unmapped"].includes(resolved.playback_status) ? resolved.display_name
-    : output?.station_name || (output ? "No station selected" : "Unavailable");
+    : output?.station_name || (output ? noStationText(output) : "Unavailable");
   preview.textContent = binding ? station : "Not mapped";
   select.title = !binding ? "" : resolved?.playback_message ||
     (!output ? "Playback output unavailable; fallback name will be used."
@@ -778,6 +802,15 @@ function updatePlaybackPreview(row) {
   }
 }
 
+// The restore (config_setup.js) shows a checked backup: the editor payload the server built from it,
+// with the saved file's revision, so saving it stays a conditional save.
+function loadEditorDraft(payload) {
+  renderEditor(payload);
+  editorDraft = true;
+  applyEditLock();
+  recomputeUnsavedChanges();
+}
+
 async function fetchConfigEditor() {
   try {
   const response = await apiFetch("/api/config");
@@ -788,6 +821,7 @@ async function fetchConfigEditor() {
   const payload = await response.json();
   renderEditor(payload);
   applyEditLock();
+  document.dispatchEvent(new CustomEvent("config-loaded"));
   } catch {
     setMessage("Failed to load configuration. Check the connection and retry.", true);
   }
@@ -806,7 +840,9 @@ async function saveConfig() {
   const effective = configPayload?.effective_backend;
   const savedMode = savedBackend.device ? "serial" : "tcp";
   const persistenceMode = effective?.mode?.source === "environment" ? savedMode : backendMode.value;
-  const preserveIncompleteEndpoint = configPayload?.config_required === false &&
+  // An endpoint from the environment needs no saved host or port; values given are still checked.
+  const environmentEndpoint = effective?.mode?.source === "environment" && effectiveEndpointComplete(effective);
+  const preserveIncompleteEndpoint = !environmentEndpoint && configPayload?.config_required === false &&
     !savedBackend.device && !(savedBackend.host && savedBackend.port) &&
     !backend.device && !(backend.host && backend.port) &&
     ["host", "port", "device", "baud"].every((key) => backend[key] === savedBackend[key]);
@@ -817,7 +853,7 @@ async function saveConfig() {
   }
   if (!preserveIncompleteEndpoint && effective?.mode?.source === "environment" &&
       !savedBackend.device && !(savedBackend.host && savedBackend.port) &&
-      (!backend.host || !backend.port)) {
+      (!backend.host || !backend.port) && !effectiveEndpointComplete(effective)) {
     setSaveResult(
       "No saved backend endpoint is available to complete setup. Remove or change the environment override, restart the web service, then save the endpoint in the config file.",
       false,
@@ -828,7 +864,10 @@ async function saveConfig() {
     setSaveResult("Enter a poll interval of at least 1 second.", false);
     return;
   }
-  if (!preserveIncompleteEndpoint && persistenceMode === "tcp" && (!backend.host || !Number.isInteger(backend.port) || backend.port < 1 || backend.port > 65535)) {
+  const portInvalid = !Number.isInteger(backend.port) || backend.port < 1 || backend.port > 65535;
+  if (!preserveIncompleteEndpoint && persistenceMode === "tcp" && (environmentEndpoint
+    ? ("host" in backend && !backend.host) || ("port" in backend && portInvalid)
+    : !backend.host || portInvalid)) {
     setSaveResult("Enter a gateway host and a TCP port from 1 to 65535.", false);
     return;
   }
@@ -853,6 +892,9 @@ async function saveConfig() {
         "Content-Type": "application/json",
         ...(revision ? { "X-Config-Revision": revision } : {}),
         ...(adminToken() ? { "X-CSRF-Token": adminToken() } : {}),
+        // A restore adds its checked backup and the identity choice (config_setup.js).
+        ...(typeof window !== "undefined" && typeof window.setupRestoreHeaders === "function"
+          ? window.setupRestoreHeaders() : {}),
       },
       body: JSON.stringify({
         ...(preserveIncompleteEndpoint ? {} : { backend }),
@@ -871,6 +913,13 @@ async function saveConfig() {
         window.adminLogin({ reason: "Save the configuration", onSuccess: saveConfig });
         return;
       }
+      if (response.status === 403 && code === "reauthenticate" && typeof window !== "undefined"
+          && typeof window.adminReauthenticate === "function") {
+        // A restore on an installed Pi replaces everything: the password is asked again first.
+        setSaveResult(null);
+        window.adminReauthenticate({ reason: "Restore the backup", onSuccess: saveConfig });
+        return;
+      }
       const message = typeof payload.error === "string" ? payload.error
         : payload.error && typeof payload.error.message === "string" ? payload.error.message : null;
       setSaveResult(message || (code === "csrf" ? "Reload the page and save again."
@@ -880,6 +929,7 @@ async function saveConfig() {
     renderEditor(payload);
     applyEditLock();
     setSaveResult("Configuration saved.", true);
+    document.dispatchEvent(new CustomEvent("config-saved", { detail: payload }));
   } catch {
     setSaveResult("Failed to save configuration. Check the connection and retry.", false);
   } finally {

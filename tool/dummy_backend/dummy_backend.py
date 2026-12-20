@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import curses
+import os
 from collections import deque
 import json
 import logging
@@ -16,8 +17,15 @@ from typing import Any, Callable, cast
 LOG = logging.getLogger("tool.dummy_backend")
 DEFAULT_STATE_PATH = Path(__file__).with_name("example_state.json")
 DEFAULT_KEYPAD_ID = 1
-ZONE_INFO_RESPONSE_SIGNATURE = ["04", "02", "00"]
-USER_PARAMETER_RESPONSE_SIGNATURE = ["05", "02", "00"]
+# A CAA66 answers for all six zones, whether or not a room is connected.
+ZONES_PER_CONTROLLER = 6
+KEYPAD_POWER = (0x6C,)
+KEYPAD_SOURCE = (0x6B,)
+KEYPAD_VOLUME_UP = (0x7F,)
+KEYPAD_VOLUME_DOWN = (0xF1, 0x7F)
+# Second byte of the volume feedback: what changed the volume.
+VOLUME_CHANGED_BY_KEYPAD = 0x0A
+VOLUME_CHANGED_BY_RS232 = 0x1E
 ZONE_FIELD_DEFS: tuple[tuple[str, str, str, int | None, int | None], ...] = (
     ("power", "Power", "bool", None, None),
     ("source", "Source", "int", 1, 8),
@@ -30,20 +38,21 @@ ZONE_FIELD_DEFS: tuple[tuple[str, str, str, int | None, int | None], ...] = (
     ("background_color", "Background Color", "int", 0, 15),
     ("do_not_disturb", "Do Not Disturb", "bool", None, None),
     ("party_mode", "Party Mode", "int", 0, 2),
-    ("shared_source", "Shared Source", "bool", None, None),
 )
 
 
-def _zero_based(value: int) -> int:
-    return max(0, int(value) - 1)
+def _int_or(value: Any, default: int) -> int:
+    return default if value is None else int(value)
+
+
+def build_frame(body: list[int] | tuple[int, ...]) -> bytes:
+    """Complete an RNET frame: `F0`, the body, checksum, `F7`."""
+    frame = bytes((0xF0, *body))
+    return frame + bytes(((len(frame) + sum(frame)) & 0x7F, 0xF7))
 
 
 def _to_hex_bytes(payload: bytes | bytearray) -> list[str]:
     return [f"{byte:02X}" for byte in payload]
-
-
-def _from_hex_bytes(values: list[str]) -> bytes:
-    return bytes(int(value, 16) for value in values)
 
 
 def _clamp(value: int, minimum: int, maximum: int) -> int:
@@ -99,7 +108,6 @@ class ZoneState:
     background_color: int = 0
     do_not_disturb: bool = False
     party_mode: int = 0
-    shared_source: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "ZoneState":
@@ -108,44 +116,16 @@ class ZoneState:
         return cls(
             power=bool(data.get("power", False)),
             source=int(data.get("source", 1) or 1),
-            volume=_clamp_even(int(data.get("volume", 20) or 20), 0, 100),
+            volume=_clamp_even(_int_or(data.get("volume"), 20), 0, 100),
             bass=int(data.get("bass", 0) or 0),
             treble=int(data.get("treble", 0) or 0),
             loudness=bool(data.get("loudness", False)),
             balance=int(data.get("balance", 0) or 0),
-            turn_on_volume=_clamp_even(int(data.get("turn_on_volume", 20) or 20), 0, 100),
+            turn_on_volume=_clamp_even(_int_or(data.get("turn_on_volume"), 20), 0, 100),
             background_color=int(data.get("background_color", 0) or 0),
             do_not_disturb=bool(data.get("do_not_disturb", False)),
             party_mode=int(data.get("party_mode", 0) or 0),
-            shared_source=bool(data.get("shared_source", False)),
         )
-
-    def to_display_payload(self) -> dict[str, int | bool]:
-        return {
-            "power": self.power,
-            "source_index": max(0, int(self.source) - 1),
-            "volume": max(0, min(100, int(self.volume))),
-            "bass": max(-10, min(10, int(self.bass))),
-            "treble": max(-10, min(10, int(self.treble))),
-            "loudness": self.loudness,
-            "balance": max(-10, min(10, int(self.balance))),
-            "system_power": self.power,
-            "shared_source": self.shared_source,
-            "turn_on_volume": max(0, min(100, int(self.turn_on_volume))),
-        }
-
-    def zone_info_fields(self) -> dict[str, int]:
-        return {
-            "power": 1 if self.power else 0,
-            "source_index": max(0, int(self.source) - 1),
-            "volume": _clamp(int(self.volume) // 2, 0, 50),
-            "bass": _clamp(int(self.bass) + 10, 0, 20),
-            "treble": _clamp(int(self.treble) + 10, 0, 20),
-            "loudness": 1 if self.loudness else 0,
-            "balance": _clamp(int(self.balance) + 10, 0, 20),
-            "system_power": 1 if self.power else 0,
-            "shared_source": 1 if self.shared_source else 0,
-        }
 
     def parameter_raw_value(self, parameter_id: int) -> int:
         if parameter_id == 0:
@@ -170,7 +150,7 @@ class ZoneState:
         elif parameter_id == 3:
             self.balance = value - 10
         elif parameter_id == 4:
-            self.turn_on_volume = _clamp(value * 2, 0, 100)
+            self.apply_turn_on_volume(value * 2)
         elif parameter_id == 5:
             self.background_color = value
         elif parameter_id == 6:
@@ -178,12 +158,24 @@ class ZoneState:
         elif parameter_id == 7:
             self.party_mode = value
 
-    def apply_power_value(self, power_value: int) -> None:
-        self.power = bool(power_value)
+    def apply_power_value(self, power_value: int) -> bool:
+        """Return whether the power changed; a zone starts at its turn-on volume."""
+        power = bool(power_value)
+        if power == self.power:
+            return False
+        self.power = power
+        if power:
+            self.volume = self.turn_on_volume
+        return True
+
+    def apply_turn_on_volume(self, volume: int) -> None:
+        # The controller also applies the value as the current volume, for a zone on or off.
+        self.turn_on_volume = _clamp_even(volume, 0, 100)
+        self.volume = self.turn_on_volume
 
     def apply_source_value(self, source_value: int) -> None:
+        # A zone that is off takes the source and stays off.
         self.source = max(1, int(source_value) + 1)
-        self.power = True
 
     def apply_volume_value(self, volume_value: int) -> None:
         self.volume = _clamp_even(int(volume_value) * 2, 0, 100)
@@ -201,13 +193,12 @@ class ZoneState:
             "background_color": self.background_color,
             "do_not_disturb": self.do_not_disturb,
             "party_mode": self.party_mode,
-            "shared_source": self.shared_source,
         }
 
     def adjust_field(self, field_name: str, delta: int) -> None:
         if field_name == "power":
             if delta:
-                self.power = not self.power
+                self.apply_power_value(not self.power)
             return
         if field_name == "source":
             self.source = _clamp(self.source + delta, 1, 8)
@@ -229,7 +220,7 @@ class ZoneState:
             self.balance = _clamp(self.balance + delta, -10, 10)
             return
         if field_name == "turn_on_volume":
-            self.turn_on_volume = _clamp_even(self.turn_on_volume + (delta * 2), 0, 100)
+            self.apply_turn_on_volume(self.turn_on_volume + (delta * 2))
             return
         if field_name == "background_color":
             self.background_color = _clamp(self.background_color + delta, 0, 15)
@@ -240,10 +231,6 @@ class ZoneState:
             return
         if field_name == "party_mode":
             self.party_mode = _clamp(self.party_mode + delta, 0, 2)
-            return
-        if field_name == "shared_source":
-            if delta:
-                self.shared_source = not self.shared_source
 
 
 @dataclass
@@ -276,14 +263,69 @@ class DummyRussoundState:
     keypad_overrides: dict[int, dict[int, dict[int, KeypadDisplayState]]] = field(default_factory=lambda: {})
     # Runtime-only toggle; when off the backend stays silent to simulate unresponsive hardware.
     responses_enabled: bool = field(default=True, compare=False)
-    zone_update_callback: Callable[[int, int], None] | None = field(default=None, repr=False, compare=False)
+    # Receives the frames the controller sends on its own; set by the TCP server.
+    notification_callback: Callable[[bytes], None] | None = field(default=None, repr=False, compare=False)
 
-    def set_zone_update_callback(self, callback: Callable[[int, int], None] | None) -> None:
-        self.zone_update_callback = callback
+    def _notify(self, *frames: bytes) -> None:
+        if self.notification_callback is not None:
+            self.notification_callback(b"".join(frames))
 
-    def notify_zone_update(self, controller_id: int, zone_number: int) -> None:
-        if self.zone_update_callback is not None:
-            self.zone_update_callback(controller_id, zone_number)
+    def _source_class_frame(self, controller_id: int, zone_number: int, *body: int) -> bytes:
+        # Zone changes are published to the source class 0x7D.
+        return build_frame((controller_id - 1, zone_number - 1, 0x7D, 0x00, 0x00, 0x7F, *body))
+
+    def notify_power(self, controller_id: int, zone_number: int) -> None:
+        zone = self.controllers[controller_id][zone_number]
+
+        def publish(leaf: int, value: int) -> bytes:
+            return self._source_class_frame(
+                controller_id, zone_number,
+                0x00, 0x03, 0x04, 0x04, leaf, 0x02, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, value)
+
+        if zone.power:
+            frames = [publish(0x06, 0), publish(0x00, zone.volume // 2), self._source_feedback(controller_id, zone_number)]
+        else:
+            frames = [publish(0x06, 0), publish(0x00, 0x48), publish(0x04, 0), publish(0x05, 0), publish(0x02, 0)]
+        frames.append(self._source_class_frame(
+            controller_id, zone_number,
+            0x05, 0x02, 0x01, 0x00, 0x02, 0x01, 0x00, 0xF1, 0x23, 0x00, int(zone.power), 0x00, zone_number - 1, 0x00, 0x01))
+        self._notify(*frames)
+
+    def notify_volume(self, controller_id: int, zone_number: int, changed_by: int) -> None:
+        zone = self.controllers[controller_id][zone_number]
+        if zone.power:
+            self._notify(self._source_class_frame(
+                controller_id, zone_number, 0x06, zone.volume // 2, changed_by, 0xF1, 0x6F, 0x01, 0x10))
+
+    def _source_feedback(self, controller_id: int, zone_number: int) -> bytes:
+        source_index = self.controllers[controller_id][zone_number].source - 1
+        return self._source_class_frame(
+            controller_id, zone_number, 0x06, 0x00 if source_index else 0x41, source_index, 0x00, 0x00, 0x05)
+
+    def notify_source(self, controller_id: int, zone_number: int) -> None:
+        if self.controllers[controller_id][zone_number].power:
+            self._notify(self._source_feedback(controller_id, zone_number))
+
+    def adjust_from_keypad(self, controller_id: int, zone_number: int, field_name: str, delta: int) -> None:
+        """Change a value as if on the zone's keypad; only power, source and volume have keys."""
+        zone = self.controllers[controller_id][zone_number]
+        zone.adjust_field(field_name, delta)
+        if field_name not in {"power", "source", "volume"}:
+            return
+        key = {
+            "power": KEYPAD_POWER,
+            "source": KEYPAD_SOURCE,
+            "volume": KEYPAD_VOLUME_UP if delta > 0 else KEYPAD_VOLUME_DOWN,
+        }[field_name]
+        self._notify(build_frame((
+            controller_id - 1, 0x00, 0x7F, controller_id - 1, zone_number - 1, 0x00,
+            0x05, 0x03, 0x02, 0x00, 0x00, 0x02, 0x04, 0x03, *key, 0x00, 0x00, 0x00, 0x00, zone_number - 1, 0x01)))
+        if field_name == "power":
+            self.notify_power(controller_id, zone_number)
+        elif field_name == "source":
+            self.notify_source(controller_id, zone_number)
+        else:
+            self.notify_volume(controller_id, zone_number, VOLUME_CHANGED_BY_KEYPAD)
 
     @classmethod
     def from_file(cls, state_path: Path | None) -> "DummyRussoundState":
@@ -308,6 +350,8 @@ class DummyRussoundState:
                 except (TypeError, ValueError):
                     continue
                 controllers[controller_id][zone_number] = ZoneState.from_dict(zone_data)
+            for zone_number in range(1, ZONES_PER_CONTROLLER + 1):
+                controllers[controller_id].setdefault(zone_number, ZoneState())
 
         keypad_overrides: dict[int, dict[int, dict[int, KeypadDisplayState]]] = {}
         raw_keypad_overrides = cast(dict[str, Any], data.get("keypad_overrides") or {})
@@ -335,16 +379,23 @@ class DummyRussoundState:
                         cast(dict[str, Any], display_state)
                     )
 
-        return cls(
+        state = cls(
             controllers=controllers,
             keypad_overrides=keypad_overrides,
         )
+        # Created up front so that saving never races with the first use of a display.
+        for controller_id, zone_number in state.zone_addresses():
+            state.keypad_display(controller_id, zone_number, DEFAULT_KEYPAD_ID)
+        return state
 
     def zone(self, controller_id: int, zone_number: int) -> ZoneState:
         controller = self.controllers.setdefault(controller_id, {})
         if zone_number not in controller:
             controller[zone_number] = ZoneState()
         return controller[zone_number]
+
+    def has_zone(self, controller_id: int | None, zone_number: int | None) -> bool:
+        return zone_number in self.controllers.get(controller_id, {})
 
     def zone_addresses(self) -> list[tuple[int, int]]:
         addresses: list[tuple[int, int]] = []
@@ -384,74 +435,34 @@ class DummyRussoundState:
         return zone_map[keypad_number]
 
     def save_to_file(self, state_path: Path) -> None:
-        state_path.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+        temporary_path = state_path.with_name(state_path.name + ".tmp")
+        temporary_path.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary_path, state_path)
 
-    def _build_zone_info_response(self, controller_id: int, zone_number: int) -> list[str]:
-        zone = self.zone(controller_id, zone_number)
-        fields = zone.zone_info_fields()
-        response = [
-            "04",
-            "02",
-            "00",
-            f"{_zero_based(zone_number):02X}",
-            "07",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            f"{fields['power']:02X}",
-            f"{fields['source_index']:02X}",
-            f"{fields['volume']:02X}",
-            f"{fields['bass']:02X}",
-            f"{fields['treble']:02X}",
-            f"{fields['loudness']:02X}",
-            f"{fields['balance']:02X}",
-            f"{fields['system_power']:02X}",
-            f"{fields['shared_source']:02X}",
-            "00",
-            "00",
-            "00",
-            "F7",
-        ]
-        return response
+    def _build_reply(self, controller_id: int, *body: int) -> bytes:
+        return build_frame((controller_id - 1, 0x00, 0x70, 0x00, 0x00, 0x7F, *body))
 
-    def build_zone_info_response(self, controller_id: int, zone_number: int) -> list[str]:
-        return self._build_zone_info_response(controller_id, zone_number)
+    def build_zone_info_response(self, controller_id: int, zone_number: int) -> bytes:
+        zones = self.controllers[controller_id]
+        zone = zones[zone_number]
+        shared_source = zone.power and any(
+            other.power and other.source == zone.source for number, other in zones.items() if number != zone_number)
+        return self._build_reply(
+            controller_id,
+            0x00, 0x00, 0x04, 0x02, 0x00, zone_number - 1, 0x07, 0x00, 0x00, 0x01, 0x00, 0x0C, 0x00,
+            int(zone.power), zone.source - 1, zone.volume // 2,
+            *(zone.parameter_raw_value(parameter_id) for parameter_id in range(4)),
+            int(any(other.power for other in zones.values())), int(shared_source),
+            0x00, 0x00, 0x00)
 
-    def _build_discrete_get_response(self, controller_id: int, zone_number: int, parameter_id: int) -> list[str]:
-        zone = self.zone(controller_id, zone_number)
-        raw_value = zone.parameter_raw_value(parameter_id)
-        response = [
-            "05",
-            "02",
-            "00",
-            f"{_zero_based(zone_number):02X}",
-            "00",
-            f"{parameter_id:02X}",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            f"{raw_value:02X}",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "00",
-            "F7",
-        ]
-        return response
+    def _build_parameter_response(self, controller_id: int, zone_number: int, parameter_id: int) -> bytes:
+        return self._build_reply(
+            controller_id,
+            0x00, 0x00, 0x05, 0x02, 0x00, zone_number - 1, 0x00, parameter_id, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+            self.zone(controller_id, zone_number).parameter_raw_value(parameter_id))
 
-    def handle_frame(self, payload: list[str]) -> list[str] | None:
+    def handle_frame(self, payload: list[str]) -> bytes | None:
+        """Apply one request; return the controller's direct reply, if it sends one."""
         if len(payload) < 2:
             return None
 
@@ -463,31 +474,33 @@ class DummyRussoundState:
             self._apply_specific_keypad_display_frame(payload)
             return None
 
+        # A controller ignores the all-zones frame (0xF1 0x22), so it is not handled here either.
+        # Nothing answers for a controller or zone that does not exist.
+        controller_id, zone_number = self.request_target(payload)
+        if controller_id is None or zone_number is None or not self.has_zone(controller_id, zone_number):
+            return None
+        zone = self.controllers[controller_id][zone_number]
+
         if self._is_zone_info_request(payload):
-            controller_id, zone_number = self._extract_controller_zone(payload, zone_index=11)
-            if controller_id is None or zone_number is None:
-                return None
-            return self._build_zone_info_response(controller_id, zone_number)
+            return self.build_zone_info_response(controller_id, zone_number)
 
         if self._is_user_parameter_get_request(payload):
-            controller_id, zone_number = self._extract_controller_zone(payload, zone_index=11)
-            if controller_id is None or zone_number is None:
-                return None
-            parameter_id = self._extract_hex(payload, 13)
-            if parameter_id is None:
-                return None
-            return self._build_discrete_get_response(controller_id, zone_number, parameter_id)
+            return self._build_parameter_response(controller_id, zone_number, int(payload[13], 16))
 
-        self._apply_set_frame(payload)
-        if self._is_all_power_set_frame(payload):
-            power_value = self._extract_hex(payload, 15)
-            if power_value is not None:
-                for controller_id, zone_number in self.zone_addresses():
-                    self.notify_zone_update(controller_id, zone_number)
-        elif self._is_power_set_frame(payload) or self._is_volume_set_frame(payload):
-            controller_id, zone_number = self.request_target(payload)
-            if controller_id is not None and zone_number is not None:
-                self.notify_zone_update(controller_id, zone_number)
+        if self._is_power_set_frame(payload):
+            if zone.apply_power_value(int(payload[15], 16)):
+                self.notify_power(controller_id, zone_number)
+        elif self._is_source_set_frame(payload):
+            zone.apply_source_value(int(payload[17], 16))
+            self.notify_source(controller_id, zone_number)
+        elif self._is_volume_set_frame(payload):
+            # Not observed on hardware for a zone that is off; stored silently here.
+            zone.apply_volume_value(int(payload[15], 16))
+            self.notify_volume(controller_id, zone_number, VOLUME_CHANGED_BY_RS232)
+        elif self._is_user_parameter_set_frame(payload):
+            zone.apply_parameter_value(int(payload[13], 16), int(payload[21], 16))
+            # Set Data is acknowledged with a handshake, without any change message.
+            return self._build_reply(controller_id, 0x02, 0x02)
         return None
 
     def request_label(self, payload: list[str]) -> str | None:
@@ -573,51 +586,6 @@ class DummyRussoundState:
             return None
         return f"{action} {parameter_label}"
 
-    def _apply_set_frame(self, payload: list[str]) -> None:
-        if self._is_all_power_set_frame(payload):
-            power_value = self._extract_hex(payload, 15)
-            if power_value is None:
-                return
-            for controller_id, zone_number in self.zone_addresses():
-                self.zone(controller_id, zone_number).apply_power_value(power_value)
-            return
-
-        if self._is_power_set_frame(payload):
-            controller_id = self._extract_hex(payload, 1)
-            zone_number = self._extract_hex(payload, 17)
-            power_value = self._extract_hex(payload, 15)
-            if controller_id is None or zone_number is None or power_value is None:
-                return
-            self.zone(controller_id + 1, zone_number + 1).apply_power_value(power_value)
-            return
-
-        if self._is_source_set_frame(payload):
-            controller_id = self._extract_hex(payload, 1)
-            zone_number = self._extract_hex(payload, 5)
-            source_value = self._extract_hex(payload, 17)
-            if controller_id is None or zone_number is None or source_value is None:
-                return
-            self.zone(controller_id + 1, zone_number + 1).apply_source_value(source_value)
-            return
-
-        if self._is_volume_set_frame(payload):
-            controller_id = self._extract_hex(payload, 1)
-            zone_number = self._extract_hex(payload, 17)
-            volume_value = self._extract_hex(payload, 15)
-            if controller_id is None or zone_number is None or volume_value is None:
-                return
-            self.zone(controller_id + 1, zone_number + 1).apply_volume_value(volume_value)
-            return
-
-        if self._is_user_parameter_set_frame(payload):
-            controller_id = self._extract_hex(payload, 1)
-            zone_number = self._extract_hex(payload, 11)
-            parameter_id = self._extract_hex(payload, 13)
-            value = self._extract_hex(payload, 21)
-            if controller_id is None or zone_number is None or parameter_id is None or value is None:
-                return
-            self.zone(controller_id + 1, zone_number + 1).apply_parameter_value(parameter_id, value)
-
     def _apply_all_keypads_display_frame(self, payload: list[str]) -> None:
         display_state = self._decode_display_payload(payload)
 
@@ -676,7 +644,7 @@ class DummyRussoundState:
         return len(payload) >= 22 and payload[0:20] == ["F0", payload[1], "00", "7F", "00", "00", "70", "05", "02", "02", "00", "00", "F1", "23", "00", payload[15], "00", payload[17], "00", "01"]
 
     def _is_all_power_set_frame(self, payload: list[str]) -> bool:
-        return len(payload) >= 21 and payload[0:20] == ["F0", "7E", "00", "7F", "00", "00", "70", "05", "02", "02", "00", "00", "F1", "22", "00", payload[15], "00", "00", "00", "01"]
+        return len(payload) >= 21 and payload[0:20] == ["F0", "7E", "00", "7F", "00", "00", "70", "05", "02", "02", "00", "00", "F1", "22", "00", "00", payload[16], "00", "00", "01"]
 
     def _is_source_set_frame(self, payload: list[str]) -> bool:
         return len(payload) >= 22 and payload[0:20] == ["F0", payload[1], "00", "7F", "00", payload[5], "70", "05", "02", "00", "00", "00", "F1", "3E", "00", "00", "00", payload[17], "00", "01"]
@@ -769,12 +737,13 @@ class DummyRussoundRequestHandler(socketserver.BaseRequestHandler):
                         else:
                             LOG.info("%s c%d z%d from %s", request_label, controller_id, zone_number, self.client_address)
                     response = state.handle_frame(payload)
+                    server.save_changes()
                     if response is not None:
                         if not state.responses_enabled:
                             LOG.debug("responses disabled, dropping response to %s", self.client_address)
                             continue
-                        LOG.debug("sending response to %s: %s", self.client_address, " ".join(response))
-                        self.request.sendall(_from_hex_bytes(response))
+                        LOG.debug("sending response to %s: %s", self.client_address, response.hex(" "))
+                        self.request.sendall(response)
         finally:
             server.unregister_client(self.request)
             LOG.debug("client disconnected from %s", self.client_address)
@@ -784,11 +753,46 @@ class ThreadedDummyRussoundServer(socketserver.ThreadingMixIn, socketserver.TCPS
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, server_address: tuple[str, int], handler_class: type[socketserver.BaseRequestHandler], state: DummyRussoundState):
-        self.state = state
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_class: type[socketserver.BaseRequestHandler],
+        state: DummyRussoundState,
+        state_path: str | Path | None = None,
+    ):
         self._client_sockets: set[socket.socket] = set()
         self._client_sockets_lock = threading.Lock()
+        self._save_lock = threading.Lock()
+        self.state = state
+        # The example in the repository is a template: received commands never rewrite it.
+        path = Path(state_path) if state_path is not None else None
+        self._state_path = path if path is not None and path.resolve() != DEFAULT_STATE_PATH.resolve() else None
+        self._saved_state = state.to_dict()
         super().__init__(server_address, handler_class)
+
+    @property
+    def state(self) -> DummyRussoundState:
+        return self._state
+
+    @state.setter
+    def state(self, state: DummyRussoundState) -> None:
+        self._state = state
+        state.notification_callback = self.broadcast
+
+    def save_changes(self) -> None:
+        """Keep the state across restarts, like the controller does."""
+        if self._state_path is None:
+            return
+        with self._save_lock:
+            current_state = self.state.to_dict()
+            if current_state == self._saved_state:
+                return
+            try:
+                self.state.save_to_file(self._state_path)
+            except OSError as exc:
+                LOG.warning("could not save %s: %s", self._state_path, exc)
+                return
+            self._saved_state = current_state
 
     def register_client(self, client_socket: socket.socket) -> None:
         with self._client_sockets_lock:
@@ -798,24 +802,9 @@ class ThreadedDummyRussoundServer(socketserver.ThreadingMixIn, socketserver.TCPS
         with self._client_sockets_lock:
             self._client_sockets.discard(client_socket)
 
-    def broadcast_zone_info(self, controller_id: int, zone_number: int) -> None:
+    def broadcast(self, frame_bytes: bytes) -> None:
         if not self.state.responses_enabled:
             return
-        fields = self.state.build_zone_info_response(controller_id, zone_number)
-        frame = [
-            "F0",
-            f"{controller_id - 1:02X}",
-            "00",
-            "70",
-            "00",
-            "00",
-            "7F",
-            "00",
-            "00",
-            *fields,
-        ]
-        frame[-2] = f"{(len(frame) - 2 + sum(int(value, 16) for value in frame[:-2])) & 0x7F:02X}"
-        frame_bytes = _from_hex_bytes(frame)
         with self._client_sockets_lock:
             clients = list(self._client_sockets)
         for client_socket in clients:
@@ -1015,9 +1004,7 @@ def _run_tui(stdscr: curses.window, state: DummyRussoundState, state_path: Path 
             delta = 1 if key in (curses.KEY_RIGHT, ord("l"), ord("+"), ord("="), ord(" ")) else -1
             if field_kind == "bool" and key == ord(" "):
                 delta = 1
-            zone.adjust_field(field_name, delta)
-            if field_name in {"power", "volume"}:
-                state.notify_zone_update(controller_id, zone_number)
+            state.adjust_from_keypad(controller_id, zone_number, field_name, delta)
             persist(f"Updated C{controller_id} Z{zone_number} {field_name}.")
 
 
@@ -1037,8 +1024,7 @@ def main() -> None:
     state = load_state(args.state)
 
     if args.tui and args.serve:
-        with ThreadedDummyRussoundServer((args.host, args.port), DummyRussoundRequestHandler, state) as server:
-            state.set_zone_update_callback(server.broadcast_zone_info)
+        with ThreadedDummyRussoundServer((args.host, args.port), DummyRussoundRequestHandler, state, args.state) as server:
             server_thread: threading.Thread = threading.Thread(target=server.serve_forever, daemon=True)
             server_thread.start()
             LOG.info("Dummy Russound backend listening on %s:%d", args.host, args.port)
@@ -1055,7 +1041,7 @@ def main() -> None:
         run_tui(state, args.state, log_buffer)
         return
 
-    with ThreadedDummyRussoundServer((args.host, args.port), DummyRussoundRequestHandler, state) as server:
+    with ThreadedDummyRussoundServer((args.host, args.port), DummyRussoundRequestHandler, state, args.state) as server:
         LOG.info("Dummy Russound backend listening on %s:%d", args.host, args.port)
         try:
             server.serve_forever()

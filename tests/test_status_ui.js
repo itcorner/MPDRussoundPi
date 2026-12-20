@@ -123,7 +123,7 @@ function render(clients, events, options = {}) {
 
 const markup = '<img src=x onerror="alert(1)">';
 
-test("status page renders peer-controlled client fields as text", () => {
+test("System page renders peer-controlled client fields as text", () => {
   const { clientsList, clientCount } = render([{
     id: 3,
     ip: markup,
@@ -141,7 +141,7 @@ test("status page renders peer-controlled client fields as text", () => {
   assert.equal(clientsList.find((node) => node.tagName === "IMG"), null);
 });
 
-test("status page renders event path, IP and payload as text", () => {
+test("System page renders event path, IP and payload as text", () => {
   const { eventsTableBody } = render([], [{
     timestamp: "2026-11-20T10:00:00+00:00",
     ip: markup,
@@ -283,6 +283,15 @@ test("host card shows the level in words, the summary and collapsed details", ()
   assert.match(text, /Memory 452 MiB used of 906 MiB/);
 });
 
+test("without a playback agent the updater's card is titled This Pi", () => {
+  const fromUpdater = { ...JSON.parse(JSON.stringify(reference)), source: "updater", agent_id: null };
+  const { hostList } = renderHostPayload([fromUpdater]);
+  assert.equal(hostList.children.length, 1);
+  assert.match(hostList.children[0].allText(), /This Pi/);
+  assert.doesNotMatch(hostList.children[0].allText(), /Audio host/);
+  assert.match(renderHostPayload([reference]).hostList.children[0].allText(), /Audio host \(musicpi\)/);
+});
+
 test("expanded details stay open across refreshes", () => {
   const first = renderHostPayload([reference]);
   const details = first.hostList.children[0].find((node) => node.tagName === "DETAILS");
@@ -404,7 +413,7 @@ test("an empty overview shows the placeholder and an unknown level", () => {
 
 
 // The session and the login dialog belong to admin.js (tests/test_admin_mode.js); the
-// Status page keeps the token for privileged requests and shows the update sections.
+// System page keeps the token for privileged requests and shows the update sections.
 function renderStatusView(session, login = []) {
   const elements = {
     updatesState: new FakeElement("span"), adminMessage: new FakeElement("p"), adminUpdate: new FakeElement("section"),
@@ -486,8 +495,10 @@ test("software updates: privileged buttons are amber for everyone and a guest si
   const ran = [];
   vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
   const anonymous = renderUpdates(view, availableUpdates, { configured: true, phase: "idle", busy: false }, null);
-  assert.match(anonymous.allText(), /Installed dev-aaaaaaa/);
-  assert.match(anonymous.allText(), /Newest published dev-ccccccc \(published just now\)/);
+  assert.match(anonymous.allText(), /Version dev-ccccccc is available \(published just now\)/, "one headline");
+  assert.match(anonymous.allText(), /Web app and gateway\s+Docker images web and ser2net\s+dev-aaaaaaa\s+dev-ccccccc/,
+    "the versions are in the parts table, also for a guest");
+  assert.doesNotMatch(anonymous.allText(), /Newest published|Installed dev-/, "nothing repeats the table");
   assert.deepEqual(buttons(anonymous), ["Check now", "Update to dev-ccccccc"]);
   const install = button(anonymous, "Update to dev-ccccccc");
   assert.match(install.className, /admin-action/, "the amber shield style");
@@ -542,14 +553,14 @@ test("software updates: the channel is shown to everyone and changed by the admi
     result: { state: "waiting_for_release", available: { version: "0.9.0", revision: "c".repeat(7), published_at: null } } },
   { ...status, channel: "stable" }, null);
   assert.match(waiting.allText(), /Channel Stable releases/);
-  assert.match(waiting.allText(), /Status Waiting for a release/);
+  assert.match(waiting.allText(), /Waiting for a release/);
   assert.match(waiting.allText(), /development build that 0\.9\.0 does not include yet/);
   assert.deepEqual(buttons(waiting), ["Check now"], "nothing is offered");
   assert.equal(view.updatesState.textContent, "Waiting for a release");
 
   const none = renderUpdates(view, { ...availableUpdates, state: "no_release", check_failed: false, error: null,
     result: { state: "no_release", available: null } }, { ...status, channel: "stable" }, null);
-  assert.match(none.allText(), /Status No release published yet/);
+  assert.match(none.allText(), /No release published yet/);
   assert.match(none.allText(), /No stable release has been published yet; the first release will be offered here\./);
   assert.doesNotMatch(none.allText(), /Check failed|Newest published/);
   assert.deepEqual(buttons(none), ["Check now"], "nothing is offered");
@@ -659,22 +670,27 @@ test("software updates: the public file is used only when it is well formed", ()
   assert.equal(convert({ ...good, progress: { ...good.progress, step: 9 } }).progress, null);
 });
 
-test("software updates: Check now sits in one group with the label and the age of the last check", () => {
+test("software updates: channel, last check and Check now sit in one row under the headline", () => {
   const view = renderStatusView(signedIn);
   const block = renderUpdates(view, availableUpdates, { configured: true, phase: "idle", busy: false });
-  const group = block.find((node) => node.className === "update-check-group");
+  const group = block.find((node) => node.className === "update-meta-item update-check");
   assert.ok(group, "label, age and button form one group");
   assert.match(group.allText(), /Last check/);
   assert.equal(group.find((node) => node.className === "update-check-age").textContent, "just now");
   assert.ok(button(group, "Check now"));
-  const newest = block.find((node) => node.tagName === "DD" && /dev-ccccccc/.test(node.textContent));
-  assert.ok(newest.find((node) => node.tagName === "A" && node.textContent === "Docker Hub"), "the link sits with the version");
+  const row = block.find((node) => node.tagName === "TR" && /Web app and gateway/.test(node.allText()));
+  assert.ok(row.find((node) => node.tagName === "A" && node.textContent === "Docker Hub"), "the link sits in the web app row");
+  const waiting = renderUpdates(view, { ...availableUpdates, manual_check: { available: false, retry_after_seconds: 59 } },
+    { configured: true, phase: "idle", busy: false });
+  const wait = button(waiting, "Check again in 59 s");
+  assert.ok(wait, "the wait is in the button: no extra line on a phone");
+  assert.equal(wait.disabled, true);
   const failedCheck = renderUpdates(view, { ...availableUpdates, check_failed: true, error: "Docker Hub did not answer." },
     { configured: true, phase: "idle", busy: false });
-  assert.match(failedCheck.allText(), /Check failed Docker Hub did not answer\./, "an error gets its own line");
+  assert.match(failedCheck.allText(), /Check failed: Docker Hub did not answer\./, "an error gets its own line");
 });
 
-test("software updates: the review keeps typed text across refreshes and hides the version overview", () => {
+test("software updates: the review keeps its ticked checkbox across refreshes and hides the version overview", () => {
   const view = renderStatusView(signedIn);
   const block = renderUpdates(view, availableUpdates, pendingReview);
   assert.match(block.allText(), /Review: update to dev-ccccccc/);
@@ -682,51 +698,47 @@ test("software updates: the review keeps typed text across refreshes and hides t
   assert.match(block.allText(), /Images\s+web\s+2777aa50ce6f/, "short image digests");
   assert.equal(block.infoBox.hidden, true, "while the review is open it is the only thing shown");
   const input = block.find((node) => node.tagName === "INPUT");
+  assert.equal(input.type, "checkbox", "a checkbox, no typed word");
+  assert.match(block.allText(), /I have read this review\. Update the web app now\./);
   const confirm = button(block, "Confirm update");
   assert.match(confirm.className, /admin-action/);
-  input.value = "upd";
-  input.fire("input");
-  assert.equal(confirm.disabled, true);
+  assert.equal(confirm.disabled, true, "off until the checkbox is ticked");
+  input.checked = true;
+  input.fire("change");
+  assert.equal(confirm.disabled, false);
   const refreshed = JSON.parse(JSON.stringify(pendingReview));
   refreshed.review.expires_in_seconds = 80;
   renderUpdates(view, availableUpdates, refreshed);
   const again = block.find((node) => node.tagName === "INPUT");
-  assert.equal(again, input, "the same field survives the refresh");
-  assert.equal(again.value, "upd");
+  assert.equal(again, input, "the same checkbox survives the refresh");
+  assert.equal(again.checked, true);
   assert.match(block.allText(), /80 s/);
-  again.value = "update";
-  again.fire("input");
-  assert.equal(confirm.disabled, false);
+  again.checked = false;
+  again.fire("change");
+  assert.equal(confirm.disabled, true);
 });
 
-test("software updates: Enter in the confirmation field confirms only with the exact word", () => {
+test("software updates: each review names what is approved and sends one approval", () => {
   const view = renderStatusView(signedIn);
   const ran = [];
   vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
-  for (const [status, word] of [[pendingReview, "update"],
+  for (const [status, statement, label] of [[pendingReview, /Update the web app now\./, "Confirm update"],
     [{ ...pendingReview, phase: "restore_awaiting_approval", kind: "restore",
-      review: { ...pendingReview.review, action: "restore" } }, "restore"]]) {
+      review: { ...pendingReview.review, action: "restore" } }, /Restore the previous version together with its data\./,
+    "Confirm restore"]]) {
     ran.length = 0;
-    const block = renderUpdates(view, availableUpdates, status);
-    const input = [view.adminUpdate, view.restoreBox].map((box) => box.find((node) => node.tagName === "INPUT"))
-      .find(Boolean);
-    let prevented = 0;
-    const enter = (extra = {}) => input.fire("keydown", { key: "Enter", preventDefault: () => { prevented += 1; }, ...extra });
-    input.value = "upd";
-    input.fire("input");
-    enter();
-    assert.deepEqual(plain(ran), [], `an incomplete word does not confirm (${word})`);
-    assert.equal(prevented, 1, "Enter never submits anything else");
-    input.value = ` ${word.toUpperCase()} `;
-    input.fire("input");
-    enter({ repeat: true });
-    enter({ isComposing: true });
-    input.fire("keydown", { key: "a", preventDefault: () => { prevented += 1; } });
-    assert.deepEqual(plain(ran), [], "held keys, composition and other keys do not confirm");
-    enter();
+    renderUpdates(view, availableUpdates, status);
+    const box = [view.adminUpdate, view.restoreBox].find((node) => node.find((item) => item.tagName === "INPUT"));
+    assert.match(box.allText(), statement);
+    const input = box.find((node) => node.tagName === "INPUT");
+    button(box, label).fire("click");
+    assert.deepEqual(plain(ran), [], "nothing is sent before the checkbox is ticked");
+    input.checked = true;
+    input.fire("change");
+    button(box, label).fire("click");
+    button(box, label).fire("click");
     assert.deepEqual(plain(ran), [["approve", { operation: status.review.operation, digest: status.review.digest }]],
-      `Enter confirms like the button (${word})`);
-    assert.ok(block);
+      "one approval per review");
   }
 });
 
@@ -769,7 +781,8 @@ test("a failed update whose candidate is still running is offered as a retry, no
   const recorded = { ...failedUpdate, installed_revision: "a".repeat(40) };
   const failed = renderUpdates(view, runningCandidate, recorded);
   assert.deepEqual(buttons(failed), ["Check now", "Retry update to dev-ccccccc"]);
-  assert.match(failed.allText(), /Status\s*Update failed/);
+  assert.match(failed.allText(), /The update to dev-ccccccc failed/);
+  assert.match(failed.allText(), /Web app and gateway .* Update failed/);
   assert.doesNotMatch(failed.allText(), /Up to date/);
   assert.match(failed.allText(), /Docker Hub/);
   assert.equal(view.updatesState.textContent, "Update failed");
@@ -846,6 +859,27 @@ test("software updates: a successful update says how many old images it removed"
   const review = renderUpdates(view, availableUpdates, { ...pendingReview, review: { ...pendingReview.review,
     cleanup: "Removed after success; the backup keeps a copy." } });
   assert.match(review.allText(), /Old images.*Removed after success; the backup keeps a copy\./);
+});
+
+test("software updates: the review lists what is new, collapsed, with links to the pull requests", () => {
+  const view = renderStatusView(signedIn);
+  const withChanges = (changes, action = "update") => renderUpdates(view, availableUpdates,
+    { ...pendingReview, review: { ...pendingReview.review, action, operation: `op-${Math.random()}`, changes } });
+  const review = withChanges({ available: true, more: 3, entries: [{ number: 216, title: "<b>Reconcile</b> fix" },
+    { number: 215, title: "Never backwards" }] });
+  assert.match(review.allText(), /What's new\s+5 changes\s+#216\s+<b>Reconcile<\/b> fix\s+#215\s+Never backwards\s+… and 3 more/);
+  const details = review.find((node) => node.tagName === "DETAILS");
+  assert.ok(details && !details.open, "collapsed");
+  const link = review.find((node) => node.tagName === "A");
+  assert.equal(link.getAttribute("href"), "https://github.com/itcorner/MPDRussoundPi/pull/216");
+  assert.equal(link.getAttribute("rel"), "noopener noreferrer");
+  assert.match(withChanges({ available: true, more: -1, entries: [{ number: 1, title: "One" }] }).allText(),
+    /More than 1 change\s+#1\s+One\s+… and more/);
+  assert.match(withChanges({ available: false, entries: [], more: 0 }).allText(), /What's new\s+Not available/);
+  assert.match(withChanges({ available: true, entries: [], more: 0 }).allText(), /What's new\s+No listed changes\./);
+  assert.doesNotMatch(withChanges(null).allText(), /What's new/, "an older updater sends no list");
+  assert.doesNotMatch(withChanges({ available: true, entries: [{ number: 1, title: "x" }], more: 0 }, "restore").allText(),
+    /What's new/, "a restore goes back, nothing new");
 });
 
 test("software updates: a successful update also says how many older backups it removed", () => {
@@ -1023,9 +1057,9 @@ test("pi system: the administrator can restart or shut down at any time no opera
   assert.match(review.allText(), /Power Wait until the green LED has stopped blinking\./);
   assert.doesNotMatch(review.allText(), /Undo|Updates|Reason/);
   const word = review.find((node) => node.tagName === "INPUT");
-  assert.equal(word.placeholder, 'Type "shutdown" to confirm');
-  word.value = "shutdown";
-  word.fire("input");
+  assert.match(review.allText(), /Shut down the Pi now\./);
+  word.checked = true;
+  word.fire("change");
   button(review, "Confirm shutdown").fire("click");
   assert.deepEqual(plain(ran.at(-1)), ["approve", { operation: "sys-4", digest: "sha256:def" }]);
 
@@ -1043,7 +1077,7 @@ test("pi system: the administrator can restart or shut down at any time no opera
   vm.runInContext("systemReconnecting = false;", view.context);
 });
 
-test("pi system: the review keeps typed text, confirms with the exact word and Enter", async () => {
+test("pi system: the review keeps its ticked checkbox and sends one approval", async () => {
   const view = renderStatusView(signedIn);
   const ran = [];
   vm.runInContext("runSystemAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
@@ -1053,17 +1087,17 @@ test("pi system: the review keeps typed text, confirms with the exact word and E
   assert.match(box.allText(), /Restart A restart is needed afterwards \(libc6\)\./);
   assert.match(box.allText(), /Undo There is no undo\./);
   assert.match(box.allText(), /Removed pcmanfm/);
+  assert.match(box.allText(), /Install the system updates now\./);
   const input = box.find((node) => node.tagName === "INPUT");
-  input.value = "install";
-  input.fire("input");
+  input.checked = true;
+  input.fire("change");
   renderSystem(view, { ...systemReview, review: { ...systemReview.review, expires_in_seconds: 80 } });
-  assert.equal(view.systemBox.find((node) => node.tagName === "INPUT"), input, "same card, typed text kept");
+  assert.equal(view.systemBox.find((node) => node.tagName === "INPUT"), input, "same card, ticked checkbox kept");
   assert.match(view.systemBox.allText(), /80 s/);
-  input.fire("keydown", { key: "Enter", preventDefault: () => {} });
-  assert.deepEqual(plain(ran.at(-1)), ["approve", { operation: "sys-1", digest: "sha256:def" }]);
-  input.fire("keydown", { key: "Enter", preventDefault: () => {} });
   button(view.systemBox, "Confirm install").fire("click");
-  assert.equal(ran.filter((entry) => entry[0] === "approve").length, 1, "one approval per review, also on a second Enter or click");
+  button(view.systemBox, "Confirm install").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["approve", { operation: "sys-1", digest: "sha256:def" }]);
+  assert.equal(ran.filter((entry) => entry[0] === "approve").length, 1, "one approval per review, also on a second click");
   assert.equal(input.disabled, true);
   assert.equal(button(view.systemBox, "Cancel").disabled, true);
 
@@ -1072,17 +1106,15 @@ test("pi system: the review keeps typed text, confirms with the exact word and E
       interruption: "Playback stops for about two minutes." } });
   assert.match(restartBox.allText(), /Review: restart the Pi/);
   assert.match(restartBox.allText(), /Reason updated since the last start: libc6/);
+  assert.match(restartBox.allText(), /Restart the Pi now\./);
   const word = restartBox.find((node) => node.tagName === "INPUT");
-  assert.equal(word.placeholder, 'Type "restart" to confirm');
-  word.value = "install";
-  word.fire("input");
   assert.equal(button(restartBox, "Confirm restart").disabled, true);
 
   // A refused approval enables the row again, so the administrator can retry or cancel.
   vm.runInContext("runSystemAction = async (action, body) => { this.ran.push([action, body]); return false; };",
     Object.assign(view.context, { ran }));
-  word.value = "restart";
-  word.fire("input");
+  word.checked = true;
+  word.fire("change");
   button(restartBox, "Confirm restart").fire("click");
   assert.equal(word.disabled, true, "disabled while the request runs");
   await new Promise((resolve) => setImmediate(resolve));
@@ -1090,3 +1122,189 @@ test("pi system: the review keeps typed text, confirms with the exact word and E
   assert.equal(button(restartBox, "Confirm restart").disabled, false);
 });
 
+// ---- The guided update (installer A6): parts, steps in order, the next step's button.
+const A40 = "a".repeat(40);
+const B40 = "b".repeat(40);
+function guidedStatus({ toolingMoves = true, own = true, audio = "changed", steps = ["tooling", "audio", "images"],
+  installed = A40, extra = {} } = {}) {
+  return { configured: true, phase: "idle", busy: false, capabilities: { steps, parts: true },
+    tooling: { installed: A40, restore_to: null },
+    parts: { state: "checked", channel: "development", target: { commit: B40, version: null }, parts: {
+      tooling: { state: toolingMoves ? "changed" : "unchanged", installed, target: B40, moves: toolingMoves,
+        own_files_changed: own, changed_paths: own ? ["tool", "ansible"] : [] },
+      audio: { state: audio, installed: audio === "not_installed" ? null : installed, target: B40, moves: false,
+        own_files_changed: false, changed_paths: audio === "changed" ? ["mpdrussoundpi"] : [] } } },
+    ...extra };
+}
+
+test("guided update: the parts and steps come first; the web app update waits for steps 1 and 2", () => {
+  const view = renderStatusView(signedIn);
+  const ran = [];
+  vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
+  const block = renderUpdates(view, availableUpdates, guidedStatus());
+  const text = block.allText();
+  assert.match(text, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+bbbbbbb\s+Changed\s+No interruption/);
+  assert.match(text, /Audio and playback .* Changed\s+Playback stops for about 1 to 2 minutes/);
+  assert.match(text, /Web app and gateway .* Changed/);
+  assert.match(text, /Tests, documentation and repository housekeeping never start an update/);
+  const table = block.detailsBox.find((node) => node.tagName === "TABLE");
+  assert.equal(table.children[0].className, "guided-head", "hidden on phones; the cells stack (styles.css)");
+  const versions = [];
+  table.find((node) => { if (node.className === "guided-version") versions.push(node.getAttribute("data-label")); return false; });
+  assert.deepEqual(versions, ["Installed", "Available", "Installed", "Available", "Installed", "Available"],
+    "each version carries its label for the stacked phone layout");
+  assert.match(text, /Step 1\s+Tooling\s+Update available/);
+  assert.equal(view.updatesState.textContent, "Update available");
+  assert.ok(button(block, "Review step 1: tooling"));
+  assert.equal(button(block, "Update to dev-ccccccc"), null, "step 3 waits");
+  assert.match(block.installBox.allText(), /follows after the steps above/);
+  button(block, "Review step 1: tooling").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["tooling-review", {}]);
+
+  const afterTooling = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, installed: B40 }));
+  assert.match(afterTooling.allText(), /Step 1\s+Tooling\s+Up to date/);
+  button(afterTooling, "Review step 2: audio and playback").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["audio-review", {}]);
+
+  // The newest version is the installed one: up to date.
+  const current = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, audio: "unchanged", installed: B40 }));
+  assert.match(current.detailsBox.allText(), /Up to date\s+Nothing to do, playback keeps running/);
+  assert.doesNotMatch(current.allText(), /Unchanged/);
+  // A newer version that leaves tooling and audio as they are: unchanged, with the newer version shown.
+  const audioUnchanged = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, audio: "unchanged" }));
+  assert.match(audioUnchanged.detailsBox.allText(), /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+bbbbbbb\s+Unchanged/);
+  assert.match(audioUnchanged.detailsBox.allText(), /aaaaaaa\s+bbbbbbb\s+Unchanged\s+Nothing to do, playback keeps running/);
+  assert.match(audioUnchanged.allText(), /Step 1\s+Tooling\s+Unchanged/);
+  assert.match(audioUnchanged.allText(), /Step 2\s+Audio and playback\s+Unchanged/);
+  // Releases: an unchanged part repeats its installed version as the target; the row shows the newer one.
+  const release = guidedStatus({ toolingMoves: false, audio: "unchanged" });
+  release.parts.target.version = "1.0.1";
+  for (const part of Object.values(release.parts.parts)) Object.assign(part, { installed_version: "1.0.0", target_version: "1.0.0" });
+  const releaseText = renderUpdates(view, availableUpdates, release).detailsBox.allText();
+  assert.match(releaseText, /Tooling\s+Deployment tools and the updater\s+1\.0\.0\s+1\.0\.1\s+Unchanged/);
+  assert.doesNotMatch(releaseText, /1\.0\.0\s+1\.0\.0/);
+  // A development build after the switch to Stable: the parts are newer than the release and wait.
+  const ahead = guidedStatus({ toolingMoves: false, audio: "ahead" });
+  ahead.parts.parts.tooling.state = "ahead";
+  const aheadText = renderUpdates(view, availableUpdates, ahead).detailsBox.allText();
+  assert.match(aheadText, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+\S+\s+Newer installed\s+Waits for a release that contains it/);
+  assert.match(aheadText, /Audio and playback .*Newer installed\s+Waits for a release that contains it/);
+  // A release candidate on Stable: the channel's newest release is older, nothing is offered.
+  const candidate = { ...availableUpdates, state: "up_to_date", installed: { version: "1.0.0-rc.4" },
+    result: { state: "up_to_date", available: { version: "0.9.1", revision: "b5b244e", published_at: null } } };
+  const candidateText = renderUpdates(view, candidate, ahead).detailsBox.allText();
+  assert.match(candidateText, /Web app and gateway\s+Docker images web and ser2net\s+1\.0\.0-rc\.4\s+0\.9\.1\s+Newer installed\s+Waits for a release that contains it/);
+  // The step overview says the same as the details (seen on the rc.5 card, 2026-12-19).
+  assert.match(renderUpdates(view, candidate, ahead).allText(), /Step 3\s+Web app and gateway\s+Newer installed/);
+  const sameText = renderUpdates(view, { ...candidate, installed: { version: "0.9.1" } }, ahead).detailsBox.allText();
+  assert.match(sameText, /Web app and gateway .*Up to date\s+Nothing to do/);
+  const unknown = guidedStatus({ toolingMoves: false, audio: "unknown" });
+  unknown.parts.parts.tooling.state = "unknown";
+  const unknownText = renderUpdates(view, availableUpdates, unknown).detailsBox.allText();
+  assert.match(unknownText, /Tooling .*Not known\s+Reported by a newer updater/);
+  assert.match(unknownText, /Audio and playback .*Not known\s+Reported by a newer updater/);
+  assert.equal(button(audioUnchanged, "Review step 2: audio and playback"), null, "nothing to approve");
+  assert.ok(button(audioUnchanged, "Update to dev-ccccccc"), "step 3 is the normal image update");
+});
+
+test("guided update: only audio code changed, an old updater, and the tooling restore", () => {
+  const view = renderStatusView(signedIn);
+  const ran = [];
+  vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
+  const audioOnly = renderUpdates(view, availableUpdates, guidedStatus({ own: false }));
+  assert.match(audioOnly.detailsBox.allText(), /New audio code/);
+  const old = renderUpdates(view, availableUpdates, { configured: true, phase: "idle", busy: false,
+    capabilities: { steps: ["images"], parts: false } });
+  assert.equal(old.guidedBox.hidden, true, "an updater without the steps shows the page as before");
+  assert.ok(button(old, "Update to dev-ccccccc"));
+  const noAudio = renderUpdates(view, availableUpdates, guidedStatus({ steps: ["tooling", "images"] }));
+  assert.doesNotMatch(noAudio.allText(), /Audio and playback/);
+  const done = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, extra: {
+    kind: "tooling", phase: "succeeded", operation: "op-t", tooling: { installed: B40, restore_to: A40 } } }));
+  assert.match(done.installBox.allText(), /The tooling was updated\. The updater restarts/);
+  button(done, "Switch back to the tooling aaaaaaa").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["tooling-restore", {}]);
+});
+
+test("guided update: the tooling and audio reviews say what changes and what is kept", () => {
+  const view = renderStatusView(signedIn);
+  const tooling = renderUpdates(view, availableUpdates, guidedStatus({ extra: { phase: "awaiting_approval", busy: true,
+    kind: "tooling", review: { operation: "op-t", digest: "sha256:t", action: "update", part: "tooling", from: A40,
+      to: B40, own_files_changed: false, brings_audio_code: true, changed_paths: [], expires_in_seconds: 110,
+      interruption: "None. Music and Russound control keep running; the updater restarts (a few seconds).",
+      backup: "The previous tooling stays on this Pi; Restore switches back to it.",
+      on_failure: "The switch is atomic: a failed update keeps or puts back the previous tooling." } } }));
+  assert.match(tooling.allText(), /Review: update the tooling to bbbbbbb/);
+  assert.match(tooling.allText(), /What changes The tooling itself is unchanged; this brings the new audio code\./);
+  assert.match(tooling.allText(), /If it fails The switch is atomic/);
+  assert.match(tooling.allText(), /I have read this review\. Update the tooling now\./);
+  assert.equal(tooling.guidedBox.hidden, true, "the review is the only thing shown");
+  const audio = renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, extra: {
+    phase: "awaiting_approval", busy: true, kind: "audio", review: { operation: "op-a", digest: "sha256:a",
+      action: "update", part: "audio", components: ["mpd", "agent"], outputs: ["stereo_front", "stereo_rear"],
+      interruption: "Playback on all outputs stops for about one to two minutes.",
+      kept: "Audio configuration, calibrated gains, favorites, the agent's token and certificate",
+      backup: "Taken first, kept on this Pi only (not disaster recovery).", expires_in_seconds: 100 } } }));
+  assert.match(audio.allText(), /Review: update audio and playback/);
+  assert.match(audio.allText(), /What changes mpd, agent; 2 outputs/);
+  assert.match(audio.allText(), /Kept Audio configuration, calibrated gains/);
+  assert.match(audio.allText(), /Stop playback and update audio now\./);
+});
+
+test("guided update: a failed audio step restores through its own recovery, and parts are checked again", () => {
+  const view = renderStatusView(signedIn);
+  const ran = [];
+  vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
+  renderUpdates(view, availableUpdates, guidedStatus({ toolingMoves: false, extra: {
+    kind: "audio", phase: "failed", operation: "op-a", restore_available: true, error: "Audio checks failed",
+    backups: [{ operation: "op-a", taken_at: new Date().toISOString(), revision: null, size_bytes: 2400000 }] } }));
+  assert.match(view.adminUpdate.guidedBox.allText(), /Step 2\s+Audio and playback\s+Failed/);
+  button(view.restoreBox, "Restore this backup").fire("click");
+  assert.deepEqual(plain(ran.at(-1)), ["audio-restore", { operation: "op-a" }]);
+
+  ran.length = 0;
+  vm.runInContext(`adminUpdateState = ${JSON.stringify(guidedStatus({ extra: { parts: { state: "unchecked" },
+    updated_at: "2026-11-29T12:00:00Z" } }))}; maybeCheckParts(); maybeCheckParts();`, view.context);
+  assert.deepEqual(plain(ran), [["parts-check", {}]], "asked once, not on every refresh");
+  vm.runInContext(`adminUpdateState = ${JSON.stringify(guidedStatus({ extra: { kind: "audio", phase: "succeeded",
+    operation: "op-a2" } }))}; maybeCheckParts();`, view.context);
+  assert.deepEqual(plain(ran.at(-1)), ["parts-check", {}], "again after a finished step");
+});
+
+test("software updates: a guest reads the same table and steps, and a step button asks to sign in", () => {
+  const view = renderStatusView(guest);
+  const ran = [];
+  vm.runInContext("runUpdateAction = (action, body) => this.ran.push([action, body]);", Object.assign(view.context, { ran }));
+  const block = renderUpdates(view, availableUpdates, guidedStatus(), null);
+  const text = block.allText();
+  assert.match(text, /Tooling\s+Deployment tools and the updater\s+aaaaaaa\s+bbbbbbb\s+Changed/);
+  assert.match(text, /Audio and playback/);
+  assert.match(text, /Step 1\s+Tooling\s+Update available/, "the same steps as the administrator");
+  assert.equal(button(block, "Update to dev-ccccccc"), null, "the same order: the web app comes last");
+  assert.equal((text.match(/dev-ccccccc/g) || []).length, 3, "headline, table and the step 3 note only");
+  const step = button(block, "Review step 1: tooling");
+  assert.match(step.className, /admin-action/);
+  step.fire("click");
+  assert.equal(view.login.length, 1, "a guest's click opens the login dialog");
+  assert.deepEqual(ran, []);
+  vm.runInContext("maybeCheckParts();", view.context);
+  assert.deepEqual(ran, [], "a guest never asks the updater to compare");
+});
+
+test("software updates: the steps are the overview; the parts table waits behind a collapsed Details", () => {
+  const view = renderStatusView(signedIn);
+  const block = renderUpdates(view, availableUpdates, guidedStatus());
+  const order = block.children.map((child) => child === block.infoBox ? "summary" : child === block.guidedBox ? "steps"
+    : child === block.detailsBox ? "details" : child === block.installBox ? "install" : "?");
+  assert.deepEqual(order, ["summary", "steps", "install", "details"]);
+  assert.equal(block.detailsBox.tagName, "DETAILS");
+  assert.notEqual(block.detailsBox.open, true, "collapsed by default");
+  assert.match(block.detailsBox.allText(), /Details\s+Part\s+Installed\s+Available/);
+  assert.match(block.detailsBox.allText(), /A part gets a new version only when its own files change/);
+  assert.doesNotMatch(block.infoBox.allText(), /Deployment tools and the updater/, "the summary holds no table");
+  block.detailsBox.open = true;
+  renderUpdates(view, availableUpdates, guidedStatus());
+  assert.equal(block.detailsBox.open, true, "a refresh keeps it open");
+  renderUpdates(view, availableUpdates, { ...guidedStatus(), ...pendingReview });
+  assert.equal(block.detailsBox.hidden, true, "a review is the only thing shown");
+});

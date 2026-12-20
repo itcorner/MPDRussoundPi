@@ -80,6 +80,27 @@ gives the more useful CAA66 device-class meanings above. Zone-field special
 values remain distinct: `0x7F` reserved, `0x7E` controller link, `0x7D`
 peripheral device, and `0x7C` trace.
 
+## Zone behaviour of the controller
+
+Measured on a CAA66 in the protocol audit log (2026-10-10 to 2026-11-07, about
+187,000 frames, one controller). The dummy backend reproduces all of it.
+
+- **Power on** sets the volume to the zone's turn-on volume. Power off keeps the
+  last volume. A power command that changes nothing is not reported.
+- **Source** on a zone that is off is stored; the zone stays off and nothing is
+  reported.
+- **Turn-on volume** (parameter 4) is also applied as the current volume at once,
+  for a zone that is on or off. Only the handshake
+  `F0 cc 00 70 00 00 7F 02 02 <CKS> F7` follows, no volume feedback.
+- **All zones off** (`F0 7E 00 7F 00 00 70 05 02 02 00 00 F1 22 00 00 00 00 00 01 0E F7`)
+  had no effect in 8 of 8 attempts: no power event, and zones read afterwards
+  were still on. Switch zones off one by one. The "on" variant was never recorded.
+- **All Zone Info flags:** `system_power` is on while any zone is on;
+  `shared_source` is on while another zone that is on plays the same source.
+- **All six zones answer**, with or without a connected room. A controller that
+  does not exist never answers (0 of 284 requests).
+- **Unknown:** a volume command for a zone that is off.
+
 ## Message types (byte 7, the type byte after source address)
 
 - `0x00` = Set Data (controller pushing/updating a value).
@@ -137,9 +158,10 @@ Important event families:
   `0xDC` there is Set State forwarded to source class `0x7D`; `0x2F` is a
   tuner Tune Up event.
 - `0xC8` (wire `F1 37`) on system path is a periodic zone-activity
-  advertisement, not an ACK for a power command. Its six low mask bits map to
-  zones 1-6 that are ON with a valid source; the mask can be one timer tick
-  stale.
+  advertisement, not an ACK for a power command. It is sent about every 60 s and
+  shortly after changes. The mask has one bit per **source** that a zone which is
+  ON plays (bit 0 = source 1), not per zone: with zones 1, 3 and 5 on source 3
+  it is `04`. The mask can be one timer tick stale.
 
 ## Handshake
 
@@ -246,7 +268,7 @@ Important event families:
   handling, checksum/escape logic, `_parse_zone_updates`, background
   unsolicited-update listener.
 - `tool/dummy_backend/dummy_backend.py` — hardware-free TCP stand-in server
-  implementing the same wire behavior for tests (`DummyRussoundState`),
+  reproducing the recorded replies and change messages (`DummyRussoundState`),
   including both display-frame variants.
 - `tests/test_russound_capture.py` — regression tests for the decoder,
   checksum/escape handling, and frame builders.

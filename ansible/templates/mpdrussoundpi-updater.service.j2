@@ -19,6 +19,9 @@ RestartSec=5
 TimeoutStopSec=30
 KillMode=control-group
 UMask=0077
+# No bytecode caches in /opt/mpdrussoundpi-deploy: with UMask=0077 they would be root-only
+# (seen after the update to 73df2ee). Applies to the processes the updater starts as well.
+Environment=PYTHONDONTWRITEBYTECODE=1
 # The public update status (tool/deployment_updater.PUBLIC_STATUS), read by the HTTPS proxy
 # while the web application restarts. Removed when the updater stops.
 RuntimeDirectory=mpdrussoundpi-updater-public

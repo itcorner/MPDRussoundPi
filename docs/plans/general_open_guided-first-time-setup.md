@@ -1,9 +1,14 @@
 # Analysis and implementation plan: guided first-time setup
 
-Status: **open, implementation started** (2026-11-20). The first G1 foundations
-are implemented (see [implementation progress](#implementation-progress)); the
-wizard UI, the recoverable config/state transaction and first-install deployment
-handling are not. The six-hour observation prerequisite is satisfied (section
+Status: **open, implemented for 1.0.0** (2026-12-01). The setup runs on its own page
+`/setup`: first install without configuration (I4), the guided steps with the first
+administrator password and the radio stations (I5), and the results with their age
+(I6) are implemented and passed two fresh-card pre-flights. What remains: the I7
+acceptance with the 1.0.0 release candidate; the recoverable config/state
+transaction (I2, deferred by the owner), the I3 remainder (server preview,
+structured field errors, conflict comparison) and the rest of I0 moved on
+2026-12-19 to [recoverable configuration saves and a
+preview](./web_new_recoverable-config-saves-and-preview.md). Earlier status (2026-11-20): first G1 foundations implemented. The six-hour observation prerequisite is satisfied (section
 12.1). Deployment and changes to existing installations still need a separately
 reviewed rollout; this document does not authorize one.
 
@@ -395,7 +400,7 @@ Every reapplication requires a new preview and explicit save.
 ### Safe-save dependency
 
 Implement the necessary subset of
-[safe configuration changes](./web_open_safe-configuration-changes.md) first:
+[safe configuration changes](./web_done_safe-configuration-changes.md) first:
 
 1. Enumerate config/state writers, including polling, CLI helpers, both editors
    and external files. Reproduce stale-editor and failure-between-writes cases.
@@ -742,20 +747,24 @@ after the current observation, and never convert unavailable checks into passes.
 
 ## 11. Remaining decisions and handoff
 
-- [ ] Approve remaining section 3 recommendations, especially sample policy
+- [x] Approve remaining section 3 recommendations, especially sample policy
   and initial supported layouts; memory-only responsive editing is confirmed.
+  (No sample seeding, D3; the installer's single-Pi layout.)
 - [x] Conditional-write compatibility: revision required immediately, no
   transition release (2026-11-20).
 - [ ] Approve the G1 persistence protocol after writer inventory/failure
-  reproductions.
-- [ ] Set bounded diagnostic target/concurrency policy and whether native
-  serial verification remains cached-only for the first release.
-- [ ] Approve unconfigured deployment intent and its post-save activation
-  transition without weakening configured adoption/update acceptance.
-- [ ] Decide whether mDNS ships later (recommended); if included, approve
+  reproductions. (Deferred with I2 by the owner, 2026-11-29.)
+- [x] Set bounded diagnostic target/concurrency policy and whether native
+  serial verification remains cached-only for the first release. (No probes:
+  the results use the cached observations only, D10.)
+- [x] Approve unconfigured deployment intent and its post-save activation
+  transition without weakening configured adoption/update acceptance. (I4,
+  2026-11-29.)
+- [x] Decide whether mDNS ships later (recommended); if included, approve
   advertisement ownership and proven network support before dependencies.
+  (Later; the installer's mDNS name serves people, not the setup.)
 - [ ] Review G6 evidence and remaining hardware/access-control limitations
-  before calling guided setup complete.
+  before calling guided setup complete. (With the 1.0.0 acceptance.)
 
 ### Decisions versus implementation evidence
 
@@ -823,6 +832,73 @@ shared behavior.
 | I6 / G4: results and evidence | Integrate shared backend/agent observation source, age, generation and freshness into Results. Distinguish durable save, application activation and physical verification. Offline action skips deliberate verification, with normal polling disclosed. No per-tab poll loops or new arbitrary-target probes. | Fresh/stale/missing poll, reachable silent controller, authentication failure, partial agent inventory and late old-generation replies. Assert exact freshness behavior and absence of power/source/volume/playback commands. Saved config remains saved even if activation fails. |
 | I7 / G6: disposable acceptance and docs | Exercise the complete setup and revisit flow with synthetic config in disposable native/container environments. Update operator/user guidance, API examples and coverage documentation. Check that the generated mockups are treated as illustrations, not specifications overriding contracts. | Desktop and mobile browser evidence; existing full Python/Node CI; clean amd64/ARM64 image smoke checks; deployment integration checks. Record skipped/environment-dependent checks honestly and retain evidence before proposing a Pi rollout. |
 
+**I4 done 2026-11-29**, ahead of I2 (deferred by the owner; the wizard uses the
+existing save path). The [Compose adapter](../../tool/deployment_compose.py)
+accepts an absent configuration file: preflight skips its validation, the review
+scope names it (`configuration: absent: the web app opens the guided setup in the
+browser`), and the runtime checks expect the web app to be configured exactly when
+the file exists, the controller answer only then. Deliberate deviation from "never
+re-enters an exemption": the committed state does not record the reviewed scope,
+and the installer itself runs a second deploy (playback connection) before
+anyone can save the setup. A removed configuration is therefore accepted like a
+first install, but always visible in the review, and the web app truthfully
+opens the guided setup. The installer writes no minimal configuration any more,
+and the Rooms page fallback points to the Configuration page instead of the
+example file.
+
+**I5 done 2026-11-29:** [config_setup.js](../../web/static/config_setup.js) adds the
+guided mode to the configuration page over the editor's own panels (one live model,
+D1): welcome, connection, controllers, zones, inputs with the optional stream
+mapping, review and save through the existing save bar. A missing configuration
+(load state `missing`) opens it by itself, never an invalid or unreadable one
+(D2); a valid configuration offers **Guided setup**. Next checks only the current
+step; Back, Next and **Show all settings** keep every edit and never save; nothing
+is stored in the browser (D7). The review lists what is saved and, when revisiting,
+removed zones and inputs, a changed connection and affected shortcuts. Found and
+fixed on the way: on a Pi the Compose environment sets `RUSSOUND_BACKEND_HOST`, and
+the editor and the server refused a first save without an endpoint of its own; both
+now accept it when the environment provides the host (nothing from the environment
+is written). Not in I5: server preview, structured field errors and conflict
+comparison (I3 remainder), results with evidence age (I6).
+
+**I6 done 2026-11-29:** after **Save setup** the guided setup shows five results,
+each with its state (OK, Problem, Waiting, Not known, Skipped) and age:
+configuration saved, gateway reachable, controller responding, playback agent and
+audio readiness. They come from the System page's cached observations
+(`/api/status/overview`, whose sections now carry machine-readable `facts` next
+to their display rows), polled every 5 s only while the results show. Only an
+observation made after the save counts (compared in the Pi's clock); an older,
+unknown or stale one is never a pass, and no result claims audible sound. Not
+done: a separate **Save without hardware verification** action (the results
+simply show what is observed, nothing is probed or switched).
+
+**Own page and first password (2026-11-29, owner's decision after I6):** the
+guided setup moved to `/setup` (the configuration page in setup mode). Without a
+configuration every page leads there and the menu is hidden until the setup is
+saved; an invalid file is still repaired on `/config` (D2). With a configuration
+`/setup` needs the administrator (the login is offered at once, fields stay locked
+for guests) and `/config` only shows a small "Run the guided setup again" link, in
+admin mode only (guests do not see it);
+the earlier "Guided setup" banner is gone, so the setup no longer doubles the
+configuration page in everyday use. A new step after the welcome sets the
+**administrator password** while none exists (`POST /api/admin/initial-password`)
+and signs in, so the configuration steps already run as administrator. Decided
+without a setup code: whoever opens the setup first sets the password, the same
+first-run exposure as before (the configuration was open while no password
+existed), now ended by the first visit instead of a later SSH command. The
+installer no longer asks for the SSH password command, only names it for a reset.
+
+**Radio stations at the first start (2026-11-30, owner's request after the
+fresh-card pre-flight):** the reference profile no longer names a
+`default_station`, so a new installation stays silent. A step "Radio stations"
+after the inputs offers, per playback output, the agent's favorites, stations
+found with the TuneIn search and "No station"; "Skip, choose later on the
+Playback page" leaves them. The choice appears in the review and is sent after
+**Save setup** as one agent operation per changed output (`select_favorite`,
+`set_tunein_station` or `stop`, each with the current revisions, one after
+another and followed until it ends); the results show "Radio stations: … selected"
+or the failure, never that anything is audible.
+
 Dependency order is I0 -> I1 -> I2 -> I3. I4 follows I3 for the conservative
 implementation sequence; I5 follows I4; I6 follows I5; I7 integrates all batches.
 This intentionally serial order keeps the initial work easy to review rather than
@@ -872,10 +948,10 @@ unchanged. No real playback or volume commands are needed for these checks.
 - [x] Producing batches, dependencies and verification gates documented.
 - [x] Six-hour completion verified against section 12.1; evidence recorded.
 - [x] API migration decision: revision required, no transition release.
-- [ ] Remaining product decisions resolved in I0.
-- [ ] Writer/reader inventory and recovery protocol proven before I2.
-- [ ] Local implementation and disposable acceptance completed through I7.
-- [ ] A separate reviewed Pi rollout is requested and approved.
+- [x] Remaining product decisions resolved in I0 (section 11 above; I2 deferred).
+- [ ] Writer/reader inventory and recovery protocol proven before I2 (deferred with I2).
+- [ ] Local implementation and disposable acceptance completed through I7 (I7 with the 1.0.0 acceptance).
+- [x] A separate reviewed Pi rollout is requested and approved (the fresh-card pre-flights, 2026-11-29/30).
 
 No timer, background implementation agent or automatic deployment is installed
 by this plan. Continue with I0, then deliver the remaining shared foundations
@@ -883,12 +959,12 @@ before wizard markup. Passing the six-hour test certified only the observed
 existing deployment, not the new setup feature.
 Do not use the running configured Pi as an empty-config setup fixture.
 
-Related: [safe configuration changes](./web_open_safe-configuration-changes.md),
+Related: [safe configuration changes](./web_done_safe-configuration-changes.md),
 [effective overrides](./web_done_effective-config-overrides.md),
 [guided diagnostics](./general_idea_guided-diagnostics.md),
 [deployment simplification](./general_done_simplify-deployment-configuration.md),
-[deployment status](./general_open_deployment-status-overview.md),
-[Wi-Fi bootstrap](./general_idea_wifi-bootstrap.md) (a Pi without a network
+[deployment status](./general_done_deployment-status-overview.md),
+[Wi-Fi bootstrap](./general_open_wifi-bootstrap.md) (a Pi without a network
 cannot show this wizard) and
-[network relocation](./general_idea_network-relocation.md) (the access boundary
+[network relocation](./general_open_network-relocation.md) (the access boundary
 and setup page after a move).

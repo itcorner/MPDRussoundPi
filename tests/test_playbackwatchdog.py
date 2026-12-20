@@ -27,6 +27,8 @@ class Output:
 class Harness:
     def __init__(self, state_path=None, **overrides):
         self.now = 0.0
+        self.change = None  # wall-clock time of the last network change (the marker)
+        self.route = True
         self.results = {}
         self.probes = []
         self.restarts = []
@@ -37,7 +39,12 @@ class Harness:
             outputconfig.WatchdogConfig(**overrides),
             probe=self._probe, restart=self._restart, escalate=self.escalations.append,
             audio_gate=self._gate, state_path=state_path, clock=lambda: self.now,
+            network_change=lambda: self.change, has_route=lambda: self.route,
+            wall=lambda: 1_800_000_000.0 + self.now,
         )
+
+    def network_changes(self):
+        self.change = 1_800_000_000.0 + self.now
 
     def _probe(self, output):
         self.probes.append((self.now, output.id))
@@ -61,6 +68,90 @@ class Harness:
             restarted.extend(self.watchdog.tick(outputs))
             self.now += step
         return restarted
+
+
+class NetworkChangeTests(unittest.TestCase):
+    """A stream that went with the old connection is restarted within seconds (2026-12-01)."""
+
+    def settle(self, harness, outputs):
+        for _ in range(30):  # five minutes of healthy playback
+            harness.results["front"] = ProbeResult(True, "play", harness.now, "7")
+            harness.watchdog.tick(outputs)
+            harness.now += 10
+        del harness.results["front"]  # from here on: playing, elapsed advancing with the clock
+
+    def test_a_stream_frozen_by_the_change_is_restarted_within_seconds(self):
+        harness, outputs = Harness(), [Output("front")]
+        self.settle(harness, outputs)
+        harness.results["front"] = ProbeResult(True, "play", 42.0, "7")
+        changed = harness.now
+        harness.network_changes()
+        with self.assertLogs(level="WARNING") as logs:
+            self.assertEqual(harness.run(outputs, 20), ["front"])
+        self.assertLessEqual(harness.restarts[0][0] - changed, 14, "about ten seconds, not two minutes")
+        self.assertIn("after a network change", "\n".join(logs.output))
+
+    def test_a_stream_that_keeps_playing_is_left_alone(self):
+        harness, outputs = Harness(), [Output("front")]
+        self.settle(harness, outputs)
+        harness.network_changes()  # a cable plugged in: the Wi-Fi stream keeps going
+        self.assertEqual(harness.run(outputs, 70), [])
+        self.assertTrue(any(at > harness.now - 70 for at, _ in harness.probes))
+
+    def test_without_a_default_route_the_normal_threshold_applies(self):
+        harness, outputs = Harness(), [Output("front")]
+        self.settle(harness, outputs)
+        harness.results["front"] = ProbeResult(True, "play", 42.0, "7")
+        harness.route = False  # the Wi-Fi setup hotspot: no Internet, nothing could play
+        harness.network_changes()
+        self.assertEqual(harness.run(outputs, 60), [])
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(harness.run(outputs, 80), ["front"], "the normal 120 s threshold still applies")
+
+    def test_a_change_before_the_start_and_a_recent_restart_wait(self):
+        harness = Harness()
+        harness.change = 1_700_000_000.0  # marker from before the supervisor started
+        outputs = [Output("front")]
+        harness.results["front"] = ProbeResult(True, "play", 42.0, "7")
+        self.assertEqual(harness.run(outputs, 60), [], "an old marker is not a new change")
+        with self.assertLogs(level="WARNING"):
+            self.assertEqual(harness.run(outputs, 70), ["front"])
+        restarted_at = harness.restarts[-1][0]
+        harness.network_changes()
+        self.assertEqual(harness.run(outputs, 30), [], "the grace after a restart is kept")
+        self.assertFalse([at for at, _ in harness.probes if restarted_at < at < restarted_at + 90])
+
+    def test_marker_and_route_readers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            marker = root / "changed"
+            self.assertIsNone(watchdog_module.network_changed_at(marker))
+            marker.touch()
+            self.assertIsInstance(watchdog_module.network_changed_at(marker), float)
+            route, route6 = root / "route", root / "ipv6_route"
+            header = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n"
+            route.write_text(header + "eth0\t0001A8C0\t00000000\t0001\t0\t0\t103\t00FFFFFF\n")
+            route6.write_text("")
+            self.assertFalse(watchdog_module.has_default_route(route, route6), "only the LAN route")
+            route.write_text(header + "eth0\t00000000\t0101A8C0\t0003\t0\t0\t103\t00000000\n")
+            self.assertTrue(watchdog_module.has_default_route(route, route6))
+            route.write_text(header)
+            route6.write_text("00000000000000000000000000000000 00 00000000000000000000000000000000 00 "
+                              "fe800000000000000000000000000001 00000400 00000001 00000000 00000003 wlan0\n")
+            self.assertTrue(watchdog_module.has_default_route(route, route6))
+            self.assertFalse(watchdog_module.has_default_route(root / "missing", root / "missing6"))
+
+    def test_the_hook_touches_the_marker_the_watchdog_reads(self):
+        from tool import deployment_audio
+        self.assertEqual(deployment_audio.NETWORK_CHANGE_MARKER, str(watchdog_module.NETWORK_CHANGE_MARKER))
+        script = deployment_audio.EGRESS_DISPATCHER_SCRIPT.decode()
+        self.assertIn(f"/usr/bin/touch {deployment_audio.NETWORK_CHANGE_MARKER}\n", script)
+        self.assertLess(script.index("/usr/bin/touch"), script.index("exec /usr/bin/systemctl"))
+
+    def test_the_settings_can_be_tuned_in_the_configuration(self):
+        config = outputconfig._watchdog({"watchdog": {"network_change_threshold_s": 20,
+                                                      "network_change_window_s": 120}})
+        self.assertEqual((config.network_change_threshold_s, config.network_change_window_s), (20.0, 120.0))
 
 
 class StallWatchdogTests(unittest.TestCase):

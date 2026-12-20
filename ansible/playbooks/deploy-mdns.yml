@@ -5,9 +5,15 @@
 #
 # Restarts Avahi once when its configuration changes (the name is gone for a few seconds).
 - name: Harden the mDNS name of the Pi
-  hosts: musicpi
+  hosts: all
   become: true
   pre_tasks:
+    - name: Require exactly one selected Pi
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Select exactly one Pi using a dedicated inventory or --limit."
+      tags: always
     - name: Validate mDNS inputs
       ansible.builtin.import_role:
         name: ../roles/deployment_inputs

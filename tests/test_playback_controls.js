@@ -1106,6 +1106,39 @@ test("source playback errors are shown in the card and dialog and clear on recov
   assert.equal(h.ids.playbackConfigControls.querySelector(".playback-error").hidden, true);
 });
 
+test("while MPD still plays the previous station, card and dialog say the output is switching", async () => {
+  const snapshot = favoritesFixture();
+  const output = snapshot.agents[0].snapshot.outputs[0];
+  output.selection = { ...output.selection, station_name: "ORF Radio FM4" };
+  output.playback.matches_selection = false;
+  output.playback.value = { state: "play", now_playing: { title: "Song of the previous station" } };
+  const h = harness(snapshot);
+  await settle();
+  const card = h.ids.playbackOutputs.children[0];
+  assert.equal(card.querySelector(".playback-state").textContent, "Switching to ORF Radio FM4…");
+  assert.equal(card.querySelector(".playback-track"), undefined);
+  h.open();
+  const dialogText = (node) => [node.textContent, ...node.children.flatMap(dialogText)];
+  assert.ok(dialogText(h.ids.playbackConfigDialog).includes("Switching to ORF Radio FM4…"));
+
+  output.playback.matches_selection = true;
+  output.playback.value = { state: "play", now_playing: { title: "Song on FM4" } };
+  h.render();
+  assert.equal(card.querySelector(".playback-state").textContent, "play · ORF Radio FM4");
+  assert.equal(card.querySelector(".playback-track").title, "Song on FM4");
+  assert.ok(!dialogText(h.ids.playbackConfigDialog).includes("Switching to ORF Radio FM4…"));
+
+  // A stopped output is never switching, and agents without the field behave as before.
+  output.playback.matches_selection = false;
+  output.playback.value = { state: "stop", now_playing: {} };
+  h.render();
+  assert.equal(card.querySelector(".playback-state").textContent, "stop · ORF Radio FM4");
+  delete output.playback.matches_selection;
+  output.playback.value = { state: "play", now_playing: { title: "Song" } };
+  h.render();
+  assert.equal(card.querySelector(".playback-track").title, "Song");
+});
+
 test("stale playback errors are identified as last reported and rendered as text", async () => {
   const snapshot = favoritesFixture();
   const output = snapshot.agents[0].snapshot.outputs[0];

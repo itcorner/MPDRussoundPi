@@ -15,7 +15,8 @@ const SHORT_PASSWORD_RISK = "A password shorter than 12 characters is protected 
 const ADMIN_SETUP_COMMAND = "python -m web.admin_auth set --file <secrets directory>/russound-admin.scrypt";
 // Resetting a lost password on the Pi: writes the page's password file in the web container
 // (it wins over the deployment's secrets file), asks for the new password twice.
-const ADMIN_RESET_COMMAND = "docker exec -it $(docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt";
+// sudo: the SSH user of a new installation is not in the docker group.
+const ADMIN_RESET_COMMAND = "sudo docker exec -it $(sudo docker ps -qf name=russound-web) python -m web.admin_auth set --file /data/russound-admin.scrypt";
 
 const SHIELD_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 1 3 5v6c0 5.5 3.8 10.7 9 12 5.2-1.3 9-6.5 9-12V5z"/></svg>';
 const KEY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M11 12l9-9M17 6l3 3M14 9l2 2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
@@ -360,6 +361,26 @@ function renderAdminDialog() {
   return view;
 }
 
+// How much of the page's bottom the on-screen keyboard covers. Safari on the iPhone lays the
+// keyboard over the page and only shrinks the visual viewport (which it may also scroll), so a
+// sheet at the bottom of the page would sit behind the keyboard. Browsers that shrink the page
+// itself report no difference: 0.
+function keyboardInset(view) {
+  const covered = view.layoutHeight - view.viewportHeight - view.viewportTop;
+  return covered > 1 ? Math.round(covered) : 0;
+}
+
+function placeAdminDialog() {
+  const parts = adminMode.dialog;
+  if (!parts || !window.visualViewport) return;
+  const viewport = window.visualViewport;
+  const inset = parts.dialog.open
+    ? keyboardInset({ layoutHeight: window.innerHeight, viewportHeight: viewport.height, viewportTop: viewport.offsetTop })
+    : 0;
+  parts.dialog.style.setProperty("--keyboard-inset", `${inset}px`);
+  parts.dialog.style.setProperty("--visible-height", `${Math.round(viewport.height)}px`);
+}
+
 // Opens the login dialog. ``reason`` names what the user asked to do; ``onSuccess``
 // runs once signed in (the action that needed the login). With ``reauth`` the signed-in
 // administrator confirms the password again (a restore asks for it).
@@ -406,6 +427,7 @@ async function openAdminLogin({ reason = "", onSuccess = null, reauth = false } 
   if (!parts.dialog.open) {
     parts.dialog.showModal();
   }
+  placeAdminDialog();
   (view.mode === "password" ? parts.input : parts.close).focus();
 }
 
@@ -455,6 +477,7 @@ async function openPasswordChange() {
   if (!parts.dialog.open) {
     parts.dialog.showModal();
   }
+  placeAdminDialog();
   parts.changeFields.current.focus();
 }
 
@@ -656,7 +679,29 @@ function tickAdminMode() {
   renderAdminMode();
 }
 
+// Phones show no amber frame, only the strip at the top. Their browsers keep a toolbar over the
+// bottom of the page that no fixed element can reach below: Safari on iOS 26 clips the frame at the
+// top of its floating toolbar while the page goes on underneath it (seen on an iPhone, 2026-12-19).
+// Computers and tablets keep the frame. The screen's shorter side decides, so a phone stays a phone
+// in landscape.
+function isPhone(device) {
+  return Boolean(device.coarse) && Math.min(device.screenWidth, device.screenHeight) < 600;
+}
+
+function markPhone() {
+  document.documentElement.classList.toggle("admin-phone", isPhone({
+    coarse: typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches,
+    screenWidth: screen.width, screenHeight: screen.height,
+  }));
+}
+
 function startAdminMode() {
+  markPhone();
+  if (window.visualViewport) {
+    // The keyboard opening or closing resizes the visual viewport; Safari may also scroll it.
+    window.visualViewport.addEventListener("resize", placeAdminDialog);
+    window.visualViewport.addEventListener("scroll", placeAdminDialog);
+  }
   adminMode.elements = buildAdminElements();
   if (!adminMode.elements) {
     return;

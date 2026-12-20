@@ -127,6 +127,40 @@ class SectionTests(unittest.TestCase):
         self.assertEqual(values["Controls"], "Manual control enabled: transport, gain")
         self.assertEqual(section["level"], "ok")
 
+    def test_the_web_section_lists_the_https_addresses(self):
+        certificate = {"status": "ok", "days_left": 300, "expires_at": "2027-12-30T23:31:20Z",
+                       "names": ["musicpi", "musicpi.local", "192.168.1.105", "192.168.1.97"]}
+        section = overview.web_section(uptime_seconds=5, runtime="container", revision=None, clients=0,
+                                       tls_certificate=certificate)
+        values = {row["label"]: row["value"] for row in section["rows"]}
+        self.assertEqual(values["HTTPS addresses"], "musicpi, musicpi.local, 192.168.1.105, 192.168.1.97")
+        plain = overview.web_section(uptime_seconds=5, runtime="container", revision=None, clients=0,
+                                     tls_certificate={"status": "ok", "days_left": 300, "expires_at": "2027-12-30T23:31:20Z"})
+        self.assertNotIn("HTTPS addresses", [row["label"] for row in plain["rows"]])
+
+    def test_sections_carry_machine_readable_facts(self):
+        # Read by the guided setup's results (config_setup.js); they repeat what the rows say.
+        config = {"controllers": [{"id": 1, "zone_count": 6}], "zones": []}
+        backend = {"mode": {"value": "tcp", "source": "environment"}, "host": {"value": "gw"}, "port": {"value": 6666}}
+        gateway = overview.gateway_section(config=config, effective_backend=backend, kind="responding",
+                                           observed_age="3 s ago", observed_at="2026-10-14T18:59:57+00:00")
+        self.assertEqual(gateway["facts"], {"link": "responding", "observed_at": "2026-10-14T18:59:57+00:00"})
+        unknown = overview.gateway_section(config=config, effective_backend=backend, kind="unknown",
+                                           observed_age=None, observed_at="2026-10-14T18:59:57+00:00")
+        self.assertEqual(unknown["facts"], {"link": "unknown", "observed_at": None})
+        self.assertEqual(overview.gateway_section(config=None, effective_backend={}, kind="unknown",
+                                                  observed_age=None)["facts"]["link"], "unconfigured")
+        self.assertEqual(overview.agent_section(agent(), {"certificate": {}, "read_features": []}, NOW)["facts"],
+                         {"status": "ok", "last_success_at": "2026-10-14T18:50:00Z", "stale": False})
+        self.assertEqual(overview.agent_section(agent("unavailable"), {"certificate": {}, "read_features": []},
+                                                NOW)["facts"]["status"], "unavailable")
+        self.assertEqual(overview.missing_agent_section()["facts"], {"status": "not_configured"})
+        data = audio_status.validate_audio_response(audio_response())
+        audio = overview.audio_section(agent(), {"status": "ok", "data": data})["facts"]
+        self.assertTrue(audio["reported"])
+        self.assertFalse(overview.audio_section(agent(), {"status": "unsupported", "data": None})["facts"]["reported"])
+        self.assertEqual(overview.audio_section(agent("unavailable"), {})["facts"]["level"], "problem")
+
     def test_gateway_states(self):
         backend = {"mode": {"value": "tcp", "source": "environment"}, "host": {"value": "192.0.2.9", "source": "saved"}, "port": {"value": 9621, "source": "default"}}
         config = {"controllers": [{"id": 1, "zone_count": 6}], "zones": [{"controller": 1, "enabled": True}, {"controller": 1, "enabled": False}]}

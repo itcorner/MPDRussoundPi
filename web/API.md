@@ -30,7 +30,7 @@ Examples:
 The server exposes three response types:
 
 - JSON API responses from `/api/*`
-- HTML pages from `/`, `/index.html`, `/config`, and `/status`
+- HTML pages from `/`, `/index.html`, `/playback`, `/config`, `/setup` and `/system`
 - Server-Sent Events from `/api/events`
 
 Most mutating API routes return the latest Rooms snapshot after the change is applied, including the latest backend connectivity banner state.
@@ -39,10 +39,10 @@ Exceptions:
 
 - `GET /api/events` returns an event stream, not JSON
 - `GET /api/status` returns connected-client and event-history data, not the main controller view payload
-- `GET /api/status/host` returns validated host facts of each configured playback agent's host (see below)
-- `GET /api/status/overview` returns the component and audio sections of the Status page (see below)
+- `GET /api/status/host` returns validated host facts of each configured playback agent's host, or of this Pi from the updater when no agent delivers them (see below)
+- `GET /api/status/overview` returns the component and audio sections of the System page (see below)
 - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`, `POST /api/admin/reauthenticate` handle the administrator session (see below)
-- `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore` (administrator) install updates through the updater service (see below)
+- `GET /api/status/update-operation` (public) and `GET /api/admin/update`, `POST /api/admin/update/review|approve|cancel|restore|parts-check|tooling-review|tooling-restore|audio-review|audio-restore` (administrator) install updates through the updater service (see below)
 - `GET /api/status/system-updates` (public) and `GET /api/admin/system-updates`, `POST /api/admin/system-updates/check|review|approve|cancel` (administrator) check and install Pi package updates, and restart or shut down the Pi (see below)
 - `GET /api/status/updates` returns the cached web image update check; `POST /api/status/updates/check` asks for a check now (see below)
 - `GET /api/playback`, `/api/playback/health`, and
@@ -84,7 +84,7 @@ and DNS rebinding instead, so open pages keep working across server restarts.
 The backend tracks frontend sessions using an HTTP cookie (`russound_session_id`).
 
 - The cookie is set by the server on normal page/API responses.
-- SSE client grouping on the status page uses this cookie session id.
+- SSE client grouping on the System page uses this cookie session id.
 - Frontend code does not need to generate or send custom session headers.
 
 Examples:
@@ -116,6 +116,9 @@ on its `inputs`, and `GET /api/config/state` always returns `resolved_inputs`.
 Resolution uses cached playback observations only, including last-known station
 names during outages; it never contacts agents on the request path.
 The `playback-change` SSE event prompts the dashboard to refresh names in place.
+When a playback change changes an input's `display_name` or its station, a
+`state-change` follows as well, so clients that refresh `/api/rooms` only on
+state changes (the phone app) show the new name.
 
 `GET /api/config` and successful configuration saves additionally return
 `playback_outputs` (agent/output identities, label, station_name and available)
@@ -155,10 +158,18 @@ snapshot:
   "shortcuts": [
     {"id": "party", "name": "Party", "source": 1}
   ],
+  "installation_id": "0123456789abcdef0123456789abcdef",
   "revision": 7,
   "epoch": "f3a81c90d2e44b17"
 }
 ```
+
+`installation_id` names this installation: 32 lowercase hex characters, created
+once by the updater service and kept across updates, address changes and a
+restore that replaces this installation. It is `null` where no updater service
+runs or before its first answer. It is not secret and proves nothing by itself;
+apps use it to find the same Pi again and still verify its certificate
+([the app finds its Pi](../docs/plans/general_open_app-finds-its-pi.md)).
 
 Only visible zones and enabled inputs are listed; advanced sound values,
 zone addresses and the raw configuration are not part of this snapshot.
@@ -279,6 +290,23 @@ and MPD's observed current source, respectively; they can differ after a failed
 source switch. `selection` also carries the station `key`, `provider` (`url` or
 `tunein`), `station_id` and `station_name` (all `null` without a station).
 
+`playback.matches_selection` says whether MPD's current song is the selected
+station's stream. The agent compares the full stream addresses, which are never
+published, so two stations on the same host are told apart:
+
+- `true`: `playback.value.now_playing` belongs to the selected station.
+- `false`: MPD plays something else. In practice this is the moment of a
+  station change, which saves the station before MPD switches. The agent then
+  reports `now_playing` empty (in `value` and `last_known`) so that no client
+  shows the previous station's song with the new station. Clients show the
+  output as switching while `value.state` is `play`.
+- `null`: nothing to compare (no station, no observation, or an empty queue).
+
+Agents from before this field do not send it; clients treat a missing field
+as `null`. A change of `matches_selection` causes a `playback-change` event.
+After a station change the agent observes the output at once instead of on its
+2-second schedule, so `false` usually lasts only as long as the switch itself.
+
 #### POST /api/playback/agents/{agent_id}/outputs/{output_id}/operations
 
 Submits a bounded, revision-checked operation to the configured playback agent.
@@ -345,7 +373,9 @@ Server-Sent Events stream used for multi-client synchronization.
 - `state-change` is an invalidation carrying only `revision` and `epoch`;
   clients fetch their own page snapshot (`/api/rooms` or `/api/config/state`).
 - `playback-change` is a coalesced invalidation; clients fetch `/api/playback`
-  for the latest cached snapshot.
+  for the latest cached snapshot. It also comes without a visible change.
+  When it changes what `/api/rooms` shows for an input (its `display_name` or
+  station), a `state-change` follows.
 - Both event types share a bounded per-browser queue. When a slow client falls
   behind, queued notifications are replaced by the latest state notification.
 - On connection/reconnection, the frontend fetches both `/api/rooms` and
@@ -444,7 +474,7 @@ Response shape:
 
 ### GET /api/status/overview
 
-Returns the sections shown in the Status page's "System overview":
+Returns the sections shown in the System page's "System overview":
 `web` (uptime, runtime, build revision, live clients), `gateway` (transport,
 endpoint with its source, last hardware poll, controllers and zone counts), and
 per playback agent `agent:{id}` (connection, features, controls, TLS certificate
@@ -498,6 +528,14 @@ never record frontend events and never log the password.
   need the session cookie **and** the `X-CSRF-Token` header with the session's
   token. Reauthentication refreshes the "recently authenticated" window (5
   minutes) that a restore requires.
+- `POST /api/admin/initial-password` (`{"password", "allow_short"}`, no session): the
+  guided setup's first password, accepted only while no administrator password exists
+  at all (neither the deployment's file nor the page's). `200` with the session
+  description and the session cookie (signed in, as after a login), `400 weak`
+  (same length rules as below), `409 configured` once a password exists, `409
+  not_changeable` without a writable location. Over plain HTTP it is refused like the
+  login when HTTPS is required. Whoever calls it first sets the password (accepted
+  first-run risk, 2026-11-29).
 - `POST /api/admin/password` (`{"current_password", "new_password"}`, session and
   `X-CSRF-Token`): changes the password when `password_changeable` (in the session
   description) is true. The current password is checked like a login (throttle and
@@ -524,7 +562,7 @@ Available only on single-host Docker installations with the updater service (its
 socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
 `RUSSOUND_UPDATER_SOCKET` overrides the path); elsewhere the status reports
 `configured: false` and actions answer `503`. See the
-[plan](../docs/plans/general_open_user-triggered-image-updates.md).
+[plan](../docs/plans/general_done_user-triggered-image-updates.md).
 
 - `GET /api/status/update-operation` (public): `configured`, `phase`
   (`idle`, `resolving`, `awaiting_approval`, `running`, `succeeded`,
@@ -566,9 +604,32 @@ socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
   accepted the request, `409` with its reason when it refused (busy, no pending
   review, wrong or expired confirmation), `503` when it is not installed or does
   not answer. Each action is written to the audit log.
+- **Guided update** (installer A6, [plan](../docs/plans/general_open_installer.md)):
+  the status also has `kind` `tooling`, `tooling_restore`, `audio` or
+  `audio_restore` for those steps, `step_text` (the current step while running
+  or restoring), `tooling` (`installed` commit and `restore_to`, the kept
+  previous commit, or `null`) and `parts`: `state` (`unchecked`, `checking`,
+  `checked`, `failed`); when checked also `channel`, `target` (`commit`,
+  `version`), `checked_at`, `error`, and per part (`tooling`, `audio`) its
+  `state` (`changed`, `unchanged`, `not_installed`), `installed`, `target`,
+  `installed_version`, `target_version`, `changed_paths`, `moves` (the tooling
+  commit moves, also for new audio code) and `own_files_changed`.
+  Both status endpoints add `capabilities` (`steps` from `tooling`, `audio`,
+  `images`; `parts`); an updater without them gets `{"steps": ["images"],
+  "parts": false}` and the page shows the image update only. Guests see the
+  same parts table and steps read-only; every action needs the session. A review of a step
+  adds `part` (`tooling` or `audio`) and its facts: `from`, `to`,
+  `own_files_changed`, `brings_audio_code`, `changed_paths`, `on_failure`
+  (tooling); `mode`, `components`, `outputs`, `kept` (audio); `restore_files`,
+  `move_aside_files`, `start` (audio restore).
+  `POST /api/admin/update/parts-check`, `/tooling-review`, `/audio-review`
+  (`{}`) need the session and `X-CSRF-Token`; `/tooling-restore` (`{}`) and
+  `/audio-restore` (`{"operation"}`) also the recent password. Approve and
+  cancel use `/approve` and `/cancel` as above. Every review is confirmed on the
+  page with a checkbox and the Confirm button.
 - `POST /api/admin/update/channel` (`{"channel": "stable"}` or `"development"`,
   session and `X-CSRF-Token`) chooses what the next check offers
-  ([plan](../docs/plans/general_new_release-channels.md)): stable releases or
+  ([plan](../docs/plans/general_done_release-channels.md)): stable releases or
   development builds. It installs nothing; `202` when stored (the update check
   then runs again at once), `409` while an update runs or for another value.
   Without a choice the channel is the one of the installed version. On the
@@ -579,7 +640,7 @@ socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
 ### Pi system updates
 
 Through the same updater service and with the same availability (see the
-[plan](../docs/plans/general_open_pi-system-updates.md)). The web never runs a
+[plan](../docs/plans/general_done_pi-system-updates.md)). The web never runs a
 command on the host; package names and versions are text.
 
 - `GET /api/status/system-updates` (public): `configured`, `phase` (`idle`,
@@ -617,7 +678,7 @@ command on the host; package names and versions are text.
 ### GET /api/status/updates and POST /api/status/updates/check
 
 The cached result of the read-only web image update check (see the
-[plan](../docs/plans/general_open_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21)).
+[plan](../docs/plans/general_done_update-status-and-restarts.md#first-slice-web-image-update-check-2026-11-21)).
 `state` is `pending`, `checking`, `up_to_date`, `update_available`,
 `waiting_for_release` (stable channel, a development build that the newest
 release does not contain yet), `no_release` (stable channel, no release
@@ -633,7 +694,7 @@ build is read from GitHub's public compare API (commit identifiers only). A fail
 `check_failed: true` and `stale: true`; the error text is fixed. Nothing is ever
 pulled or installed. `build` identifies the running build for every kind of
 build (`revision` and `built_at`, `null` when the build does not report them). An
-open Status page remembers it and reloads itself once when it changes, so after
+open System page remembers it and reloads itself once when it changes, so after
 an update or a restore the page runs the new code. The details are shown in the
 "Software updates" block, above the System overview; the overview carries no
 update information.
@@ -658,10 +719,22 @@ never probes the agent or the host.
   only the documented fields can appear. **Never present:** MAC addresses,
   serial number, machine id, boot id, host name, Wi-Fi network name, channel,
   gateway and DNS servers. Addresses are those of the uplink interface
-  (global IPv4 and IPv6 only).
+  (`network`) and of each physical interface (`interfaces`: Ethernet and Wi-Fi,
+  never Docker bridges), global IPv4 and IPv6 only. With the `interfaces`
+  section the Network group shows one row per interface (state, default route,
+  addresses, Ethernet speed or Wi-Fi signal, rate and band) instead of the
+  uplink's "Addresses" and "Wi-Fi link" rows.
 - An agent that does not advertise the `host_info` capability is reported as
   `unsupported`; an unreachable agent or host route as `unavailable`. Neither
   affects the playback endpoints.
+- **Without a playback agent that delivers host facts** (none configured, or
+  none `ok`), the list carries one entry from the updater service instead:
+  `"source": "updater"`, `"agent_id": null`, the same fields and validation.
+  The updater runs the agent's collector on the Pi itself, so a Docker
+  installation without audio, or with a stopped agent, still shows its host.
+  Agent entries carry `"source": "agent"`. An updater without host facts
+  (older tooling) adds no entry; one that does not answer is `unavailable`.
+  `configured` is true when the list is not empty.
 
 ```json
 {
@@ -669,6 +742,7 @@ never probes the agent or the host.
   "configured": true,
   "hosts": [{
     "agent_id": "musicpi",
+    "source": "agent",
     "status": "ok",
     "error": null,
     "last_success_at": "2026-11-21T10:00:05Z",
@@ -681,7 +755,7 @@ never probes the agent or the host.
       "assessment": {"wifi": {"level": "warning", "label": "weak"}},
       "view": {"overall": "warning",
                "summary": ["Wi-Fi weak (-76 dBm)", "CPU 33 %", "Memory 51 % used", "44 °C"],
-               "rows": [{"label": "Addresses", "value": "192.168.1.105/24", "level": ""}]}
+               "rows": [{"label": "Wi-Fi (wlan0)", "value": "connected, default route, 192.168.1.105/24, -76 dBm (weak), 270 Mbit/s, 5 GHz", "level": "warning"}]}
     }
   }]
 }
@@ -910,6 +984,68 @@ Request body:
 `source_slots` is optional; each supplied entry needs an integer id from `1` to `6`,
 a string name, and a boolean `enabled`. New source ids can be enabled during setup.
 
+### Backup and restore
+
+[Backup and restore](../docs/plans/general_open_backup-and-restore.md). A backup
+file (`.musicpi-backup`) is a zip archive with `manifest.json` (format, version,
+time, the Pi's name, the installation ID and each member's size and SHA-256),
+`config.json` (the saved configuration with its `schema_version`),
+`stations.json` (per playback agent: favorites and each output's station, no
+stream URLs) and `settings.json` (the release channel). It holds no password
+hash, key, token, Wi-Fi password or zone state.
+
+All routes need the administrator session and, for POST, the CSRF token; while
+no administrator password exists yet (first setup), they are open like
+`POST /api/config`.
+
+- `GET /api/admin/backup` downloads a backup of the current installation as an
+  attachment. `409 invalid_backup` while there is no configuration. The
+  download is recorded with the configuration revision.
+- `GET /api/admin/backup/status` returns `{available, last_download_at,
+  changed_since_download, safety_copy}`; `safety_copy` is `null` or
+  `{created_at, valid}`.
+- `POST /api/admin/backup/check` with `{"file": "<base64 of the file>"}` (at
+  most 1 MiB decoded) checks the whole file and writes nothing. A damaged,
+  foreign or incomplete file answers `400 invalid_backup`, one made by a newer
+  version `400 newer`, each with a message to show. On success:
+
+  ```json
+  {
+    "api_version": 1,
+    "token": "<opaque, valid 30 minutes for this session>",
+    "summary": {"name": "musicpi", "created_at": "2026-12-08T10:00:00Z", "rooms": ["Living Room"],
+                "sources": ["Radio"], "shortcuts": [], "controllers": [1], "channel": "stable",
+                "favorites": 3, "stations": [{"agent_id": "musicpi", "output_id": "radio1", "label": "Radio 1",
+                "station": "Hitradio Ö3"}], "installation_id": "…", "software_version": "1.0.0"},
+    "identity": {"backup": "…", "current": "…", "differs": true},
+    "changes": ["5 rooms instead of 6"],
+    "stations": {"agents": [...]},
+    "editor": {"...": "the GET /api/config payload, showing the backup's configuration"}
+  }
+  ```
+
+  `editor` keeps the saved file's `configuration.revision` and
+  `config_required`, so the restore stays a conditional save.
+- `GET /api/admin/backup/safety-copy` downloads the safety copy written before
+  the last restore on an installed Pi (`404` when there is none);
+  `POST /api/admin/backup/safety-copy/check` (body `{}`) checks it like an
+  upload, which is how "Undo the last restore" starts.
+
+**Restoring** is a configuration save: `POST /api/config` with the editor's
+payload, `X-Config-Revision`, and additionally `X-Restore-Token` (from the check)
+and, when `identity.differs`, `X-Restore-Identity: backup` (this Pi replaces the
+one in the backup and takes its installation ID) or `keep`. The payload is
+applied to the backup's configuration instead of the saved one, so fields the
+editor does not show come from the backup. On an installed Pi the save needs the
+password entered within the last few minutes (`403 reauthenticate`). In this
+order, before the configuration is written: the safety copy of the current state
+(failure: `500`, nothing restored), the release channel and the installation ID
+through the updater. The response is the usual editor payload plus
+`restore: {safety_copy, channel, installation_id, notes}`; `notes` lists what
+could not be changed. A token from another session or an expired one answers
+`409 invalid_backup`. Stations are not part of the save: the page sends them to
+the playback agents afterwards, as the guided setup does.
+
 ### POST /api/controller/{controllerId}/zone/{zoneNumber}/power
 
 Sets power for a single zone.
@@ -1010,7 +1146,7 @@ Balance is normalized to the range `-10..10`.
 
 - `GET /` and `GET /index.html` serve the dashboard page.
 - `GET /config` serves the configuration editor.
-- `GET /status` serves the status dashboard.
+- `GET /system` serves the System page (updates, backup and restore, the Pi, status, clients and events).
 - `GET /static/*` serves frontend assets (JS/CSS).
 
 ## Server startup
@@ -1038,7 +1174,7 @@ python web/russound_server.py \
 
 - The current server uses HTTP, not HTTPS. For non-local deployments, place it behind a TLS-terminating reverse proxy if transport encryption is required.
 - There is no user authentication; state-changing requests are protected against cross-site requests (see "Request protection"). Anyone who can reach the web port can control the system.
-- The status API and status page expose client IP addresses and recent frontend-triggered actions; restrict access accordingly when deploying outside a trusted network.
+- The status API and System page expose client IP addresses and recent frontend-triggered actions; restrict access accordingly when deploying outside a trusted network.
 
 ## Config reference
 

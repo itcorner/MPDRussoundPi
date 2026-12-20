@@ -1,4 +1,4 @@
-"""The release publication gates in the images workflow (docs/plans/general_new_release-channels.md, stage 1)."""
+"""The release publication gates in the images workflow (docs/plans/general_done_release-channels.md, stage 1)."""
 
 from __future__ import annotations
 

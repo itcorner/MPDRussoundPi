@@ -360,8 +360,9 @@ class RussoundServerTests(unittest.TestCase):
                 rooms = client.get("/api/rooms").json
                 self.assertEqual(set(rooms), {
                     "api_version", "config_required", "message", "backend_status", "system_power",
-                    "zones", "inputs", "shortcuts", "revision", "epoch",
+                    "zones", "inputs", "shortcuts", "installation_id", "revision", "epoch",
                 })
+                self.assertIsNone(rooms["installation_id"], "no updater, no ID")
                 self.assertEqual([zone["name"] for zone in rooms["zones"]], ["Living Room"])
                 self.assertEqual(set(rooms["zones"][0]), {"controller", "zone", "name", "power", "source", "volume"})
                 self.assertEqual([item["id"] for item in rooms["inputs"]], [1])
@@ -423,6 +424,30 @@ class RussoundServerTests(unittest.TestCase):
         finally:
             _close_server(server)
 
+    def test_without_a_configuration_every_page_leads_to_the_setup(self):
+        # Owner's decision 2026-11-29; found missing in the rc.1 acceptance (2026-12-02): the
+        # System page opened instead of the setup on a fresh installation.
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            server = RussoundHTTPServer(config_path, Path(directory) / "state.json")
+            try:
+                client = server.app.test_client()
+                for path in ("/", "/index.html", "/playback", "/system"):
+                    with self.subTest(path=path), client.get(path) as response:
+                        self.assertEqual(response.status_code, 302)
+                        self.assertEqual(response.headers["Location"], "/setup")
+                        self.assertEqual(response.headers["Cache-Control"], "no-store")
+                for path in ("/setup", "/config"):
+                    with self.subTest(path=path), client.get(path) as response:
+                        self.assertEqual(response.status_code, 200, "the setup itself and /config stay")
+                with client.get("/api/status") as response:
+                    self.assertEqual(response.status_code, 200, "the APIs are not redirected")
+                config_path.write_text("{broken")
+                with client.get("/system") as response:
+                    self.assertEqual(response.status_code, 200, "an invalid file is repaired on /config")
+            finally:
+                _close_server(server)
+
     def test_setup_routes_recover_invalid_config_and_replace_backend(self):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.json"
@@ -441,9 +466,13 @@ class RussoundServerTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(b'id="controllerZones"', response.data)
                 self.assertNotIn(b"Zone sound controls", response.data)
-            with client.get("/status") as response:
+            with client.get("/system") as response:
                 self.assertEqual(response.status_code, 200)
-                self.assertIn(b"13 components", response.data)
+                self.assertIn(b"24 components", response.data)
+                table = response.data.split(b'class="license-table"')[1].split(b"</tbody>")[0]
+                self.assertEqual(table.count(b"<tr>") - 1, 24, "the count names every row")
+                for name in (b"Comitup", b"NetworkManager", b"Docker Engine", b"Ansible (ansible-core)"):
+                    self.assertIn(name, table)
                 self.assertIn(b"python-mpd2", response.data)
                 self.assertIn(b"netcat-openbsd", response.data)
                 self.assertIn(b"GPL-2.0 with OpenSSL exception", response.data)

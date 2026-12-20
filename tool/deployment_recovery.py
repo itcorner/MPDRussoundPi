@@ -132,7 +132,7 @@ def recover(storage: dict[str, Path], deployment: str, operation: str, backup_pa
     target.command(target.compose() + ["stop", "--timeout", "30"], timeout=90)
     target.quiescent()
     backup = FileBackup(backup_path.parent, operation, checksum)
-    backup.restore_new(restored, verify_quiescent=target.quiescent)
+    backup.restore_new(restored, verify_quiescent=target.quiescent, phase_checks_only=True)
     loaded = load_recovery_images(target, restored / "deployment", images)
     target.quiescent()
     # Rename both trees without deleting or overlaying post-backup operator edits.

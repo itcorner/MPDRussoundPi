@@ -61,6 +61,18 @@ class AgentObserver:
         self._favorites: tuple[Station, ...] | None = None
         self._control_revision: str | None = None
         self._audio_info: tuple[str, dict[str, object]] | None = None
+        # Outputs to observe at once, None for the runtime state alone; filled by observe_now from other threads.
+        self._requested: set[str | None] = set()
+        self._urgent: set[str] = set()
+
+    def observe_now(self, output_id: str | None = None) -> None:
+        """Read the runtime state, and the output's playback, at the next tick instead of on schedule.
+
+        Called after an operation changed them, so a station change is seen within a tick rather than up to two
+        observation cycles later.
+        """
+        with self._lock:
+            self._requested.add(output_id)
 
     def snapshot(self) -> CachedInventory:
         with self._lock:
@@ -101,6 +113,11 @@ class AgentObserver:
     def tick(self) -> None:
         """One scheduler iteration; never called by a request handler."""
         now = time.monotonic()
+        with self._lock:
+            requested, self._requested = self._requested, set()
+        if requested:
+            self._config_due = min(self._config_due, now)
+            self._urgent.update(identity for identity in requested if identity is not None)
         if now >= self._config_due:
             replacement = None
             try:
@@ -164,6 +181,13 @@ class AgentObserver:
                     self._due[output.id] = now + 2
                     self._delays[output.id] = 2
         self._publish(outputs, collector.config_revision, "ok")
+        known = {output.id for output in outputs}
+        self._urgent &= known
+        for identity in tuple(self._urgent):
+            # A running observation may have read MPD before the change: wait for it, then observe again.
+            if not collector.playback_running(identity):
+                self._due[identity] = now
+                self._urgent.discard(identity)
         audio = now >= self._audio_due
         eligible = tuple(output.id for output in outputs if now >= self._due.get(output.id, 0))
         if eligible:

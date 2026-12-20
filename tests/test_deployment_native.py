@@ -98,6 +98,7 @@ class NativeContractTests(unittest.TestCase):
         self.assertEqual(parsed["connection"].get("options"), previous["options"])
         self.assertIs(parsed["connection"].get("enable"), True)
         for text in (web, gateway):
+            text = text.replace(str(self.root), "<root>")  # a random temp name may contain "mpd_"
             self.assertNotIn("mpd_", text)
             self.assertNotIn("pipewire", text)
             self.assertNotIn("playback-agent.service", text)

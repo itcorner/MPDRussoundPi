@@ -1,7 +1,7 @@
 # HTTPS for the web UI
 
-**Status:** done (2026-11-23). Planned and decided on 2026-11-22; implemented, rolled out on the reference Pi and accepted on 2026-11-23. The one remaining check, a web update and a restore over HTTPS, moved to the [user-triggered image updates](./general_open_user-triggered-image-updates.md) acceptance. Brought forward from the "Later: whole-UI HTTPS" stage of the
-[user-triggered image updates](./general_open_user-triggered-image-updates.md)
+**Status:** done (2026-11-23). Planned and decided on 2026-11-22; implemented, rolled out on the reference Pi and accepted on 2026-11-23. The one remaining check, a web update and a restore over HTTPS, moved to the [user-triggered image updates](./general_done_user-triggered-image-updates.md) acceptance. Brought forward from the "Later: whole-UI HTTPS" stage of the
+[user-triggered image updates](./general_done_user-triggered-image-updates.md)
 (decision 6) so that no interim login protection is needed. A prerequisite for
 [administrator mode and protected settings](./web_done_admin-mode-and-protected-settings.md),
 which puts the configuration behind the administrator login.
@@ -69,7 +69,7 @@ anyway. HTTPS solves all of it.
      certificate when it has less than 60 days left and reloads Caddy. For
      that, the CA key lives on the Pi, root-only (`0400`, outside Caddy's
      data directory). The name constraints make that acceptable;
-   - an IP or name change (see [network relocation](./general_idea_network-relocation.md))
+   - an IP or name change (see [network relocation](./general_open_network-relocation.md))
      needs only a new server certificate, as long as the new address stays
      in the permitted ranges. No device has to trust anything new.
 
@@ -120,7 +120,7 @@ anyway. HTTPS solves all of it.
   - `RUSSOUND_ALLOWED_HOSTS` and the origin check accept the `https://` origin;
   - cookies are `Secure` through `ProxyFix` (already implemented; tested);
   - the new login-over-HTTP refusal;
-  - the Status page shows the certificate's expiry in the host card (warning
+  - the System page shows the certificate's expiry in the host card (warning
     at 30 days, when automatic renewal has failed).
 - **Deployment and the updater:**
   - an Ansible playbook `deploy-web-tls.yml` creates the CA (once, never
@@ -169,7 +169,7 @@ anyway. HTTPS solves all of it.
     nothing counted). The server refuses to start with it but without a
     trusted proxy;
   - `GET /api/admin/session` reports `secure`, `https_required` and
-    `https_url`. The Status page shows the plain-HTTP warning only on HTTP
+    `https_url`. The System page shows the plain-HTTP warning only on HTTP
     and, where HTTPS is required, a link to the HTTPS address instead of the
     password field;
   - `tool/web_tls.py` also publishes `public/status.json`. The web
@@ -210,7 +210,7 @@ anyway. HTTPS solves all of it.
   - tests in `test_deployment_operator.py` and `test_deployment_https.py` (a
     real TLS server with a certificate from the tool); rollout steps in
     `container-deployment.md`.
-- [ ] **5. Rollout on the Pi** (started 2026-11-23):
+- [x] **5. Rollout on the Pi** (started and completed 2026-11-23):
   - [x] trusted tooling upgraded from `bd36633` to `cdbc3c5`, updater restarted
     while idle;
   - [x] `deploy-web-tls.yml` run, first without and then with
@@ -229,8 +229,9 @@ anyway. HTTPS solves all of it.
     `pi-target.json.before-https` next to it) has `publish_host` set to
     `127.0.0.1` and `compose` pointing to the new input; the updater was
     reinstalled with it (`deploy-updater.yml`);
-  - [ ] devices trust the CA;
-  - [x] the update from the Status page to `cdbc3c5` (operation `e98f54a1`)
+  - [x] devices trust the CA (a step per device, by the owner, as the
+    `/ca/` page and the install guide describe; not a deployment step);
+  - [x] the update from the System page to `cdbc3c5` (operation `e98f54a1`)
     applied the HTTPS layout: listener on `127.0.0.1:8000`, both proxy
     settings set, verified-complete;
   - **bug found:** afterwards nobody could log in. The session reported
@@ -284,7 +285,7 @@ anyway. HTTPS solves all of it.
     rejected by OpenSSL and curl ("permitted subtree violation"), by Firefox
     (`SEC_ERROR_CERT_NOT_IN_NAME_SPACE`), by Chrome (`ERR_CERT_INVALID`) and by
     Safari. The test site, key and certificate were removed afterwards;
-  - moved to the [user-triggered image updates](./general_open_user-triggered-image-updates.md)
+  - moved to the [user-triggered image updates](./general_done_user-triggered-image-updates.md)
     acceptance: a web-triggered update and a restore over HTTPS, including
     the page's automatic reload (needs the next real code change).
 

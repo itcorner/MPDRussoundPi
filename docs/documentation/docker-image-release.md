@@ -84,7 +84,7 @@ branch through a reviewed bootstrap PR.
 
 The workflow is available on both branches after PRs #6 and #7. Development,
 candidate and stable build-only runs passed on 2026-11-01 (links in the
-[acceptance record](../plans/general_open_cicd-docker-release.md#stage-4-prepare-publication-without-enabling-it)).
+[acceptance record](../plans/general_done_cicd-docker-release.md#stage-4-prepare-publication-without-enabling-it)).
 Dispatch manual scenarios sequentially: the shared concurrency group preserves
 the running job, but GitHub can replace an older pending job with a newer one.
 
@@ -157,7 +157,7 @@ Release candidates (`vX.Y.Z-rc.N`) and stable releases (`vX.Y.Z`) are published
 from version tags by the same workflow (job `publish-release`), from the same
 tested OCI archives, with the same write-once checks, fresh inventory and
 serialized publication as development builds. Background and decisions:
-[Release channels](../plans/general_new_release-channels.md).
+[Release channels](../plans/general_done_release-channels.md).
 
 ### Gates
 

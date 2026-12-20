@@ -136,9 +136,17 @@ class DevelopmentRunTests(unittest.TestCase):
         self.assertNotIn(str(self.secret), public)
         self.assertNotIn("synthetic-private-token", public)
         with patch.object(runners, "load_reserved_bundle", side_effect=self.load), \
-                patch.object(runners, "run_checked", side_effect=self.apply):
+                patch.object(runners, "run_checked", side_effect=self.apply), \
+                patch.object(runners, "report") as report:
             result = self.execute()
         self.assertEqual(self.events, ["preflight", "preflight", "stop", "offhost", "load", "apply", "checks"])
+        steps = [call.args[0] for call in report.call_args_list]
+        self.assertEqual(steps, ["Approved. Checking the target again (preflight)",
+                                 "Stopping the containers for the backup; the interruption starts now",
+                                 "Backing up the data", "Sending the backup to the controller",
+                                 "Off-host backup verified", "Loading the transferred images",
+                                 "Starting the new containers", "Checking: routing", "Checks passed"])
+        self.assertRegex(report.call_args_list[3].args[1], r"^\d+(\.\d)? (bytes|kB|MB)$", "the backup size")
         self.assertFalse(self.store.status()["blocked"])
         committed = self.store.status()["deployments"]["demo"]["committed"]["selection"]
         self.assertEqual(committed["operation"], run.operation)
@@ -150,6 +158,26 @@ class DevelopmentRunTests(unittest.TestCase):
         self.assertEqual(self.config.read_text(), '{"notes":"preserve operator data"}')
         with self.assertRaises(runners.RunError):
             self.execute()
+
+    def test_the_backup_checks_the_writers_per_phase_not_per_file(self):
+        """About a second per check on a Pi: checking before every file made a backup of small files slow."""
+        for index in range(40):
+            (self.paths["live"] / f"extra-{index}.json").write_text("{}")
+        calls = []
+        original = self.quiescent
+
+        def counted():
+            calls.append(self.pending()["phase"] if self.store.status()["deployments"].get("demo") else None)
+            original()
+        self.hooks = runners.RunHooks(preflight=self.preflight, stop_writers=self.stop, verify_quiescent=counted,
+                                      verify_backup=self.offhost, check_runtime=self.check)
+        self.prepare()
+        with patch.object(runners, "load_reserved_bundle", side_effect=self.load), \
+                patch.object(runners, "run_checked", side_effect=self.apply), patch.object(runners, "report"):
+            self.execute()
+        during = [phase for phase in calls if phase == "inputs-verified"]
+        self.assertGreaterEqual(len(during), 2, "still checked before and after the backup")
+        self.assertLess(len(during), 10, "not once per file (40+ files)")
 
     def test_declined_or_wrong_approval_never_reserves_or_stops(self):
         self.prepare()

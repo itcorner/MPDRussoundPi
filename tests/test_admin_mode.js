@@ -55,3 +55,35 @@ test("session data never reaches innerHTML", () => {
     assert.match(call[1], /SHIELD_SVG|LOCK_SVG|KEY_SVG|svg/, call[0]);
   }
 });
+
+test("phones show no frame, computers and tablets do", () => {
+  const phone = (device) => context.isPhone(device);
+  assert.equal(phone({ coarse: false, screenWidth: 1920, screenHeight: 1080 }), false, "desktop");
+  assert.equal(phone({ coarse: true, screenWidth: 1024, screenHeight: 1366 }), false, "tablet");
+  assert.equal(phone({ coarse: false, screenWidth: 402, screenHeight: 874 }), false, "a narrow desktop window is no phone");
+  assert.equal(phone({ coarse: true, screenWidth: 402, screenHeight: 874 }), true, "iPhone");
+  assert.equal(phone({ coarse: true, screenWidth: 874, screenHeight: 402 }), true, "iPhone in landscape");
+  assert.equal(phone({ coarse: true, screenWidth: 412, screenHeight: 915 }), true, "Android phone");
+});
+
+test("keyboard inset: what the keyboard covers of the page's bottom", () => {
+  const inset = (view) => context.keyboardInset(view);
+  assert.equal(inset({ layoutHeight: 714, viewportHeight: 714, viewportTop: 0 }), 0, "no keyboard");
+  assert.equal(inset({ layoutHeight: 714, viewportHeight: 400, viewportTop: 0 }), 314, "Safari: keyboard over the page");
+  assert.equal(inset({ layoutHeight: 714, viewportHeight: 400, viewportTop: 120 }), 194, "Safari scrolled the visual viewport up");
+  assert.equal(inset({ layoutHeight: 400, viewportHeight: 400, viewportTop: 0 }), 0, "a browser that shrinks the page");
+  assert.equal(inset({ layoutHeight: 714, viewportHeight: 713.5, viewportTop: 0 }), 0, "rounding is no keyboard");
+});
+
+test("phone sheet: lifted above the keyboard, no auto-zoom into fields", () => {
+  const css = fs.readFileSync(path.join(root, "web/static/styles.css"), "utf8");
+  assert.match(css, /margin: auto 0 var\(--keyboard-inset, 0px\);/);
+  assert.match(css, /max-height: calc\(var\(--visible-height, 100dvh\) - 0\.5rem\);/);
+  assert.match(css, /@media \(pointer: coarse\) \{\s*input:not\(\[type="checkbox"\]\)[^{]*select,\s*textarea \{\s*font-size: max\(1rem, 1em\) !important;/);
+});
+
+test("the frame is hidden on phones and only there", () => {
+  const css = fs.readFileSync(path.join(root, "web/static/styles.css"), "utf8");
+  assert.match(css, /\.admin-phone \.admin-frame \{\s*display: none;/);
+  assert.doesNotMatch(css, /--frame-(top|bottom)-radius/, "no corner variables left");
+});

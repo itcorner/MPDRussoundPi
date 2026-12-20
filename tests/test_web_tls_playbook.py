@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from xml.etree import ElementTree
 
 import jinja2
 import yaml
@@ -68,6 +69,22 @@ class WebTlsTemplateTests(unittest.TestCase):
         self.assertEqual(yaml.safe_load((ROLE / "defaults/web_tls.yml").read_text())["web_tls_updater_public_dir"],
                          "/run/mpdrussoundpi-updater-public")
 
+    def test_the_announcement_names_the_https_address(self):
+        def service(**overrides):
+            group = ElementTree.fromstring(render("web-avahi.service.j2", **overrides))
+            entry = group.find("service")
+            self.assertEqual((group.findtext("name"), group.find("name").get("replace-wildcards")), ("%h", "yes"))
+            return (entry.findtext("type"), entry.findtext("port"), [item.text for item in entry.findall("txt-record")])
+
+        self.assertEqual(service(), ("_mpdrussoundpi._tcp", "443", ["txtvers=1", "url=https://musicpi.local"]))
+        self.assertEqual(service(web_tls_https_port=8443),
+                         ("_mpdrussoundpi._tcp", "8443", ["txtvers=1", "url=https://musicpi.local:8443"]))
+        # The installation ID (docs/plans/general_open_app-finds-its-pi.md) right after txtvers, only when valid.
+        identity = "0123456789abcdef0123456789abcdef"
+        self.assertEqual(service(web_tls_installation_id=identity),
+                         ("_mpdrussoundpi._tcp", "443", ["txtvers=1", f"id={identity}", "url=https://musicpi.local"]))
+        self.assertEqual(service(web_tls_installation_id="")[2], ["txtvers=1", "url=https://musicpi.local"])
+
     def test_proxy_unit_binds_low_ports_with_one_capability_only(self):
         text = render("web-proxy.service.j2")
         for line in ("User=caddy", "AmbientCapabilities=CAP_NET_BIND_SERVICE",
@@ -84,7 +101,7 @@ class WebTlsTemplateTests(unittest.TestCase):
         self.assertIn("Type=oneshot", service)
         self.assertIn("ReadWritePaths=/etc/mpdrussoundpi-web-tls", service)
         timer = render("web-tls-renew.timer.j2")
-        for line in ("OnCalendar=daily", "Persistent=true", "WantedBy=timers.target"):
+        for line in ("OnCalendar=*:0/5", "Persistent=true", "WantedBy=timers.target"):
             self.assertIn(line, timer)
 
 
@@ -117,7 +134,26 @@ class WebTlsPlaybookTests(unittest.TestCase):
             self.assertIn("web_tls_start | bool", self.tasks[name]["when"], name)
         guard = self.tasks["Refuse to stop an nginx that serves more than Debian's default site"]
         self.assertIn("reject('equalto', '/etc/nginx/sites-enabled/default')", guard["ansible.builtin.assert"]["that"][0])
-        self.assertIn("Refuse to compete with the package's own Caddy service for the ports", self.tasks)
+        self.assertIn("Refuse to compete with a caddy.service that serves a changed Caddyfile", self.tasks)
+        for name in ("Record that this play disabled the package's Caddy default site (for the rollback)",
+                     "Stop and disable the package's Caddy default site, which serves nothing of ours"):
+            self.assertIn("web_tls_start | bool", self.tasks[name]["when"], name)
+
+    def test_the_web_ui_is_announced_last_and_only_where_avahi_is_installed(self):
+        names = list(self.tasks)
+        announce = self.tasks["Announce the web UI on the network, now that it answers"]
+        self.assertEqual(announce["when"], ["web_tls_start | bool", "web_tls_avahi.stat.isdir | default(false)"])
+        self.assertLess(names.index("Verify the web UI over HTTPS with the CA pinned"), names.index(announce["name"]))
+        self.assertEqual(announce["ansible.builtin.template"]["dest"], "{{ web_tls_avahi_service }}")
+        read = self.tasks["Read the installation ID, if the updater created one"]
+        self.assertEqual(read["ansible.builtin.slurp"]["src"], "{{ web_tls_installation_file }}")
+        self.assertEqual(read["failed_when"], False, "a Pi without the updater is announced without an ID")
+        self.assertLess(names.index(read["name"]), names.index(announce["name"]))
+        remember = self.tasks["Remember the installation ID for the announcement"]
+        self.assertIn("match('^[0-9a-f]{32}$')", remember["ansible.builtin.set_fact"]["web_tls_installation_id"],
+                      "only a valid ID reaches the announcement")
+        self.assertEqual(self.tasks["Stop announcing the web UI"]["ansible.builtin.file"],
+                         {"path": "{{ web_tls_avahi_service }}", "state": "absent"})
 
     def test_only_the_public_certificate_leaves_the_pi(self):
         fetches = [task for task in self.play["tasks"] if "ansible.builtin.fetch" in task]
@@ -130,12 +166,14 @@ class WebTlsPlaybookTests(unittest.TestCase):
 
     def test_rollback_runs_only_on_request_and_keeps_the_ca(self):
         rollback = [task for task in self.play["tasks"] if "rollback" in task.get("tags", [])]
-        self.assertEqual(len(rollback), 5)
+        self.assertEqual(len(rollback), 9, "announcement, proxy and timer, nginx (3), Caddy default site (3)")
         for task in rollback:
             self.assertIn("never", task["tags"], task["name"])
         self.assertFalse(any("web_tls_dir }}/ca" in yaml.safe_dump(task) for task in rollback), "devices stay trusted")
         reenable = self.tasks["Re-enable the nginx default site"]
         self.assertEqual(reenable["when"], "web_tls_nginx_marker.stat.exists", "only if this play disabled it")
+        caddy = self.tasks["Start the package's Caddy default site again"]
+        self.assertEqual(caddy["when"], "web_tls_caddy_marker.stat.exists", "only if this play disabled it")
 
 
 @unittest.skipUnless(ANSIBLE.is_file(), "local Ansible required")
