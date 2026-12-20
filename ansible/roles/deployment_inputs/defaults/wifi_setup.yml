@@ -1,5 +1,5 @@
 ---
-# Wi-Fi setup hotspot (Comitup): docs/plans/general_open_wifi-bootstrap.md
+# Wi-Fi setup hotspot (Comitup): docs/plans/general_done_wifi-bootstrap.md
 deployment_component: wifi_setup
 deployment_boolean_inputs: []
 deployment_port_inputs: []

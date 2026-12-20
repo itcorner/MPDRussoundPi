@@ -1,4 +1,4 @@
-// Guided setup on its own page, /setup (docs/plans/general_open_guided-first-time-setup.md, I5/I6).
+// Guided setup on its own page, /setup (docs/plans/general_done_guided-first-time-setup.md, I5/I6).
 //
 // /setup serves the configuration page in setup mode: the steps show the editor's panels one at
 // a time (D1: one model and one save path), so Back and Next keep all edits, and the last step
@@ -404,7 +404,7 @@ function setupResults(overview, savedAt) {
 }
 
 // ---------------------------------------------------------------- restore from a backup
-// docs/plans/general_open_backup-and-restore.md: one workflow for a new card and an installed Pi.
+// docs/plans/general_done_backup-and-restore.md: one workflow for a new card and an installed Pi.
 // The backup is checked by the Pi, shown, loaded into the editor and saved with the editor's own
 // save; afterwards its stations go to the playback agents like the setup's chosen stations.
 

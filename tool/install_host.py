@@ -1,4 +1,4 @@
-"""Per-Pi controller files for the installer (docs/plans/general_open_installer.md, package P3).
+"""Per-Pi controller files for the installer (docs/plans/general_done_installer.md, package P3).
 
 Everything the controller keeps for one Pi lives in ``~/.config/russound/<host>/``:
 

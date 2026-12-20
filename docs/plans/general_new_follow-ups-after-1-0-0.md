@@ -4,10 +4,13 @@ Status: **new** (2026-12-19): small, independent items that no 1.0.0 plan
 finishes, collected so that those plans can close. None is scheduled; each can
 be picked up on its own, and an item that grows gets its own plan.
 
-Collected from the [installer](./general_open_installer.md#follow-ups-not-required-for-100),
+Collected from the [installer](./general_done_installer.md#follow-ups-not-required-for-100),
 [release 1.0.0](./general_open_release-1-0-0.md),
 [update status and restarts](./general_done_update-status-and-restarts.md) and
-[Pi system updates](./general_done_pi-system-updates.md).
+[Pi system updates](./general_done_pi-system-updates.md), and, when they
+closed on 2026-12-20, [backup and restore](./general_done_backup-and-restore.md),
+the [Wi-Fi bootstrap](./general_done_wifi-bootstrap.md) and
+[network relocation](./general_done_network-relocation.md).
 
 ## Updates and recovery
 
@@ -15,7 +18,7 @@ Collected from the [installer](./general_open_installer.md#follow-ups-not-requir
   already prints them.
 - [ ] **Rolling back a committed audio deployment.** Recovery covers a failed
   one; a deployment that was committed and turns out wrong later has no undo
-  yet ([installer, A6](./general_open_installer.md#design-of-a6-updates-of-the-audio-side-from-the-system-page-confirmed-2026-11-29)).
+  yet ([installer, A6](./general_done_installer.md#design-of-a6-updates-of-the-audio-side-from-the-system-page-confirmed-2026-11-29)).
 - [ ] **An automatic security installation seen on the System page.** The daily
   runs happen; so far none found a security update to install. Passive: check
   the page after the next Debian security update.
@@ -31,7 +34,7 @@ Collected from the [installer](./general_open_installer.md#follow-ups-not-requir
 - [ ] **Automatic reboot test** on a new card during `install-pi.yml`.
 - [ ] **Q4: the reference Pi's audio configuration** inspected read-only for the
   markers the audio deployment expects; first check whether this is still open
-  ([installer, Q4](./general_open_installer.md#design-of-a1-and-a2-draft-for-review-2026-11-29)).
+  ([installer, Q4](./general_done_installer.md#design-of-a1-and-a2-draft-for-review-2026-11-29)).
 
 ## The Pi system
 
@@ -60,8 +63,23 @@ Collected from the [installer](./general_open_installer.md#follow-ups-not-requir
   state change (#251), so the logo follows at once. Needs an app release
   candidate; the app must cope with Pis without the field.
 
+## Tests not done for 1.0.0
+
+Not run in the 1.0.0 acceptance (owner, 2026-12-19); the
+[backup and restore plan](./general_done_backup-and-restore.md#acceptance) and the
+[app plan](./general_open_app-finds-its-pi.md) have the expected results.
+
+- [ ] **B3:** restore a backup as an "additional Pi" while the old Pi still
+  runs: both work, with different IDs, and each phone stays with its own Pi.
+- [ ] **B8:** power cut during the save of a restore on a new card: after the
+  restart the setup opens again, and the restore started again completes.
+- [ ] **A4:** the Pi renamed and redeployed: the app finds it again as the same
+  Pi ([the app finds its Pi](./general_open_app-finds-its-pi.md)).
+
 ## Elsewhere
 
+- Networks beyond a normal home network, Docker ranges, the clock and
+  per-interface routing: [networks idea](./general_idea_networks-beyond-a-home-network.md).
 - Clock and network problems explained to the user: in the
   [guided diagnostics idea](./general_idea_guided-diagnostics.md).
 - Logos for plain URL stations: [idea](./general_idea_url-station-logos.md).

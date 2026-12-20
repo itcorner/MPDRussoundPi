@@ -3,7 +3,7 @@
 **Status:** done (2026-11-29). Publication, the channel selection and the first
 releases exist (`v0.9.0-rc.1` to `rc.4`, `v0.9.0`, `v0.9.1-rc.1`, `v0.9.1`). The
 channel acceptance (stage 5) was never recorded on the reference Pi; it moved to
-the [1.0.0 acceptance](./general_open_installer.md#acceptance-for-100), and its
+the [1.0.0 acceptance](./general_done_installer.md#acceptance-for-100), and its
 schema refusal to stage 4 of the [schema version plan](./general_done_persisted-data-schema-version.md).
 
 History: proposed on 2026-11-27; the user asked to work out

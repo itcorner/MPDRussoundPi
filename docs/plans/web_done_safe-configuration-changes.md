@@ -6,7 +6,7 @@ errors, conflict comparison, a recoverable two-file save, coordination with
 other writers) is not started and moved to its own plan:
 [recoverable configuration saves and a preview](./web_new_recoverable-config-saves-and-preview.md).
 History: proposed as an idea on 2026-11-12; the first parts were delivered as
-prerequisites of [guided first-time setup](./general_open_guided-first-time-setup.md#implementation-progress).
+prerequisites of [guided first-time setup](./general_done_guided-first-time-setup.md#implementation-progress).
 
 **Implemented (2026-11-20, [PR #56](https://github.com/itcorner/MPDRussoundPi/pull/56)):** `GET /api/config` returns
 `configuration.load_state` and an opaque, process-keyed `configuration.revision`
@@ -67,7 +67,7 @@ selecting a persistence design.
   a restore is an explicit validated change with conflict handling, not a
   silent overwrite. Coordinate with the
   [deployment migration and rollback](./general_done_simplify-deployment-configuration.md)
-  design and [guided setup](./general_open_guided-first-time-setup.md).
+  design and [guided setup](./general_done_guided-first-time-setup.md).
 
 ## Decisions and acceptance
 
@@ -75,7 +75,7 @@ selecting a persistence design.
   locking and state ownership before designing transaction semantics.
 - [x] Revision and precondition for existing API clients: required at once,
   no transition release (decided 2026-11-20). Backup scope: decided in
-  [backup and restore](./general_open_backup-and-restore.md). *Moved:* the
+  [backup and restore](./general_done_backup-and-restore.md). *Moved:* the
   conflict UX and the recovery after a process or power failure.
 - *Moved:* test concurrent tabs and cooperating writers, stale/identical revisions,
   invalid submissions and retained drafts. Verify config overrides and serial

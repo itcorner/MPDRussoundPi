@@ -2,7 +2,7 @@
 
 Status: **new** (2026-12-19): planned for after 1.0.0, not started. Takes over
 what remained of [safe configuration changes](./web_done_safe-configuration-changes.md)
-and of the [guided first-time setup](./general_open_guided-first-time-setup.md)
+and of the [guided first-time setup](./general_done_guided-first-time-setup.md)
 (I2, the I3 remainder, the rest of I0), which the owner deferred on 2026-11-29.
 
 ## What exists
@@ -13,7 +13,7 @@ and of the [guided first-time setup](./general_open_guided-first-time-setup.md)
 - Configuration and runtime state are each written atomically and durably,
   through one owner, the [config and state store](../../web/config_store.py).
 - A restore keeps a safety copy and can be undone
-  ([backup and restore](./general_open_backup-and-restore.md)).
+  ([backup and restore](./general_done_backup-and-restore.md)).
 
 What is missing is described below. Each part can be planned and shipped on its
 own.
@@ -28,8 +28,8 @@ overwriting later valid edits.
 - Finish the I0 inventory first: every reader and writer of both files, start
   paths, supported mounts, reproductions of the failures (stale save,
   state-before-config failure). Design notes:
-  [recoverable persistence protocol](./general_open_guided-first-time-setup.md#recoverable-persistence-protocol)
-  and [config and state store](./general_open_guided-first-time-setup.md#config-and-state-store-first-step-of-i2).
+  [recoverable persistence protocol](./general_done_guided-first-time-setup.md#recoverable-persistence-protocol)
+  and [config and state store](./general_done_guided-first-time-setup.md#config-and-state-store-first-step-of-i2).
 - Then choose the protocol (journal, pending record, reconciliation at start)
   and implement it inside the store.
 
@@ -67,6 +67,6 @@ Taken over from the safe configuration changes plan:
 
 - [Safe configuration changes](./web_done_safe-configuration-changes.md): the
   revision and conflict protection that exists.
-- [Guided first-time setup](./general_open_guided-first-time-setup.md): the
+- [Guided first-time setup](./general_done_guided-first-time-setup.md): the
   detailed design of I0 to I3.
 - [Automatic backups](./general_new_automatic-backups.md).

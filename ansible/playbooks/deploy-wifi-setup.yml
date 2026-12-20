@@ -1,5 +1,5 @@
 ---
-# Wi-Fi setup hotspot: docs/plans/general_open_wifi-bootstrap.md
+# Wi-Fi setup hotspot: docs/plans/general_done_wifi-bootstrap.md
 #
 #   ansible-playbook -i ansible/inventory.yaml ansible/playbooks/deploy-wifi-setup.yml --limit musicpi
 #

@@ -1,4 +1,4 @@
-"""One command for a new Pi (docs/plans/general_open_installer.md, installer part 1, package P4).
+"""One command for a new Pi (docs/plans/general_done_installer.md, installer part 1, package P4).
 
     python -m tool.install_host init --host musicpi --address 192.168.1.105 --user musicpi
     python -m tool.install_pi --host musicpi

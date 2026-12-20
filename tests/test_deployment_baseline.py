@@ -1,4 +1,4 @@
-"""Installer package P2: tool.deployment_baseline (docs/plans/general_open_installer.md)."""
+"""Installer package P2: tool.deployment_baseline (docs/plans/general_done_installer.md)."""
 
 import json
 import os

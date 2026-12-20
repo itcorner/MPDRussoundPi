@@ -1219,7 +1219,7 @@ function reloadForNewBuild(build) {
   return true;
 }
 
-// The guided update (installer A6, docs/plans/general_open_installer.md): which parts the
+// The guided update (installer A6, docs/plans/general_done_installer.md): which parts the
 // newest version changes, and its steps in order (tooling, audio and playback, web app).
 let partsCheckedFor = null;
 

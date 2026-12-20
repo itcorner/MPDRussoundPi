@@ -53,7 +53,7 @@ When the status changes, rename the file with `git mv` and update the links to i
 
 | Plan | Status |
 |---|---|
-| [Installer for new installations](./plans/general_open_installer.md) | Open, target 1.0.0: implemented and passed two fresh-card pre-flights; the acceptance from a release candidate remains |
+| [Installer for new installations](./plans/general_done_installer.md) | Done 2026-12-20: one command for a new Pi, accepted with `1.0.0-rc.5` and `1.0.0-rc.6` on freshly flashed cards; released in 1.0.0 |
 | [Schema version for persisted application data](./plans/general_done_persisted-data-schema-version.md) | Done 2026-12-01: version field, image label, updater refusal and read-only newer data; the cross-version rehearsal passed on the spare Pi |
 | [Release channels: stable and development](./plans/general_done_release-channels.md) | Done 2026-11-29: release publication, channel selection on the System page, releases `v0.9.0` and `v0.9.1`; the channel acceptance moved to the 1.0.0 acceptance |
 | [Fresh installation acceptance on a spare SD card](./plans/general_done_fresh-install-acceptance.md) | Done 2026-11-28 before `v0.9.0`; its gaps led to the installer plan |
@@ -61,6 +61,7 @@ When the status changes, rename the file with `git mv` and update the links to i
 | [GitHub Actions on Node.js 24](./plans/general_done_actions-node24.md) | Done 2026-12-01: all pinned actions on Node.js 24; no Node.js 20 warning in a full images run |
 | [Logos for plain URL stations](./plans/general_idea_url-station-logos.md) | Idea, not scheduled |
 | [Factory reset](./plans/general_idea_factory-reset.md) | Idea for after 1.0.0 (2026-12-20): back to the state after the installer, without reflashing |
+| [Networks beyond a normal home network](./plans/general_idea_networks-beyond-a-home-network.md) | Idea for after 1.0.0 (2026-12-20): per-interface routing (the cable finding), Docker ranges, clock, access, special networks, the hotspot |
 | [MPD agent containerization](./plans/mpd_new_agent-containerization.md) | Planned; design required before adding an agent image |
 | [CI/CD pipeline and Docker image release path](./plans/general_done_cicd-docker-release.md) | Done 2026-11-29: validation, branch protection, development publication and the release path; releases `v0.9.0` and `v0.9.1` |
 | [MPD web integration](./plans/general_done_mpd-web-integration.md) | Manual integration complete with accepted limitations; holds the [deployment acceptance](./plans/general_done_mpd-web-integration.md#6-deployment-acceptance) record and Pi platform follow-ups |
@@ -74,11 +75,11 @@ When the status changes, rename the file with `git mv` and update the links to i
 | [Update status and controlled restarts](./plans/general_done_update-status-and-restarts.md) | Done 2026-11-29, replaced by the image update, Pi system update and installer plans; single-service restarts and other hosts moved to the installer follow-ups |
 | [Simplify deployment and configuration](./plans/general_done_simplify-deployment-configuration.md) | S0–S5 complete; Pi handover and rollback validated; six-hour observation passed |
 | [Package layout and single module names](./plans/general_done_package-layout.md) | Done 2026-11-20; one module name, installable package, deployed; transition bootstrap removed |
-| [Guided first-time setup](./plans/general_open_guided-first-time-setup.md) | Open, implemented for 1.0.0: `/setup` with the first admin password, radio stations and results; the I7 acceptance remains, I2 and the I3 remainder move to the safe configuration plan |
-| [Wi-Fi bootstrap on the Raspberry Pi](./plans/general_open_wifi-bootstrap.md) | Open, target 1.0.0: Comitup (Debian package), open hotspot only without Ethernet; spike passed and installer step implemented (2026-12-01); the acceptance on the fresh card remains |
-| [Moving the installation to another network](./plans/general_open_network-relocation.md) | Open: the web certificate follows the Pi's addresses and the web app reaches the agent by name (2026-11-29); egress DNS, Docker ranges, clock, access and special networks undecided |
+| [Guided first-time setup](./plans/general_done_guided-first-time-setup.md) | Done 2026-12-20: `/setup` with the first admin password, radio stations and results; I7 accepted in the 1.0.0 acceptance; I2 and the I3 remainder in the recoverable saves plan |
+| [Wi-Fi bootstrap on the Raspberry Pi](./plans/general_done_wifi-bootstrap.md) | Done 2026-12-20: Comitup, open hotspot `<host>-setup` only without Ethernet; the delivery test passed in the 1.0.0 acceptance |
+| [Moving the installation to another network](./plans/general_done_network-relocation.md) | Done 2026-12-20: web certificate, agent by name and egress DNS follow the network; 1.0.0 supports normal home networks (D1); the rest in the networks idea |
 | [The phone app finds its Pi again](./plans/general_open_app-finds-its-pi.md) | Open (2026-12-08): the installation ID (kept by the updater, not the CA) is in the announcement and the API; the app's search-again is in progress |
-| [Backup and restore of an installation](./plans/general_open_backup-and-restore.md) | Open, target rc.5 (2026-12-08): implemented (checksummed backup without secrets, Backup and restore panel, one restore workflow on /setup with a safety copy); acceptance on a Pi remains |
+| [Backup and restore of an installation](./plans/general_done_backup-and-restore.md) | Done 2026-12-20: backup by hand, restore in the setup and on an installed Pi, with a safety copy; B3 and B8 not tested, in the follow-ups |
 | [Automatic backups](./plans/general_new_automatic-backups.md) | Planned after 1.0.0 (2026-12-08): snapshots on the Pi after each configuration change; a copy off the Pi (proposed: the phone app) not decided |
 | [Follow-ups after 1.0.0](./plans/general_new_follow-ups-after-1-0-0.md) | Planned after 1.0.0 (2026-12-19): small independent items from the 1.0.0 plans (updates and recovery, installer and images, the journal) |
 | [Guided diagnostics](./plans/general_idea_guided-diagnostics.md) | Idea, not scheduled; reuse deployment health observations |

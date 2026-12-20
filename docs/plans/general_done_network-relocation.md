@@ -1,6 +1,13 @@
 # Idea: moving the installation to another network
 
-Status: **open** (2026-12-01; idea since 2026-11-21). Three aspects are implemented
+Status: **done** (2026-12-20): 1.0.0 supports delivery to a normal home network
+(decision D1 of the [release plan](./general_open_release-1-0-0.md#open-decisions), owner 2026-12-19). The
+undecided aspects 4 to 8 and per-interface routing moved to the
+[networks idea](./general_idea_networks-beyond-a-home-network.md); the supported
+networks and the operator's address change are in the
+[install guide](../documentation/install-new-pi.md#which-networks-work).
+
+Earlier status (2026-12-01; idea since 2026-11-21). Three aspects are implemented
 (below: web certificate, agent by name, egress DNS resolver); the others remain
 proposals without a decision: Docker ranges versus the new LAN (4), clock (5), operator and user
 access (6), special networks (7) and the Wi-Fi hotspot interaction (8).
@@ -16,7 +23,7 @@ changes); items marked *to verify* are inferences that still need a test.
 
 Let the system keep working, with a small and reviewed set of actions or none
 at all, when the network around it changes. Getting the Pi onto the new Wi-Fi
-is a separate problem: [Wi-Fi bootstrap](./general_open_wifi-bootstrap.md).
+is a separate problem: [Wi-Fi bootstrap](./general_done_wifi-bootstrap.md).
 This idea starts after the Pi is online and asks what else has to follow.
 
 ## What counts as a network change
@@ -363,11 +370,11 @@ On a rehearsal system, not the live Pi:
 
 ## Relationship to other plans
 
-- [Wi-Fi bootstrap](./general_open_wifi-bootstrap.md): getting onto the new
+- [Wi-Fi bootstrap](./general_done_wifi-bootstrap.md): getting onto the new
   network.
 - [Playback egress hardening](./mpd_done_playback-egress-hardening.md): the
   filter whose resolver exception is network specific.
-- [Guided first-time setup](./general_open_guided-first-time-setup.md): the access
+- [Guided first-time setup](./general_done_guided-first-time-setup.md): the access
   boundary and the setup page must stay reachable after a move.
 - [Simplify deployment and configuration](./general_done_simplify-deployment-configuration.md):
   reviewed operations, target specs and the Pi handover this layout comes from.

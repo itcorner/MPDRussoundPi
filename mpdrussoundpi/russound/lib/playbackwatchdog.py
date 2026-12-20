@@ -1,6 +1,6 @@
 """Detect and restart MPD instances that hang or freeze while intended to play.
 
-Design and thresholds: docs/plans/mpd_new_playback-stall-watchdog.md.
+Design and thresholds: docs/plans/mpd_done_playback-stall-watchdog.md.
 """
 
 from collections import deque

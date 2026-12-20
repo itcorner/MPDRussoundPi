@@ -1,6 +1,10 @@
 # Backup and restore of an installation
 
-Status: **open** (2026-12-19): implemented (#236, #237, #239), accepted on the
+Status: **done** (2026-12-20): B2 and B5 passed on freshly flashed cards in the
+1.0.0 acceptance; B3 and B8 were not tested (owner, 2026-12-19) and moved to the
+[follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100).
+
+Earlier status (2026-12-19): implemented (#236, #237, #239), accepted on the
 installed reference Pi (B1, B4, B6, B7, B9, B10); the tests that need a new card
 or a second Pi (B2, B3, B5, B8) follow on the rc.5 card, step 3 of the
 [1.0.0 release plan](./general_open_release-1-0-0.md). The points marked
@@ -41,7 +45,7 @@ and the identity apps know it by. No SSH, no controller, no files edited by hand
 | Administrator password | scrypt hash, `/run/secrets/russound-admin.scrypt` or the override next to the state | **no**: chosen again in the restore (below) |
 | Web CA key, server key | `/etc/mpdrussoundpi-web-tls/` | **no** (*decided*: the CA key never leaves the Pi) |
 | Playback agent token, proxy certificates | secrets mount, agent home | **no**: the installer creates new ones |
-| Wi-Fi networks and passwords | NetworkManager | **no**: the [Wi-Fi bootstrap](./general_open_wifi-bootstrap.md) asks for them |
+| Wi-Fi networks and passwords | NetworkManager | **no**: the [Wi-Fi bootstrap](./general_done_wifi-bootstrap.md) asks for them |
 | Release channel | updater state | **yes** (*decided*) |
 | Hostname | host | no: the installer sets it |
 | Logs, update evidence, images | various | no |
@@ -108,7 +112,7 @@ the configuration revision of the last download, for the hint above.
 One workflow with two entry points, so that there is one implementation and one
 set of tests. It runs on `/setup`, because the guided setup already is the
 configuration editor in steps, with one model and one save path (decision D1 of
-the [guided setup](./general_open_guided-first-time-setup.md)). A restore loads
+the [guided setup](./general_done_guided-first-time-setup.md)). A restore loads
 the backup into that model instead of writing files directly: everything goes
 through the same validation and the same save as a hand-made configuration.
 
@@ -247,7 +251,7 @@ step. It is noted here as a possible extension, not planned.
 - [x] Announcement follows the ID (the updater).
 - [x] [web/API.md](../../web/API.md#backup-and-restore) and the module pages.
 - [x] A user guide: [back up and restore](../documentation/backup-and-restore.md).
-- [ ] Acceptance (below), then rename this plan to `done`.
+- [x] Acceptance (below), then rename this plan to `done` (2026-12-20).
 
 ## Acceptance
 
@@ -275,7 +279,9 @@ in the [release plan's log](./general_open_release-1-0-0.md#log)):
 | B7 | Passed through the API. |
 | B9 | Passed. |
 | B10 | Passed through the API. |
-| B2, B3, B5, B8 | On the rc.5 card (release plan, step 3). |
+| B2 | Passed on 2026-12-19 and 2026-12-20 on three freshly flashed cards (`1.0.0-rc.5`, `1.0.0-rc.6`): configuration identical, installation ID kept, the app asked about the new CA once and then worked. |
+| B5 | Passed on 2026-12-19: with the USB serial adapter unplugged the restore completed, the System page showed the missing controller. |
+| B3, B8 | Not tested (owner, 2026-12-19); moved to the [follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100). |
 
 ## Open questions
 
@@ -287,8 +293,8 @@ in the [release plan's log](./general_open_release-1-0-0.md#log)):
   off the Pi, after 1.0.0.
 - [The phone app finds its Pi again](./general_open_app-finds-its-pi.md): the
   installation ID this plan backs up.
-- [Guided first-time setup](./general_open_guided-first-time-setup.md): where the
+- [Guided first-time setup](./general_done_guided-first-time-setup.md): where the
   restore starts.
 - [Schema version for persisted application data](./general_done_persisted-data-schema-version.md)
 - [HTTPS for the web UI](../documentation/web-ui-https.md): why the CA stays on the Pi.
-- [Installer for new installations](./general_open_installer.md)
+- [Installer for new installations](./general_done_installer.md)

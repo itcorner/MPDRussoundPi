@@ -5,7 +5,7 @@ accepted; the follow-up below (the reason when an update stops) is done too. The
 one deferred item, the cross-version data rehearsal, lives on as stage 4 of the
 [schema version plan](./general_done_persisted-data-schema-version.md). Audio
 updates from the System page came later with the installer (A6, see the
-[installer plan](./general_open_installer.md)).
+[installer plan](./general_done_installer.md)).
 
 History: decisions 1 to 7 were taken on 2026-11-21 (see
 [Decisions](#decisions-2026-11-21)). Stages 1 to 4 are implemented and rolled out
