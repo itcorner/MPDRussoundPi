@@ -122,7 +122,7 @@ the owner's decision. Findings: see the log.
 
 ### 4. Fixes
 
-- [ ] What step 3 finds is fixed on `develop`, then the next candidate
+- [x] What step 3 finds is fixed on `develop`, then the next candidate
       (`rc.6`, …) and its acceptance, limited to what changed plus a short
       check of the rest. Repeat until a candidate passes.
       For `rc.6` (owner, 2026-12-19: "let's make this clean", rather than
@@ -131,6 +131,8 @@ the owner's decision. Findings: see the log.
       the next room change (#251: a station change that renames an input
       sends a state change). Station logos in the dropdown come after 1.0.0
       (owner, 2026-12-19).
+      `rc.6` (`13c352f`) passed on 2026-12-20: `v1.0.0` goes on this
+      commit.
 
 ### 5. Release `v1.0.0` of the Pi software
 
@@ -216,6 +218,7 @@ After `v1.0.0`, because the app relies on its API.
 | 2026-12-19 | 3, B5 | Passed on card 1: with the USB serial adapter unplugged ("controller not responding"), a restore completed and the System page kept reporting the missing controller; adapter back in, controller responding, restore undone. |
 | 2026-12-19 | 3, I7, #232, #234 | Passed on card 2: the guided setup by hand, a guest browser asked to sign in before the setup shutdown once the password was set (#232), all three outputs playing right after the save (#234). Then the backup restored on the installed Pi with "replaces": installation ID back to `86eae0dc…`, configuration identical. A backup from card 2 names `software_version` `1.0.0-rc.5`. The app (card 2): "reinstalled" question, station change, update notice for `dev-2dc94f4`. |
 | 2026-12-20 | 4, rc.6 fixes | Passed on the reference Pi (card 2), development build `106ea60` (#250, #251) installed through the reviews: tooling `54be207` → `106ea60`, then the web app; configuration unchanged, all three outputs playing. The app's source dropdown showed a changed station's name at once; each station change sent one `state-change`. |
+| 2026-12-20 | 4, rc.6 acceptance | Passed on card 3, freshly flashed. `v1.0.0-rc.6` (`13c352f`) tagged, approved and published (web and ser2net, amd64 and arm64). Installer: all 12 steps in 12 minutes, no failures; the closing lines name `musicpi.local` and the hotspot `musicpi-setup` (#250). Backup of the old card restored through the guided setup with "replaces": configuration identical, installation ID `86eae0dc…`, channel Development, all three outputs playing. Stable: step 3 and the web row say "Newer installed" (#250). The app asked the "reinstalled" question with a matching fingerprint; the source dropdown followed a station change at once (#251). |
 
 ## Related
 
