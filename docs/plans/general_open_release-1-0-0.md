@@ -139,15 +139,15 @@ the owner's decision. Findings: see the log.
 
 ### 5. Release `v1.0.0` of the Pi software
 
-- [ ] Release notes: what 1.0.0 brings compared with `0.9.1`, how to update,
+- [x] Release notes: what 1.0.0 brings compared with `0.9.1`, how to update,
       known limits (D1: supported networks; a cable plugged in while playing
       over another network interrupts the streams for up to a minute). A Pi
       on `0.9.1` is installed new with the installer (owner, 2026-12-20): an
       update from the System page would bring only the web app.
 - [x] Install guide: how the operator changes the Pi's address in its folder
       after a move (D1), and which networks work (install guide, section 7).
-- [ ] Pull request `develop` → `main` (owner approves the merge).
-- [ ] Tag `v1.0.0` on the commit of the accepted candidate (owner approves the
+- [x] Pull request `develop` → `main` (owner approves the merge).
+- [x] Tag `v1.0.0` on the commit of the accepted candidate (owner approves the
       `release` environment); Docker `latest` moves to 1.0.0. Decided
       (owner, 2026-12-20): on the merge commit of the release PR on `main`, as
       the [release procedure](../documentation/docker-image-release.md#procedure)
@@ -156,6 +156,9 @@ the owner's decision. Findings: see the log.
 - [ ] Check: a Pi on Stable with a candidate is offered `1.0.0` and installs
       it; the reference Pi on Development moves to Stable once `develop` has a
       commit after `v1.0.0`.
+      The first half passed on 2026-12-20 (card 3); the second half is open
+      until `main` is merged back into `develop` and a Pi on Development is
+      offered that build.
 
 ### 6. Final app version
 
@@ -228,6 +231,9 @@ After `v1.0.0`, because the app relies on its API.
 | 2026-12-19 | 3, I7, #232, #234 | Passed on card 2: the guided setup by hand, a guest browser asked to sign in before the setup shutdown once the password was set (#232), all three outputs playing right after the save (#234). Then the backup restored on the installed Pi with "replaces": installation ID back to `86eae0dc…`, configuration identical. A backup from card 2 names `software_version` `1.0.0-rc.5`. The app (card 2): "reinstalled" question, station change, update notice for `dev-2dc94f4`. |
 | 2026-12-20 | 4, rc.6 fixes | Passed on the reference Pi (card 2), development build `106ea60` (#250, #251) installed through the reviews: tooling `54be207` → `106ea60`, then the web app; configuration unchanged, all three outputs playing. The app's source dropdown showed a changed station's name at once; each station change sent one `state-change`. |
 | 2026-12-20 | 4, rc.6 acceptance | Passed on card 3, freshly flashed. `v1.0.0-rc.6` (`13c352f`) tagged, approved and published (web and ser2net, amd64 and arm64). Installer: all 12 steps in 12 minutes, no failures; the closing lines name `musicpi.local` and the hotspot `musicpi-setup` (#250). Backup of the old card restored through the guided setup with "replaces": configuration identical, installation ID `86eae0dc…`, channel Development, all three outputs playing. Stable: step 3 and the web row say "Newer installed" (#250). The app asked the "reinstalled" question with a matching fingerprint; the source dropdown followed a station change at once (#251). |
+| 2026-12-20 | 5, documentation | Install guide section 7: which networks work, and the Pi's new address after a move (#254). Owner decisions: a Pi on `0.9.1` is installed new; `v1.0.0` on the release PR's merge commit. |
+| 2026-12-20 | 5, release | Release PR #255 (`release/1.0.0` → `main`, merge commit `15488f5`; only documentation after `13c352f`). Its CI failed once on a timing race in a test of the system updates (a background thread wrote into the temporary folder while it was removed) and passed when re-run. `v1.0.0` tagged on `15488f5`, approved and published: web and ser2net `1.0.0`, `1.0` and `latest` (amd64 and arm64), revision `15488f5`. GitHub release `v1.0.0` with the notes of #255, marked Latest. |
+| 2026-12-20 | 5, check | Card 3 (Stable, `1.0.0-rc.6`) was offered `1.0.0` (`15488f5`) after "Check now" and installed it from the System page; controller, playback agent and all three outputs fine. |
 
 ## Related
 
