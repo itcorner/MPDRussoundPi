@@ -462,6 +462,10 @@ class InstallTests(Fixture):
         temporary.rename(self.evidence / (operation + ".system.exit"))
         self.host.unit_active = False
         self.wait_for(again, "installed")
+        # The first instance only had its stop flag set and kept watching too; its own "installed"
+        # could still be saved (a temporary file, then a rename) while the test's folder was removed
+        # (seen in CI: "Directory not empty"). Let it finish first.
+        self.wait_for(self.system, "installed")
 
     def test_dpkg_lock_alone_makes_packages_busy(self):
         system = self.make()
