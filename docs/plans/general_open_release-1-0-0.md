@@ -9,7 +9,7 @@ one at a time and ticked here, with a line in the [log](#log).
 
 ## Goal
 
-- `v1.0.0` on `main`, built from the commit of the last accepted release
+- `v1.0.0` on `main`, containing the commit of the last accepted release
   candidate, published as the Docker `latest` images and offered to Pis on the
   Stable channel.
 - A final MusicPi version on GitHub Releases (not marked as a pre-release), that
@@ -32,8 +32,11 @@ merged) is resolved by #236 to #239.
 
 A Pi installed from a release candidate is never offered a later candidate
 ([installer acceptance](general_open_installer.md#acceptance-for-100)), and
-Stable offers `1.0.0` only when it contains the installed build. So `v1.0.0` is
-tagged on **the same commit** as the last accepted candidate. A fix found in a
+Stable offers `1.0.0` only when it contains the installed build. So `v1.0.0`
+contains **the commit of the last accepted candidate**, with nothing after it
+that changes the images or the tooling: it is tagged on the merge commit of the
+release PR, and only documentation may come after the candidate (owner,
+2026-12-20). A fix found in a
 candidate's acceptance means a new candidate and its acceptance, not a fix
 straight into the release.
 
@@ -138,12 +141,18 @@ the owner's decision. Findings: see the log.
 
 - [ ] Release notes: what 1.0.0 brings compared with `0.9.1`, how to update,
       known limits (D1: supported networks; a cable plugged in while playing
-      over another network interrupts the streams for up to a minute).
+      over another network interrupts the streams for up to a minute). A Pi
+      on `0.9.1` is installed new with the installer (owner, 2026-12-20): an
+      update from the System page would bring only the web app.
 - [x] Install guide: how the operator changes the Pi's address in its folder
       after a move (D1), and which networks work (install guide, section 7).
 - [ ] Pull request `develop` → `main` (owner approves the merge).
 - [ ] Tag `v1.0.0` on the commit of the accepted candidate (owner approves the
-      `release` environment); Docker `latest` moves to 1.0.0.
+      `release` environment); Docker `latest` moves to 1.0.0. Decided
+      (owner, 2026-12-20): on the merge commit of the release PR on `main`, as
+      the [release procedure](../documentation/docker-image-release.md#procedure)
+      describes. It contains `13c352f`; everything after it on `develop` changes
+      only documentation, which is not part of the images.
 - [ ] Check: a Pi on Stable with a candidate is offered `1.0.0` and installs
       it; the reference Pi on Development moves to Stable once `develop` has a
       commit after `v1.0.0`.
