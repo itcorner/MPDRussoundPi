@@ -139,8 +139,8 @@ the owner's decision. Findings: see the log.
 - [ ] Release notes: what 1.0.0 brings compared with `0.9.1`, how to update,
       known limits (D1: supported networks; a cable plugged in while playing
       over another network interrupts the streams for up to a minute).
-- [ ] Install guide: how the operator changes the Pi's address in its folder
-      after a move (D1).
+- [x] Install guide: how the operator changes the Pi's address in its folder
+      after a move (D1), and which networks work (install guide, section 7).
 - [ ] Pull request `develop` → `main` (owner approves the merge).
 - [ ] Tag `v1.0.0` on the commit of the accepted candidate (owner approves the
       `release` environment); Docker `latest` moves to 1.0.0.

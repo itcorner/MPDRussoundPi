@@ -261,6 +261,45 @@ Good to know:
 
   With Wi-Fi as the only connection it drops for a moment when Comitup starts.
 
+### Which networks work
+
+The Pi is made for a normal home network:
+
+- **Wi-Fi with WPA2- or WPA3-Personal** (one password). Networks with a sign-in
+  page (hotels, guest networks) or a login per person (WPA-Enterprise) are not
+  supported.
+- **Addresses outside `172.17.0.0/16` and `172.18.0.0/16`.** Docker uses these
+  ranges on the Pi, so it cannot answer devices in a network that uses them.
+- **Internet access with time synchronization (NTP).** The Pi has no clock of
+  its own; radio, updates and certificates need the correct time.
+- **mDNS allowed** between the devices, for `musicpi.local` and for the phone
+  app to find the Pi. Without it, open the Pi by its address.
+
+**Plugging in a cable while the radio plays over Wi-Fi** stops the streams for
+up to a minute; they start again by themselves. Plug the cable in before you
+start the radio, or accept the short break.
+
+### After a move: the Pi's new address on the controller
+
+In another network the Pi gets another address. The web app, the phone app and
+`musicpi.local` follow it by themselves. The controller's commands (the
+installer, the playbooks, the SSH commands in this guide) use the address in the
+Pi's folder; change it there before the next one, in two files:
+
+```sh
+cd ~/.config/russound/musicpi
+NEW=192.168.0.23   # the Pi's new address, from the router or `ping musicpi.local`
+sed -i.bak "s/ansible_host: .*/ansible_host: $NEW/" inventory.yaml
+sed -i.bak "s/^[^ ]* /$NEW /" known_hosts
+rm inventory.yaml.bak known_hosts.bak
+```
+
+The SSH host key stays the same, so the pinned key keeps protecting the
+connection. Use the new address in the manual commands of this guide too. Leave
+`audio.json` as it is: its `proxy_host` is a name in the playback proxy's own
+certificate, and the next audio deploy refuses a certificate that names another
+address than this field.
+
 ## 8. Activate audio by hand
 
 The installer does this in step 9; use this section for a Pi installed before
