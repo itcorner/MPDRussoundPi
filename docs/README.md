@@ -60,6 +60,7 @@ When the status changes, rename the file with `git mv` and update the links to i
 | [Progress output for the manual operator](./plans/general_done_operator-progress.md) | Done 2026-11-28 for the Docker update and the first install |
 | [GitHub Actions on Node.js 24](./plans/general_done_actions-node24.md) | Done 2026-12-01: all pinned actions on Node.js 24; no Node.js 20 warning in a full images run |
 | [Logos for plain URL stations](./plans/general_idea_url-station-logos.md) | Idea, not scheduled |
+| [Factory reset](./plans/general_idea_factory-reset.md) | Idea for after 1.0.0 (2026-12-20): back to the state after the installer, without reflashing |
 | [MPD agent containerization](./plans/mpd_new_agent-containerization.md) | Planned; design required before adding an agent image |
 | [CI/CD pipeline and Docker image release path](./plans/general_done_cicd-docker-release.md) | Done 2026-11-29: validation, branch protection, development publication and the release path; releases `v0.9.0` and `v0.9.1` |
 | [MPD web integration](./plans/general_done_mpd-web-integration.md) | Manual integration complete with accepted limitations; holds the [deployment acceptance](./plans/general_done_mpd-web-integration.md#6-deployment-acceptance) record and Pi platform follow-ups |
