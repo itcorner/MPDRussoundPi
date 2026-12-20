@@ -1,6 +1,11 @@
 # The phone app finds its Pi again
 
-Status: **open** (2026-12-19): implemented on both sides, the Pi in #236 and the app in MusicPi `19e9e3c` (with
+Status: **open** (2026-12-20): A6 passed in the 1.0.0 acceptance (2026-12-19); A4 was not tested (owner) and
+is in the [follow-ups](./general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100). Stays open until the
+owner has tried the app on a real Android phone (D4 of the [release plan](./general_open_release-1-0-0.md#open-decisions)),
+then closes with the app's 1.0.0; the "This Pi" mark is [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1).
+
+Earlier status (2026-12-19): implemented on both sides, the Pi in #236 and the app in MusicPi `19e9e3c` (with
 `4f8d445`: iOS remembers the Pi's IP addresses from the announcement); accepted on the iPhone (A1, A2, A3, A5, A7,
 A8); A4 and A6 follow on the rc.5 card, step 3 of the [1.0.0 release plan](./general_open_release-1-0-0.md). Covers the Pi (an installation
 ID in the announcement and the API) and the MusicPi phone app (finding the Pi again
@@ -12,7 +17,7 @@ A phone that was connected to a Pi once keeps finding it without help when the
 Pi's address changes:
 
 - a new DHCP lease, a replaced router or another network
-  ([network relocation](./general_open_network-relocation.md), S1 to S3);
+  ([network relocation](./general_done_network-relocation.md), S1 to S3);
 - Ethernet plugged in or pulled, Wi-Fi dropped, or both connected (S5);
 - the Pi renamed (`musicpi` → `wohnzimmer`).
 
@@ -169,7 +174,9 @@ details in the [release plan's log](./general_open_release-1-0-0.md#log)):
 | A5 | Passed. Back in under a second; the app then uses `musicpi.local`. |
 | A7 | Passed. The app never connected to the impostor. Follow-up: Settings → Change Pi marks it "This Pi" too. |
 | A8 | Passed. |
-| A4, A6 | On the rc.5 card (release plan, step 3). The Android phone: decision D4 there. |
+| A6 | Passed on 2026-12-19 on two freshly flashed cards, and again on 2026-12-20 with `1.0.0-rc.6`: the "reinstalled" question with the matching fingerprint, the app worked after confirming. |
+| A4 | Not tested (owner, 2026-12-19); in the [follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100). |
+| Android | A real Android phone: decision D4 of the release plan (the app release waits for it). |
 
 ## Open questions
 
@@ -180,14 +187,14 @@ details in the [release plan's log](./general_open_release-1-0-0.md#log)):
 2. ~~Which answer carries the ID.~~ `GET /api/rooms`.
 3. ~~Two Pis restored from the same backup.~~ The restore asks "Which Pi is
    this?" whenever the backup's ID differs from this Pi's
-   ([backup and restore](./general_open_backup-and-restore.md#the-restore-workflow)).
+   ([backup and restore](./general_done_backup-and-restore.md#the-restore-workflow)).
 4. **How long to wait** before searching, and how often to search again, to
    balance a quick return against the phone's battery.
 
 ## Related
 
-- [Backup and restore of an installation](./general_open_backup-and-restore.md)
-- [Moving the installation to another network](./general_open_network-relocation.md)
+- [Backup and restore of an installation](./general_done_backup-and-restore.md)
+- [Moving the installation to another network](./general_done_network-relocation.md)
 - [HTTPS for the web UI](../documentation/web-ui-https.md)
 - [Reliable `musicpi.local`](../documentation/mdns-hostname.md)
 - The MusicPi app (separate repository, not published yet): `Discovery.kt`,

@@ -208,5 +208,5 @@ in `~/.local/state/mpdrussoundpi/` was kept.
 Changing service behavior, configuration formats, deployment state handling or
 the playback agent API.
 
-Related: [guided first-time setup](./general_open_guided-first-time-setup.md)
+Related: [guided first-time setup](./general_done_guided-first-time-setup.md)
 (the config/state store in I2 is independent of this layout change).

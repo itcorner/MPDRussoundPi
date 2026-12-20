@@ -1,6 +1,12 @@
 # Analysis and implementation plan: guided first-time setup
 
-Status: **open, implemented for 1.0.0** (2026-12-01). The setup runs on its own page
+Status: **done** (2026-12-20): I7 passed in the 1.0.0 acceptance on freshly
+flashed cards with `1.0.0-rc.5` and `1.0.0-rc.6` ([release plan](./general_open_release-1-0-0.md), steps 3
+and 4), which also served as the G6 review (owner, 2026-12-20). I2, the I3
+remainder and the rest of I0 are in [recoverable configuration saves and a
+preview](./web_new_recoverable-config-saves-and-preview.md).
+
+Earlier status (2026-12-01): implemented for 1.0.0. The setup runs on its own page
 `/setup`: first install without configuration (I4), the guided steps with the first
 administrator password and the radio stations (I5), and the results with their age
 (I6) are implemented and passed two fresh-card pre-flights. What remains: the I7
@@ -752,8 +758,9 @@ after the current observation, and never convert unavailable checks into passes.
   (No sample seeding, D3; the installer's single-Pi layout.)
 - [x] Conditional-write compatibility: revision required immediately, no
   transition release (2026-11-20).
-- [ ] Approve the G1 persistence protocol after writer inventory/failure
-  reproductions. (Deferred with I2 by the owner, 2026-11-29.)
+- *Moved with I2 to [recoverable configuration saves](./web_new_recoverable-config-saves-and-preview.md)
+  (2026-12-19):* approve the G1 persistence protocol after writer
+  inventory/failure reproductions. (Deferred with I2 by the owner, 2026-11-29.)
 - [x] Set bounded diagnostic target/concurrency policy and whether native
   serial verification remains cached-only for the first release. (No probes:
   the results use the cached observations only, D10.)
@@ -763,8 +770,9 @@ after the current observation, and never convert unavailable checks into passes.
 - [x] Decide whether mDNS ships later (recommended); if included, approve
   advertisement ownership and proven network support before dependencies.
   (Later; the installer's mDNS name serves people, not the setup.)
-- [ ] Review G6 evidence and remaining hardware/access-control limitations
-  before calling guided setup complete. (With the 1.0.0 acceptance.)
+- [x] Review G6 evidence and remaining hardware/access-control limitations
+  before calling guided setup complete. (Reviewed through the I7 acceptance on
+  `1.0.0-rc.5` and `1.0.0-rc.6`, owner 2026-12-20.)
 
 ### Decisions versus implementation evidence
 
@@ -949,8 +957,8 @@ unchanged. No real playback or volume commands are needed for these checks.
 - [x] Six-hour completion verified against section 12.1; evidence recorded.
 - [x] API migration decision: revision required, no transition release.
 - [x] Remaining product decisions resolved in I0 (section 11 above; I2 deferred).
-- [ ] Writer/reader inventory and recovery protocol proven before I2 (deferred with I2).
-- [ ] Local implementation and disposable acceptance completed through I7 (I7 with the 1.0.0 acceptance).
+- *Moved with I2 (2026-12-19):* writer/reader inventory and recovery protocol proven before I2.
+- [x] Local implementation and disposable acceptance completed through I7 (I7 passed in the 1.0.0 acceptance, 2026-12-19/20).
 - [x] A separate reviewed Pi rollout is requested and approved (the fresh-card pre-flights, 2026-11-29/30).
 
 No timer, background implementation agent or automatic deployment is installed
@@ -964,7 +972,7 @@ Related: [safe configuration changes](./web_done_safe-configuration-changes.md),
 [guided diagnostics](./general_idea_guided-diagnostics.md),
 [deployment simplification](./general_done_simplify-deployment-configuration.md),
 [deployment status](./general_done_deployment-status-overview.md),
-[Wi-Fi bootstrap](./general_open_wifi-bootstrap.md) (a Pi without a network
+[Wi-Fi bootstrap](./general_done_wifi-bootstrap.md) (a Pi without a network
 cannot show this wizard) and
-[network relocation](./general_open_network-relocation.md) (the access boundary
+[network relocation](./general_done_network-relocation.md) (the access boundary
 and setup page after a move).

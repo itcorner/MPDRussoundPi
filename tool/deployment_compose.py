@@ -88,7 +88,7 @@ def with_https_layout(config: dict[str, Any], mount: dict[str, Any]) -> dict[str
     return result
 
 
-# The playback connection (installer A5, docs/plans/general_open_installer.md): the web service learns the
+# The playback connection (installer A5, docs/plans/general_done_installer.md): the web service learns the
 # one playback agent on the same Pi, reached through its TLS proxy, with the token and the proxy
 # certificate under the existing read-only secrets bind. Only from empty to exactly this shape.
 PLAYBACK_AGENTS = "RUSSOUND_PLAYBACK_AGENTS"
@@ -515,7 +515,7 @@ class ComposeDeployment:
         self.configuration_present = True
         if spec["gateway"] != "standalone":
             path = Path(spec["data_dir"]) / "config/russound_config.json"
-            # Guided setup (docs/plans/general_open_guided-first-time-setup.md, I4): without a
+            # Guided setup (docs/plans/general_done_guided-first-time-setup.md, I4): without a
             # configuration the web app opens the setup in the browser. Accepted as exactly that;
             # an existing file must be a valid configuration, as before.
             self.configuration_present = path.exists() or path.is_symlink()

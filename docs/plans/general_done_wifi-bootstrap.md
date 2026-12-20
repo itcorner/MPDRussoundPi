@@ -1,6 +1,16 @@
 # Wi-Fi bootstrap on the Raspberry Pi
 
-Status: **open, target 1.0.0** (2026-12-01; idea since 2026-11-21). Decided
+Status: **done** (2026-12-20): released in 1.0.0. The delivery test of the
+1.0.0 acceptance passed on 2026-12-19 ([release plan log](./general_open_release-1-0-0.md#log)): cable
+pulled, `musicpi-setup` within 2 s, the Pi joined the chosen network,
+`https://musicpi.local` worked there and radio played; with the cable plugged
+in no hotspot appeared. What it found: the web certificate did not get the
+new address during the short stay (renewal on a network change is in the
+[follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md#network-changes)),
+and plugging the cable in again interrupted the streams (accepted limit, see
+the [networks idea](./general_idea_networks-beyond-a-home-network.md)).
+
+Earlier status (2026-12-01; idea since 2026-11-21). Decided
 on 2026-12-01 (below): Comitup from the Debian package, an open setup hotspot,
 only while the Pi has no Ethernet connection. The spike on the spare test card
 passed on 2026-12-01 ([results](#spike-results-2026-12-01)); the installer step
@@ -15,7 +25,7 @@ marked *unverified* until tested on the target.
 Use case behind them: each Pi is prepared at home and delivered to a network
 whose Wi-Fi credentials are not known beforehand. It must get onto that network
 on site without a laptop, and keep working there
-([network relocation](./general_open_network-relocation.md)).
+([network relocation](./general_done_network-relocation.md)).
 
 1. **Comitup** ([candidate A](#a-comitup)) from the Debian package (`comitup`
    1.43-1 in Debian 13 trixie, *verified* on the test card). Not our own
@@ -138,7 +148,7 @@ different one, without a keyboard, monitor, Ethernet cable or SSH. Today the
 Pi's address, DNS and certificates all assume one fixed home network; moving
 or re-provisioning means console access. This idea covers only **getting the
 Pi online**. What else must change when the network changes is a separate idea:
-[network relocation](./general_open_network-relocation.md).
+[network relocation](./general_done_network-relocation.md).
 
 Use cases, in rough order of value:
 
@@ -166,7 +176,7 @@ Use cases, in rough order of value:
 - **Host-native, outside the web app and containers.** Configuring Wi-Fi needs
   host privileges (NetworkManager, D-Bus, radio). The web container must not
   get `NET_ADMIN` or the host D-Bus. The
-  [guided setup plan](./general_open_guided-first-time-setup.md) already
+  [guided setup plan](./general_done_guided-first-time-setup.md) already
   excludes host-network changes from the browser, and this feature is a
   *precondition* for that wizard being reachable at all.
 - **Deployed like everything else on the Pi:** an Ansible play with ownership
@@ -345,9 +355,9 @@ is ever used, plug in the Ethernet cable first and keep a verified backup.
 
 ## Relationship to other plans
 
-- [Network relocation](./general_open_network-relocation.md): getting online is
+- [Network relocation](./general_done_network-relocation.md): getting online is
   only the first half of moving to another network.
-- [Guided first-time setup](./general_open_guided-first-time-setup.md): a Pi
+- [Guided first-time setup](./general_done_guided-first-time-setup.md): a Pi
   without a network cannot show the setup wizard; this feature would come
   before it.
 - [Guided diagnostics](./general_idea_guided-diagnostics.md): offline and

@@ -5,7 +5,7 @@ in the plans that took it over: the web image check (first slice, below), the
 update installation ([user-triggered image updates](./general_done_user-triggered-image-updates.md)),
 Pi package checks, installation, automatic security updates, restart and shutdown
 ([Pi system updates](./general_done_pi-system-updates.md)) and the tooling and
-audio steps ([installer](./general_open_installer.md), A6). Two items were never
+audio steps ([installer](./general_done_installer.md), A6). Two items were never
 taken up and moved to the installer plan's follow-ups: restarting a single service
 without a reboot, and updates or restarts on other hosts (split layouts).
 

@@ -1,4 +1,4 @@
-"""The audio side of a Pi as one reviewed transaction (installer part 2, docs/plans/general_open_installer.md).
+"""The audio side of a Pi as one reviewed transaction (installer part 2, docs/plans/general_done_installer.md).
 
 Step A2a: the exact inventory of what an audio activation touches and a read-only snapshot
 of it. Step A2b: the backup of every existing managed path in one ``FileBackup`` (the audio

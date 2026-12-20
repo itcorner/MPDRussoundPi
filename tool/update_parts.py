@@ -1,4 +1,4 @@
-"""Which parts of an installation a release changes (installer A6a, docs/plans/general_open_installer.md).
+"""Which parts of an installation a release changes (installer A6a, docs/plans/general_done_installer.md).
 
 A part counts as changed only when its own files change between the installed commit
 and the target commit, so a release that touches only tests, documentation or other

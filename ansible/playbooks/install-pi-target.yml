@@ -1,5 +1,5 @@
 ---
-# Installer part 1, step 4 (docs/plans/general_open_installer.md, package P4): data
+# Installer part 1, step 4 (docs/plans/general_done_installer.md, package P4): data
 # directories, the web configuration, the protected Compose baseline and the read-only
 # first-install preflight. Run by tool/install_pi.py after install-pi.yml, the tooling
 # bootstrap, mDNS, HTTPS and the updater; only while the installer runs (its marker).

@@ -45,9 +45,9 @@ but without flashing and reinstalling. Uses:
 
 ## Related
 
-- [Backup and restore](./general_open_backup-and-restore.md): the opposite
+- [Backup and restore](./general_done_backup-and-restore.md): the opposite
   direction, and the safety copy.
-- [Guided first-time setup](./general_open_guided-first-time-setup.md): what
+- [Guided first-time setup](./general_done_guided-first-time-setup.md): what
   the Pi shows after the reset.
-- [Wi-Fi bootstrap](./general_open_wifi-bootstrap.md): the hotspot after the
+- [Wi-Fi bootstrap](./general_done_wifi-bootstrap.md): the hotspot after the
   Wi-Fi networks are removed.

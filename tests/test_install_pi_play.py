@@ -1,4 +1,4 @@
-"""Installer part 1, package P1: install-pi.yml (docs/plans/general_open_installer.md)."""
+"""Installer part 1, package P1: install-pi.yml (docs/plans/general_done_installer.md)."""
 
 from pathlib import Path
 import unittest

@@ -1,4 +1,4 @@
-"""Backup and restore through the web API (docs/plans/general_open_backup-and-restore.md)."""
+"""Backup and restore through the web API (docs/plans/general_done_backup-and-restore.md)."""
 
 from __future__ import annotations
 

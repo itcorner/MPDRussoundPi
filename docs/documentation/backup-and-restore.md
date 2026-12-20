@@ -2,7 +2,7 @@
 
 How to keep a copy of your installation and bring it back: onto a new SD card,
 onto a replacement Pi, or onto the same Pi after a change you want to undo.
-Background and decisions: [the plan](../plans/general_open_backup-and-restore.md).
+Background and decisions: [the plan](../plans/general_done_backup-and-restore.md).
 
 ## What a backup holds
 

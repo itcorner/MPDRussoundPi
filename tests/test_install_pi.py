@@ -1,4 +1,4 @@
-"""Installer package P4: tool/install_pi.py and install-pi-target.yml (docs/plans/general_open_installer.md)."""
+"""Installer package P4: tool/install_pi.py and install-pi-target.yml (docs/plans/general_done_installer.md)."""
 
 import json
 from pathlib import Path

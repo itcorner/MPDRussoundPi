@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Shut the Pi down from the Wi-Fi setup page, only while the setup hotspot is up.
 
-Managed by MPDRussoundPi; component=wifi-setup; schema=1 (docs/plans/general_open_wifi-bootstrap.md).
+Managed by MPDRussoundPi; component=wifi-setup; schema=1 (docs/plans/general_done_wifi-bootstrap.md).
 
 A Pi without a network and without a cable has no other way to be shut down than pulling its
 power (decided 2026-12-02). Comitup's own web server has fixed routes, so the button on the

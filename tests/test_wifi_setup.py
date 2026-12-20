@@ -1,4 +1,4 @@
-"""Wi-Fi setup hotspot (docs/plans/general_open_wifi-bootstrap.md): the play and its two scripts."""
+"""Wi-Fi setup hotspot (docs/plans/general_done_wifi-bootstrap.md): the play and its two scripts."""
 
 from pathlib import Path
 import os

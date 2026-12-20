@@ -31,7 +31,7 @@ merged) is resolved by #236 to #239.
 ## Rule for the release commit
 
 A Pi installed from a release candidate is never offered a later candidate
-([installer acceptance](general_open_installer.md#acceptance-for-100)), and
+([installer acceptance](general_done_installer.md#acceptance-for-100)), and
 Stable offers `1.0.0` only when it contains the installed build. So `v1.0.0`
 contains **the commit of the last accepted candidate**, with nothing after it
 that changes the images or the tooling: it is tagged on the merge commit of the
@@ -47,7 +47,7 @@ straight into the release.
 The reference Pi already runs it. No new tag needed.
 
 - [x] Backup and restore, B1 to B10
-      ([acceptance](general_open_backup-and-restore.md#acceptance)): B1, B4,
+      ([acceptance](general_done_backup-and-restore.md#acceptance)): B1, B4,
       B6, B7, B9 and B10 passed. B2 and B8 need a new card and moved to step 3;
       B3 and B5 too (a second Pi, a missing controller). One finding for rc.5:
       the admin frame in Safari (see step 2).
@@ -73,7 +73,7 @@ The reference Pi already runs it. No new tag needed.
       - the login sheet sat behind the keyboard in Safari: lifted above it
         (#247).
 - [x] Plans brought up to date with step 1: the acceptance results and status
-      lines of [backup and restore](general_open_backup-and-restore.md) and
+      lines of [backup and restore](general_done_backup-and-restore.md) and
       [the app finds its Pi](general_open_app-finds-its-pi.md).
 - [x] Tag `v1.0.0-rc.5` on `develop` (owner approves); images on Docker Hub.
       The release run shows no Node.js 20 warning (the installer's Node 24
@@ -90,9 +90,9 @@ backup each time.
 
 - [x] Installer: empty Raspberry Pi OS Lite card to a running system with
       HTTPS, controller over USB and audio on all outputs
-      ([installer](general_open_installer.md#acceptance-for-100)).
+      ([installer](general_done_installer.md#acceptance-for-100)).
 - [x] Guided setup, I7: rooms, inputs, playback mapping, first password,
-      stations, results ([guided setup](general_open_guided-first-time-setup.md)).
+      stations, results ([guided setup](general_done_guided-first-time-setup.md)).
 - [x] The rc.4 fixes: a guest is asked to log in before the setup shutdown
       once a password exists (#232), "Newer installed" for the web/gateway row
       (#233), audio readiness after the save (#234).
@@ -106,8 +106,8 @@ backup each time.
       the Pi has never seen (a phone hotspot will do), without a cable and
       without a laptop: the open hotspot `musicpi-setup` appears, the phone
       chooses the network, the Pi joins it, `https://musicpi.local` works and
-      radio plays ([Wi-Fi bootstrap](general_open_wifi-bootstrap.md),
-      [network relocation](general_open_network-relocation.md)). With a cable
+      radio plays ([Wi-Fi bootstrap](general_done_wifi-bootstrap.md),
+      [network relocation](general_done_network-relocation.md)). With a cable
       plugged in no hotspot appears; pulling the cable while music plays
       continues over Wi-Fi.
 - [x] Updates through the channels, as the installer acceptance describes: on
@@ -156,13 +156,18 @@ the owner's decision. Findings: see the log.
 - [ ] Check: a Pi on Stable with a candidate is offered `1.0.0` and installs
       it; the reference Pi on Development moves to Stable once `develop` has a
       commit after `v1.0.0`.
-      The first half passed on 2026-12-20 (card 3); the second half is open
-      until `main` is merged back into `develop` and a Pi on Development is
-      offered that build.
+      The first half passed on 2026-12-20 (card 3). On Development (after
+      #256 merged `main` back) card 3 says "Newer installed": no development
+      build after `v1.0.0` existed yet. The plan closings of step 7 touch code
+      comments and publish one; card 3 should be offered it.
 
 ### 6. Final app version
 
-After `v1.0.0`, because the app relies on its API.
+After `v1.0.0`, because the app relies on its API. **Waits for the owner's
+test on a real Android phone** (D4, 2026-12-20); until then `0.9.0-rc.4` stays
+the app's latest version. Prepared locally: version `1.0.0` (`versionCode` 5),
+the Android guide without "only release candidates", a README note on Android,
+and the release notes.
 
 - [ ] Version number per [D2](#open-decisions), `versionCode` raised, tag
       without a suffix, so GitHub does not mark it as a pre-release.
@@ -180,12 +185,12 @@ After `v1.0.0`, because the app relies on its API.
 
       | Open plan | Closes when | What is left goes to |
       |---|---|---|
-      | [Installer](general_open_installer.md) | Step 3 passed | [Follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md) (moved 2026-12-19) |
-      | [Guided first-time setup](general_open_guided-first-time-setup.md) | I7 in step 3 passed; G6 reviewed | [Recoverable configuration saves and a preview](web_new_recoverable-config-saves-and-preview.md) (I0 rest, I2, I3 rest; moved 2026-12-19) |
-      | [Wi-Fi bootstrap](general_open_wifi-bootstrap.md) | Delivery test in step 3 passed | What that test finds |
-      | [Network relocation](general_open_network-relocation.md) | D1 decided (2026-12-19) | A new `idea` plan for aspects 4 to 8 and per-interface routing |
-      | [Backup and restore](general_open_backup-and-restore.md) | B2, B3, B5, B8 in step 3 passed | [Automatic backups](general_new_automatic-backups.md) exists |
-      | [The app finds its Pi](general_open_app-finds-its-pi.md) | A4, A6 in step 3 passed; D4 decided | [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1); Android untested if D4 finds no phone |
+      | [Installer](general_done_installer.md) | **Closed 2026-12-20** | [Follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md) (moved 2026-12-19) |
+      | [Guided first-time setup](general_done_guided-first-time-setup.md) | **Closed 2026-12-20**; G6 reviewed through I7 (owner) | [Recoverable configuration saves and a preview](web_new_recoverable-config-saves-and-preview.md) (I0 rest, I2, I3 rest; moved 2026-12-19) |
+      | [Wi-Fi bootstrap](general_done_wifi-bootstrap.md) | **Closed 2026-12-20** | Certificate renewal on a network change: [follow-ups](general_new_follow-ups-after-1-0-0.md#network-changes) |
+      | [Network relocation](general_done_network-relocation.md) | **Closed 2026-12-20** | [Networks beyond a normal home network](general_idea_networks-beyond-a-home-network.md) (aspects 4 to 8, per-interface routing) |
+      | [Backup and restore](general_done_backup-and-restore.md) | **Closed 2026-12-20** | B3 and B8, not tested (owner): [follow-ups](general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100); [automatic backups](general_new_automatic-backups.md) exists |
+      | [The app finds its Pi](general_open_app-finds-its-pi.md) | The owner's test on a real Android phone (D4) | [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1) |
       | This plan | Step 6 done | Follow-ups after 1.0.0 |
 
       Already closed: [safe configuration changes](web_done_safe-configuration-changes.md)
@@ -201,9 +206,9 @@ After `v1.0.0`, because the app relies on its API.
 | # | Question | Recommendation |
 |---|---|---|
 | D1 | Network relocation: which of the undecided points belong in 1.0.0? Docker ranges against the new LAN (4), clock (5), operator and user access (6), special networks (7), interaction with the hotspot (8). The web certificate, the agent by name and the egress DNS resolver are implemented. | **Decided 2026-12-19 (owner): none.** 1.0.0 supports delivery to a normal home network (WPA2/WPA3-Personal, a range outside Docker's `172.17.0.0/16` and `172.18.0.0/16`, internet with NTP, mDNS allowed), as tested in step 3. Aspects 4 to 8 and per-interface routing (the cable finding of step 3) go into a new `idea` plan after 1.0.0. For 1.0.0 only documentation: the limits in the release notes (step 5) and, in the install guide, how the operator changes the Pi's address in its folder after a move. |
-| D2 | App version number of the final version: `0.9.0` as so far, or `1.0.0` together with the Pi? | Open. |
-| D3 | iPhone: only through Xcode (with a free Apple ID the app runs for 7 days, then has to be installed again), or TestFlight or the App Store (needs the paid Apple developer account)? | Open. Xcode is enough for the owner's own phones; for customers' iPhones it is not. |
-| D4 | Android has only run in the emulator, which cannot see the network's announcements. A real Android phone for rc.5 (discovery, finding the Pi again, app lock)? | Yes, if one can be borrowed; otherwise the final release names it as untested on real Android phones. |
+| D2 | App version number of the final version: `0.9.0` as so far, or `1.0.0` together with the Pi? | **Decided 2026-12-20 (owner): `1.0.0`.** |
+| D3 | iPhone: only through Xcode (with a free Apple ID the app runs for 7 days, then has to be installed again), or TestFlight or the App Store (needs the paid Apple developer account)? | **Decided 2026-12-20 (owner): Xcode only.** Enough for the owner's own phones; for customers' iPhones it is not. |
+| D4 | Android has only run in the emulator, which cannot see the network's announcements. A real Android phone for rc.5 (discovery, finding the Pi again, app lock)? | **Decided 2026-12-20 (owner): the app release waits until the owner has tried it on a real Android phone.** |
 
 ## Log
 
@@ -234,14 +239,17 @@ After `v1.0.0`, because the app relies on its API.
 | 2026-12-20 | 5, documentation | Install guide section 7: which networks work, and the Pi's new address after a move (#254). Owner decisions: a Pi on `0.9.1` is installed new; `v1.0.0` on the release PR's merge commit. |
 | 2026-12-20 | 5, release | Release PR #255 (`release/1.0.0` → `main`, merge commit `15488f5`; only documentation after `13c352f`). Its CI failed once on a timing race in a test of the system updates (a background thread wrote into the temporary folder while it was removed) and passed when re-run. `v1.0.0` tagged on `15488f5`, approved and published: web and ser2net `1.0.0`, `1.0` and `latest` (amd64 and arm64), revision `15488f5`. GitHub release `v1.0.0` with the notes of #255, marked Latest. |
 | 2026-12-20 | 5, check | Card 3 (Stable, `1.0.0-rc.6`) was offered `1.0.0` (`15488f5`) after "Check now" and installed it from the System page; controller, playback agent and all three outputs fine. |
+| 2026-12-20 | 5, check | After #256 (`main` merged back into `develop`), card 3 on Development: "Newer installed", nothing offered; the newest development build was still `dev-106ea60`. |
+| 2026-12-20 | 6, decisions | D2: the app becomes `1.0.0`; D3: iPhone through Xcode only; D4: the app release waits for the owner's test on a real Android phone. |
+| 2026-12-20 | 7 | Installer, guided first-time setup, Wi-Fi bootstrap, network relocation, and backup and restore renamed to `done`. New: [networks idea](general_idea_networks-beyond-a-home-network.md); B3 and B8 to the follow-ups. Open: the app finds its Pi, and this plan (both wait for the Android test). |
 
 ## Related
 
-- [Installer](general_open_installer.md)
-- [Guided first-time setup](general_open_guided-first-time-setup.md)
-- [Wi-Fi bootstrap](general_open_wifi-bootstrap.md)
-- [Moving the installation to another network](general_open_network-relocation.md)
-- [Backup and restore](general_open_backup-and-restore.md)
+- [Installer](general_done_installer.md)
+- [Guided first-time setup](general_done_guided-first-time-setup.md)
+- [Wi-Fi bootstrap](general_done_wifi-bootstrap.md)
+- [Moving the installation to another network](general_done_network-relocation.md)
+- [Backup and restore](general_done_backup-and-restore.md)
 - [The app finds its Pi again](general_open_app-finds-its-pi.md)
 - [Release channels](general_done_release-channels.md)
 - [Docker image release](../documentation/docker-image-release.md)

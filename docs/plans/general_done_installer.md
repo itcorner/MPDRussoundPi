@@ -1,6 +1,11 @@
 # Plan: installer for new installations (target 1.0.0)
 
-Status: **open** (2026-12-01): parts 1 to 3 are implemented and passed two pre-flight
+Status: **done** (2026-12-20): the [acceptance for 1.0.0](#acceptance-for-100) passed with
+`1.0.0-rc.5` and `1.0.0-rc.6` on freshly flashed cards ([release plan](./general_open_release-1-0-0.md),
+steps 3 and 4), and `v1.0.0` is released. What is left is in the
+[follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md).
+
+Earlier status (2026-12-01): parts 1 to 3 are implemented and passed two pre-flight
 installations on a freshly flashed card with `--channel dev` (2026-11-29 and
 2026-11-30); what remains is the [acceptance for 1.0.0](#acceptance-for-100) from a
 release candidate. Plan written 2026-11-28 (idea of the same day). The
@@ -115,7 +120,7 @@ reinstalls it.
   outputs) for the supported device class; the user can edit
   `~/.config/mpdrussoundpi/config.json` before activation. Configuring audio
   outputs in the browser is a later step, not part of 1.0.0.
-- **D5. Wi-Fi bootstrap stays separate** ([idea](general_open_wifi-bootstrap.md));
+- **D5. Wi-Fi bootstrap stays separate** ([idea](general_done_wifi-bootstrap.md));
   the guide uses the Imager's network settings.
 - **D6. First deploy with an empty web configuration once I4 exists.** Until
   then the installer writes a minimal configuration from inventory values
@@ -488,7 +493,7 @@ tab cannot approve. Mock-up (states, wording, layout):
 ## Part 3: guided setup
 
 The browser journey is planned in
-[guided first-time setup](general_open_guided-first-time-setup.md) (I0 to I7).
+[guided first-time setup](general_done_guided-first-time-setup.md) (I0 to I7).
 For 1.0.0 the required parts are **I4** (truthful first install with an absent
 configuration, which part 1 then uses, D6), **I5** (the setup journey for
 controllers, rooms and inputs, plus the playback mapping for the outputs part
@@ -519,8 +524,8 @@ On the spare card, from a freshly flashed image:
      commit) and the release is made from it, so `v1.0.0` contains the
      installed build: the System page offers `1.0.0` and it installs;
 - delivery to another network (the use case behind the
-  [Wi-Fi bootstrap](general_open_wifi-bootstrap.md) and
-  [network relocation](general_open_network-relocation.md), added 2026-12-01):
+  [Wi-Fi bootstrap](general_done_wifi-bootstrap.md) and
+  [network relocation](general_done_network-relocation.md), added 2026-12-01):
   with the cable unplugged and no known Wi-Fi in reach the open hotspot
   `musicpi-setup` appears, the phone opens our setup page (the list at the top),
   the Pi joins the chosen network, `https://musicpi.local` works there and radio
@@ -532,6 +537,17 @@ On the spare card, from a freshly flashed image:
 
 Intermediate releases (`0.10.x`) can ship parts as they are accepted; each
 keeps the reference Pi's update path intact.
+
+Result (2026-12-19 and 2026-12-20, [release plan log](./general_open_release-1-0-0.md#log)): passed on
+three freshly flashed cards with `1.0.0-rc.5` and `1.0.0-rc.6`: all 12 installer
+steps without failures in about 12 minutes, the guided setup (I7), radio on all
+three outputs, updates through the channels (a candidate on Stable is up to date,
+Development offers a newer build in its steps, Stable offers `1.0.0` and it
+installs), delivery to another network through `musicpi-setup`, and pulling the
+cable while music plays. **Accepted limit (D1 of the release plan):** plugging the
+cable in again while the streams run over Wi-Fi stops them for 30 to 45 s until
+the watchdog restarts them; per-interface routing is in the
+[networks idea](./general_idea_networks-beyond-a-home-network.md).
 
 ## Follow-ups (not required for 1.0.0)
 
@@ -549,7 +565,7 @@ Collected 2026-11-29; each is small and independent unless noted.
   2026-11-29: the target's own refusal reaches the System page).
 - *Moved to the [follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md), 2026-12-19:* progress lines for recovery and native operations.
 - ~~Web UI certificate follows the addresses~~ and ~~web to agent path by
-  name~~ (both done 2026-11-29): [network relocation idea](general_open_network-relocation.md)
+  name~~ (both done 2026-11-29): [network relocation idea](general_done_network-relocation.md)
   (aspects 9 and 2).
 - *Moved (follow-ups after 1.0.0):* Q4, the reference Pi's audio configuration.
 - *Moved (follow-ups after 1.0.0):* rollback of a committed audio deployment.

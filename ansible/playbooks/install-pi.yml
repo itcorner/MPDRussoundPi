@@ -1,5 +1,5 @@
 ---
-# Installer part 1, steps 1 and 2 (docs/plans/general_open_installer.md, package P1):
+# Installer part 1, steps 1 and 2 (docs/plans/general_done_installer.md, package P1):
 # check a freshly flashed Raspberry Pi OS Lite and install the fixed package list.
 #
 #   ansible-playbook -i <inventory> ansible/playbooks/install-pi.yml --limit <pi>

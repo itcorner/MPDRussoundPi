@@ -44,8 +44,8 @@ on**: network connection and address, Wi-Fi signal where applicable, CPU load,
 memory, temperature and similar health facts. On a Pi that streams audio over
 Wi-Fi these are often the first things to check when playback misbehaves, and
 they are the facts the planned
-[network relocation](./general_open_network-relocation.md) and
-[Wi-Fi bootstrap](./general_open_wifi-bootstrap.md) work needs to explain.
+[network relocation](./general_done_network-relocation.md) and
+[Wi-Fi bootstrap](./general_done_wifi-bootstrap.md) work needs to explain.
 
 ## Components and information
 
@@ -359,9 +359,9 @@ component overview.
   host/container/service observations without exposing secrets. Report any
   unavailable hardware or untested layout rather than claiming full coverage.
 
-Related ideas and plans: [network relocation](./general_open_network-relocation.md)
+Related ideas and plans: [network relocation](./general_done_network-relocation.md)
 (needs address, DNS and clock facts from the same collectors),
-[Wi-Fi bootstrap](./general_open_wifi-bootstrap.md),
+[Wi-Fi bootstrap](./general_done_wifi-bootstrap.md),
 [agent containerization](./mpd_new_agent-containerization.md)
 and [user-triggered image updates](./general_done_user-triggered-image-updates.md).
 This overview is read-only and does not authorize or implement updates.

@@ -604,7 +604,7 @@ socket mounted at `/run/mpdrussoundpi-updater/updater.sock`,
   accepted the request, `409` with its reason when it refused (busy, no pending
   review, wrong or expired confirmation), `503` when it is not installed or does
   not answer. Each action is written to the audit log.
-- **Guided update** (installer A6, [plan](../docs/plans/general_open_installer.md)):
+- **Guided update** (installer A6, [plan](../docs/plans/general_done_installer.md)):
   the status also has `kind` `tooling`, `tooling_restore`, `audio` or
   `audio_restore` for those steps, `step_text` (the current step while running
   or restoring), `tooling` (`installed` commit and `restore_to`, the kept
@@ -986,7 +986,7 @@ a string name, and a boolean `enabled`. New source ids can be enabled during set
 
 ### Backup and restore
 
-[Backup and restore](../docs/plans/general_open_backup-and-restore.md). A backup
+[Backup and restore](../docs/plans/general_done_backup-and-restore.md). A backup
 file (`.musicpi-backup`) is a zip archive with `manifest.json` (format, version,
 time, the Pi's name, the installation ID and each member's size and SHA-256),
 `config.json` (the saved configuration with its `schema_version`),
