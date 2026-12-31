@@ -62,4 +62,4 @@ That needs a decision, not an assumption.
 ## Related
 
 - [Backup and restore of an installation](./general_done_backup-and-restore.md)
-- [The phone app finds its Pi again](./general_open_app-finds-its-pi.md)
+- [The phone app finds its Pi again](./general_done_app-finds-its-pi.md)

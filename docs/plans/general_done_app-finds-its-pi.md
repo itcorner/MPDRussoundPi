@@ -1,13 +1,17 @@
 # The phone app finds its Pi again
 
-Status: **open** (2026-12-20): A6 passed in the 1.0.0 acceptance (2026-12-19); A4 was not tested (owner) and
+Status: **done** (2026-12-31): accepted on the iPhone and on a real Android phone (2026-12-23), released with
+MusicPi `1.0.0`. A4 is in the [follow-ups](./general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100);
+the "This Pi" mark is [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1).
+
+Earlier status (2026-12-20): A6 passed in the 1.0.0 acceptance (2026-12-19); A4 was not tested (owner) and
 is in the [follow-ups](./general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100). Stays open until the
-owner has tried the app on a real Android phone (D4 of the [release plan](./general_open_release-1-0-0.md#open-decisions)),
+owner has tried the app on a real Android phone (D4 of the [release plan](./general_done_release-1-0-0.md#open-decisions)),
 then closes with the app's 1.0.0; the "This Pi" mark is [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1).
 
 Earlier status (2026-12-19): implemented on both sides, the Pi in #236 and the app in MusicPi `19e9e3c` (with
 `4f8d445`: iOS remembers the Pi's IP addresses from the announcement); accepted on the iPhone (A1, A2, A3, A5, A7,
-A8); A4 and A6 follow on the rc.5 card, step 3 of the [1.0.0 release plan](./general_open_release-1-0-0.md). Covers the Pi (an installation
+A8); A4 and A6 follow on the rc.5 card, step 3 of the [1.0.0 release plan](./general_done_release-1-0-0.md). Covers the Pi (an installation
 ID in the announcement and the API) and the MusicPi phone app (finding the Pi again
 after its address changed).
 
@@ -144,7 +148,7 @@ What the app does:
       [web-ui-https.md](../documentation/web-ui-https.md).
 - [x] App: save the ID, prefer the name, keep the CA per Pi (MusicPi `19e9e3c`).
 - [x] App: search again and switch; the "reinstalled" question (MusicPi `19e9e3c`, `4f8d445`).
-- [ ] Acceptance (below), then rename this plan to `done`.
+- [x] Acceptance (below), then rename this plan to `done`.
 
 ## Acceptance
 
@@ -164,7 +168,7 @@ host", 2026-12-08); the iOS simulator can.
 | A8 | A second Pi on the same network | stays with its own Pi; the settings list both |
 
 Results on the iPhone, 2026-12-19 (app `0.9.0-rc.4` from `main`, reference Pi;
-details in the [release plan's log](./general_open_release-1-0-0.md#log)):
+details in the [release plan's log](./general_done_release-1-0-0.md#log)):
 
 | # | Result |
 |---|---|
@@ -176,7 +180,7 @@ details in the [release plan's log](./general_open_release-1-0-0.md#log)):
 | A8 | Passed. |
 | A6 | Passed on 2026-12-19 on two freshly flashed cards, and again on 2026-12-20 with `1.0.0-rc.6`: the "reinstalled" question with the matching fingerprint, the app worked after confirming. |
 | A4 | Not tested (owner, 2026-12-19); in the [follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100). |
-| Android | A real Android phone: decision D4 of the release plan (the app release waits for it). |
+| Android | Passed on 2026-12-23 against the first installation for a customer: the app worked; the reconnect screen flashed for a moment when the app started, fixed in MusicPi `1.0.0-rc.5` (see the release plan's log). |
 
 ## Open questions
 

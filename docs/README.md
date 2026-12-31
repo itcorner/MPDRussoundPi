@@ -53,6 +53,7 @@ When the status changes, rename the file with `git mv` and update the links to i
 
 | Plan | Status |
 |---|---|
+| [Release 1.0.0 of the Pi software and the first final app version](./plans/general_done_release-1-0-0.md) | Done 2026-12-31: MPDRussoundPi `v1.0.0` (2026-12-20) and MusicPi `1.0.0` (2026-12-31); the steps, acceptances and decisions of the release |
 | [Installer for new installations](./plans/general_done_installer.md) | Done 2026-12-20: one command for a new Pi, accepted with `1.0.0-rc.5` and `1.0.0-rc.6` on freshly flashed cards; released in 1.0.0 |
 | [Schema version for persisted application data](./plans/general_done_persisted-data-schema-version.md) | Done 2026-12-01: version field, image label, updater refusal and read-only newer data; the cross-version rehearsal passed on the spare Pi |
 | [Release channels: stable and development](./plans/general_done_release-channels.md) | Done 2026-11-29: release publication, channel selection on the System page, releases `v0.9.0` and `v0.9.1`; the channel acceptance moved to the 1.0.0 acceptance |
@@ -78,7 +79,7 @@ When the status changes, rename the file with `git mv` and update the links to i
 | [Guided first-time setup](./plans/general_done_guided-first-time-setup.md) | Done 2026-12-20: `/setup` with the first admin password, radio stations and results; I7 accepted in the 1.0.0 acceptance; I2 and the I3 remainder in the recoverable saves plan |
 | [Wi-Fi bootstrap on the Raspberry Pi](./plans/general_done_wifi-bootstrap.md) | Done 2026-12-20: Comitup, open hotspot `<host>-setup` only without Ethernet; the delivery test passed in the 1.0.0 acceptance |
 | [Moving the installation to another network](./plans/general_done_network-relocation.md) | Done 2026-12-20: web certificate, agent by name and egress DNS follow the network; 1.0.0 supports normal home networks (D1); the rest in the networks idea |
-| [The phone app finds its Pi again](./plans/general_open_app-finds-its-pi.md) | Open (2026-12-08): the installation ID (kept by the updater, not the CA) is in the announcement and the API; the app's search-again is in progress |
+| [The phone app finds its Pi again](./plans/general_done_app-finds-its-pi.md) | Done 2026-12-31: the installation ID in the announcement and the API; the app finds its Pi again, accepted on iPhone and Android, released with MusicPi 1.0.0 |
 | [Backup and restore of an installation](./plans/general_done_backup-and-restore.md) | Done 2026-12-20: backup by hand, restore in the setup and on an installed Pi, with a safety copy; B3 and B8 not tested, in the follow-ups |
 | [Automatic backups](./plans/general_new_automatic-backups.md) | Planned after 1.0.0 (2026-12-08): snapshots on the Pi after each configuration change; a copy off the Pi (proposed: the phone app) not decided |
 | [Follow-ups after 1.0.0](./plans/general_new_follow-ups-after-1-0-0.md) | Planned after 1.0.0 (2026-12-19): small independent items from the 1.0.0 plans (updates and recovery, installer and images, the journal) |

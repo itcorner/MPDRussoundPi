@@ -1,7 +1,7 @@
 # Analysis and implementation plan: guided first-time setup
 
 Status: **done** (2026-12-20): I7 passed in the 1.0.0 acceptance on freshly
-flashed cards with `1.0.0-rc.5` and `1.0.0-rc.6` ([release plan](./general_open_release-1-0-0.md), steps 3
+flashed cards with `1.0.0-rc.5` and `1.0.0-rc.6` ([release plan](./general_done_release-1-0-0.md), steps 3
 and 4), which also served as the G6 review (owner, 2026-12-20). I2, the I3
 remainder and the rest of I0 are in [recoverable configuration saves and a
 preview](./web_new_recoverable-config-saves-and-preview.md).

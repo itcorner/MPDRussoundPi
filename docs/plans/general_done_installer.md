@@ -1,7 +1,7 @@
 # Plan: installer for new installations (target 1.0.0)
 
 Status: **done** (2026-12-20): the [acceptance for 1.0.0](#acceptance-for-100) passed with
-`1.0.0-rc.5` and `1.0.0-rc.6` on freshly flashed cards ([release plan](./general_open_release-1-0-0.md),
+`1.0.0-rc.5` and `1.0.0-rc.6` on freshly flashed cards ([release plan](./general_done_release-1-0-0.md),
 steps 3 and 4), and `v1.0.0` is released. What is left is in the
 [follow-ups after 1.0.0](./general_new_follow-ups-after-1-0-0.md).
 
@@ -538,7 +538,7 @@ On the spare card, from a freshly flashed image:
 Intermediate releases (`0.10.x`) can ship parts as they are accepted; each
 keeps the reference Pi's update path intact.
 
-Result (2026-12-19 and 2026-12-20, [release plan log](./general_open_release-1-0-0.md#log)): passed on
+Result (2026-12-19 and 2026-12-20, [release plan log](./general_done_release-1-0-0.md#log)): passed on
 three freshly flashed cards with `1.0.0-rc.5` and `1.0.0-rc.6`: all 12 installer
 steps without failures in about 12 minutes, the guided setup (I7), radio on all
 three outputs, updates through the channels (a candidate on Stable is up to date,
@@ -575,7 +575,7 @@ Collected 2026-11-29; each is small and independent unless noted.
   and updates or restarts on other hosts (split layouts).
 - Station logos from URLs: stays an [idea](general_idea_url-station-logos.md).
 - *Moved (follow-ups after 1.0.0):* native arm64 check after publishing.
-  Node 24 is checked in the rc.5 release run ([release plan, step 2](general_open_release-1-0-0.md#2-release-candidate-rc5)).
+  Node 24 is checked in the rc.5 release run ([release plan, step 2](general_done_release-1-0-0.md#2-release-candidate-rc5)).
 - *Moved (follow-ups after 1.0.0):* automatic reboot test on a new card.
 - *Moved:* guided setup I2 and the I3 remainder, to
   [recoverable configuration saves and a preview](web_new_recoverable-config-saves-and-preview.md).
