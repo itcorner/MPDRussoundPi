@@ -7,7 +7,7 @@ Status: **done** (2026-12-20): B2 and B5 passed on freshly flashed cards in the
 Earlier status (2026-12-19): implemented (#236, #237, #239), accepted on the
 installed reference Pi (B1, B4, B6, B7, B9, B10); the tests that need a new card
 or a second Pi (B2, B3, B5, B8) follow on the rc.5 card, step 3 of the
-[1.0.0 release plan](./general_open_release-1-0-0.md). The points marked
+[1.0.0 release plan](./general_done_release-1-0-0.md). The points marked
 *decided* were decided by the owner. Target (*decided*): making a backup by hand, the restore in the
 first-time setup and the restore on an installed Pi, all before
 `v1.0.0-rc.5`, with one safety copy before each restore on an installed Pi.
@@ -39,7 +39,7 @@ and the identity apps know it by. No SSH, no controller, no files edited by hand
 | Data | Where (Pi defaults) | In the backup? |
 |---|---|---|
 | Web configuration: controllers, zones, sources, shortcuts | web data, `config/russound_config.json` | **yes** |
-| Installation ID ([the app finds its Pi](./general_open_app-finds-its-pi.md)) | web data, file to be decided there | **yes**: it is the identity |
+| Installation ID ([the app finds its Pi](./general_done_app-finds-its-pi.md)) | web data, file to be decided there | **yes**: it is the identity |
 | Zone state (power, source, volume) | web data, `data/russound_state.json` | **no** (*decided*): the controller holds the real state, and old values could switch rooms on |
 | Radio stations: the agent's favorites and each output's chosen station | audio user's home, `.config/mpdrussoundpi/config.json` and `.local/state/mpdrussoundpi/playback.json` (*to verify* which file holds what) | **yes**, through the agent (see design) |
 | Administrator password | scrypt hash, `/run/secrets/russound-admin.scrypt` or the override next to the state | **no**: chosen again in the restore (below) |
@@ -130,7 +130,7 @@ through the same validation and the same save as a hand-made configuration.
      treat it as the same Pi;
    - "Keep this Pi separate": keep its own ID, so two Pis never share one. This
      answers open question 3 of
-     [the app finds its Pi](./general_open_app-finds-its-pi.md#open-questions).
+     [the app finds its Pi](./general_done_app-finds-its-pi.md#open-questions).
 4. **Check before saving.** The step "Review and save" with everything filled
    in. "Back" walks through the normal steps, all filled in from the backup,
    to change something first. That matters most for the Connection step: new
@@ -269,7 +269,7 @@ step. It is noted here as a possible extension, not planned.
 | B10 | Restore a backup of another Pi onto the installed reference Pi, "keep this Pi separate" | configuration restored, installation ID unchanged |
 
 Results on the reference Pi, 2026-12-19 (development build `8a00dc5`; details
-in the [release plan's log](./general_open_release-1-0-0.md#log)):
+in the [release plan's log](./general_done_release-1-0-0.md#log)):
 
 | # | Result |
 |---|---|
@@ -291,7 +291,7 @@ in the [release plan's log](./general_open_release-1-0-0.md#log)):
 
 - [Automatic backups](./general_new_automatic-backups.md): snapshots and copies
   off the Pi, after 1.0.0.
-- [The phone app finds its Pi again](./general_open_app-finds-its-pi.md): the
+- [The phone app finds its Pi again](./general_done_app-finds-its-pi.md): the
   installation ID this plan backs up.
 - [Guided first-time setup](./general_done_guided-first-time-setup.md): where the
   restore starts.

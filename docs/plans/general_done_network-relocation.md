@@ -1,7 +1,7 @@
 # Idea: moving the installation to another network
 
 Status: **done** (2026-12-20): 1.0.0 supports delivery to a normal home network
-(decision D1 of the [release plan](./general_open_release-1-0-0.md#open-decisions), owner 2026-12-19). The
+(decision D1 of the [release plan](./general_done_release-1-0-0.md#open-decisions), owner 2026-12-19). The
 undecided aspects 4 to 8 and per-interface routing moved to the
 [networks idea](./general_idea_networks-beyond-a-home-network.md); the supported
 networks and the operator's address change are in the

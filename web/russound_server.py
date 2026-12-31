@@ -172,7 +172,7 @@ def _connection_socket_options(tcp_user_timeout_seconds: int) -> list[tuple[int,
 
 # Host facts from the updater (installer plan, H1): same cadence and staleness as the agent poll.
 UPDATER_HOST_POLL_SECONDS = 10.0
-# The installation ID (docs/plans/general_open_app-finds-its-pi.md) changes only with a restore, which
+# The installation ID (docs/plans/general_done_app-finds-its-pi.md) changes only with a restore, which
 # updates the cache itself; the poll only catches up after the updater was unreachable.
 RESTORE_TOKEN_HEADER = "X-Restore-Token"
 RESTORE_IDENTITY_HEADER = "X-Restore-Identity"

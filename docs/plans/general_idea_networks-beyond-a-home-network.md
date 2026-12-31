@@ -2,7 +2,7 @@
 
 Status: **idea, not scheduled** (2026-12-20): after 1.0.0. 1.0.0 supports
 delivery to a normal home network (decision D1 of the
-[release plan](./general_open_release-1-0-0.md#open-decisions), owner
+[release plan](./general_done_release-1-0-0.md#open-decisions), owner
 2026-12-19): Wi-Fi with WPA2- or WPA3-Personal, addresses outside Docker's
 `172.17.0.0/16` and `172.18.0.0/16`, Internet with NTP, mDNS allowed. The
 [install guide](../documentation/install-new-pi.md#which-networks-work) states

@@ -169,7 +169,7 @@ once by the updater service and kept across updates, address changes and a
 restore that replaces this installation. It is `null` where no updater service
 runs or before its first answer. It is not secret and proves nothing by itself;
 apps use it to find the same Pi again and still verify its certificate
-([the app finds its Pi](../docs/plans/general_open_app-finds-its-pi.md)).
+([the app finds its Pi](../docs/plans/general_done_app-finds-its-pi.md)).
 
 Only visible zones and enabled inputs are listed; advanced sound values,
 zone addresses and the raw configuration are not part of this snapshot.

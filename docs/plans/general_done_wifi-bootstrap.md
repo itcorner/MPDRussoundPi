@@ -1,7 +1,7 @@
 # Wi-Fi bootstrap on the Raspberry Pi
 
 Status: **done** (2026-12-20): released in 1.0.0. The delivery test of the
-1.0.0 acceptance passed on 2026-12-19 ([release plan log](./general_open_release-1-0-0.md#log)): cable
+1.0.0 acceptance passed on 2026-12-19 ([release plan log](./general_done_release-1-0-0.md#log)): cable
 pulled, `musicpi-setup` within 2 s, the Pi joined the chosen network,
 `https://musicpi.local` worked there and radio played; with the cable plugged
 in no hotspot appeared. What it found: the web certificate did not get the

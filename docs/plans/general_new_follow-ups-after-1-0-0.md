@@ -5,7 +5,7 @@ finishes, collected so that those plans can close. None is scheduled; each can
 be picked up on its own, and an item that grows gets its own plan.
 
 Collected from the [installer](./general_done_installer.md#follow-ups-not-required-for-100),
-[release 1.0.0](./general_open_release-1-0-0.md),
+[release 1.0.0](./general_done_release-1-0-0.md),
 [update status and restarts](./general_done_update-status-and-restarts.md) and
 [Pi system updates](./general_done_pi-system-updates.md), and, when they
 closed on 2026-12-20, [backup and restore](./general_done_backup-and-restore.md),
@@ -67,14 +67,14 @@ the [Wi-Fi bootstrap](./general_done_wifi-bootstrap.md) and
 
 Not run in the 1.0.0 acceptance (owner, 2026-12-19); the
 [backup and restore plan](./general_done_backup-and-restore.md#acceptance) and the
-[app plan](./general_open_app-finds-its-pi.md) have the expected results.
+[app plan](./general_done_app-finds-its-pi.md) have the expected results.
 
 - [ ] **B3:** restore a backup as an "additional Pi" while the old Pi still
   runs: both work, with different IDs, and each phone stays with its own Pi.
 - [ ] **B8:** power cut during the save of a restore on a new card: after the
   restart the setup opens again, and the restore started again completes.
 - [ ] **A4:** the Pi renamed and redeployed: the app finds it again as the same
-  Pi ([the app finds its Pi](./general_open_app-finds-its-pi.md)).
+  Pi ([the app finds its Pi](./general_done_app-finds-its-pi.md)).
 
 ## Elsewhere
 

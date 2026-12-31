@@ -1,6 +1,6 @@
 """The installation ID: which installation this is, for apps that look for it again.
 
-See docs/plans/general_open_app-finds-its-pi.md. 128 random bits as 32 lowercase hex
+See docs/plans/general_done_app-finds-its-pi.md. 128 random bits as 32 lowercase hex
 characters, created once and kept in the updater's state directory next to the
 chosen channel. It is not secret: it identifies, it does not prove anything. Trust
 stays with the web CA, whose key never leaves the Pi. A restore from a backup may set

@@ -1,6 +1,11 @@
 # Release 1.0.0 of the Pi software and the first final app version
 
-Status: **open** (2026-12-13). Tracks the way from the current state to `v1.0.0`
+Status: **done** (2026-12-31): `v1.0.0` of the Pi software released on
+2026-12-20, MusicPi `1.0.0` on 2026-12-31; every plan with target 1.0.0 is
+`done`, its leftovers are in the
+[follow-ups after 1.0.0](general_new_follow-ups-after-1-0-0.md).
+
+Earlier status: **open** (2026-12-13). Tracks the way from the current state to `v1.0.0`
 of MPDRussoundPi and the first version of the
 [MusicPi](https://github.com/itcorner/MusicPi) app that is not a release
 candidate. The work itself is in the plans linked below; this page holds the
@@ -52,7 +57,7 @@ The reference Pi already runs it. No new tag needed.
       B3 and B5 too (a second Pi, a missing controller). One finding for rc.5:
       the admin frame in Safari (see step 2).
 - [x] The app finds its Pi again, A1 to A8, on the iPhone
-      ([acceptance](general_open_app-finds-its-pi.md#acceptance)): A1, A2, A3,
+      ([acceptance](general_done_app-finds-its-pi.md#acceptance)): A1, A2, A3,
       A5, A7 and A8 passed. A4 (renamed and redeployed) and A6 (follows from
       B2) moved to step 3.
 - [x] The app on the iPhone: what came since rc.2 (demo, title bar, About and
@@ -74,7 +79,7 @@ The reference Pi already runs it. No new tag needed.
         (#247).
 - [x] Plans brought up to date with step 1: the acceptance results and status
       lines of [backup and restore](general_done_backup-and-restore.md) and
-      [the app finds its Pi](general_open_app-finds-its-pi.md).
+      [the app finds its Pi](general_done_app-finds-its-pi.md).
 - [x] Tag `v1.0.0-rc.5` on `develop` (owner approves); images on Docker Hub.
       The release run shows no Node.js 20 warning (the installer's Node 24
       follow-up). Tagged on `54be207` (2026-12-19).
@@ -153,33 +158,34 @@ the owner's decision. Findings: see the log.
       the [release procedure](../documentation/docker-image-release.md#procedure)
       describes. It contains `13c352f`; everything after it on `develop` changes
       only documentation, which is not part of the images.
-- [ ] Check: a Pi on Stable with a candidate is offered `1.0.0` and installs
+- [x] Check: a Pi on Stable with a candidate is offered `1.0.0` and installs
       it; the reference Pi on Development moves to Stable once `develop` has a
       commit after `v1.0.0`.
       The first half passed on 2026-12-20 (card 3). On Development (after
       #256 merged `main` back) card 3 says "Newer installed": no development
       build after `v1.0.0` existed yet. The plan closings of step 7 touch code
-      comments and publish one; card 3 should be offered it.
+      comments and publish one; card 3 should be offered it. It was
+      (`dev-2df788b`, 2026-12-20) and installed it: passed.
 
 ### 6. Final app version
 
-After `v1.0.0`, because the app relies on its API. **Waits for the owner's
-test on a real Android phone** (D4, 2026-12-20); until then `0.9.0-rc.4` stays
-the app's latest version. Prepared locally: version `1.0.0` (`versionCode` 5),
-the Android guide without "only release candidates", a README note on Android,
-and the release notes.
+After `v1.0.0`, because the app relies on its API, and after the owner's test
+on a real Android phone (D4). That test found one thing: the reconnect screen
+flashed for a moment when the app started. Fixed in MusicPi `1.0.0-rc.5`,
+which worked well on Android; then `1.0.0`.
 
-- [ ] Version number per [D2](#open-decisions), `versionCode` raised, tag
-      without a suffix, so GitHub does not mark it as a pre-release.
-- [ ] Release notes on the GitHub release.
-- [ ] The app's [Android guide](https://github.com/itcorner/MusicPi/blob/main/docs/install-android.md):
+- [x] Version number per [D2](#open-decisions), `versionCode` raised, tag
+      without a suffix, so GitHub does not mark it as a pre-release:
+      `v1.0.0` (`versionCode` 6, MusicPi `651098a`), marked Latest.
+- [x] Release notes on the GitHub release.
+- [x] The app's [Android guide](https://github.com/itcorner/MusicPi/blob/main/docs/install-android.md):
       "so far there are only release candidates" replaced; Obtainium without
       "Include prereleases" now finds the release.
-- [ ] iPhone per [D3](#open-decisions).
+- [x] iPhone per [D3](#open-decisions).
 
 ### 7. After the release
 
-- [ ] **No plan stays `open`** (owner, 2026-12-19). Each one is renamed to
+- [x] **No plan stays `open`** (owner, 2026-12-19). Each one is renamed to
       `done` (`git mv`, status line, links); what is left of it goes into a
       `new` or `idea` plan first. `new` and `idea` plans stay as they are.
 
@@ -190,8 +196,8 @@ and the release notes.
       | [Wi-Fi bootstrap](general_done_wifi-bootstrap.md) | **Closed 2026-12-20** | Certificate renewal on a network change: [follow-ups](general_new_follow-ups-after-1-0-0.md#network-changes) |
       | [Network relocation](general_done_network-relocation.md) | **Closed 2026-12-20** | [Networks beyond a normal home network](general_idea_networks-beyond-a-home-network.md) (aspects 4 to 8, per-interface routing) |
       | [Backup and restore](general_done_backup-and-restore.md) | **Closed 2026-12-20** | B3 and B8, not tested (owner): [follow-ups](general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100); [automatic backups](general_new_automatic-backups.md) exists |
-      | [The app finds its Pi](general_open_app-finds-its-pi.md) | The owner's test on a real Android phone (D4) | [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1) |
-      | This plan | Step 6 done | Follow-ups after 1.0.0 |
+      | [The app finds its Pi](general_done_app-finds-its-pi.md) | **Closed 2026-12-31**, after the owner's test on a real Android phone (D4) | A4: [follow-ups](general_new_follow-ups-after-1-0-0.md#tests-not-done-for-100); [MusicPi #1](https://github.com/itcorner/MusicPi/issues/1) |
+      | This plan | **Closed 2026-12-31** with step 6 | Follow-ups after 1.0.0 |
 
       Already closed: [safe configuration changes](web_done_safe-configuration-changes.md)
       (2026-12-19). The open checkboxes of done plans were resolved the same
@@ -208,7 +214,7 @@ and the release notes.
 | D1 | Network relocation: which of the undecided points belong in 1.0.0? Docker ranges against the new LAN (4), clock (5), operator and user access (6), special networks (7), interaction with the hotspot (8). The web certificate, the agent by name and the egress DNS resolver are implemented. | **Decided 2026-12-19 (owner): none.** 1.0.0 supports delivery to a normal home network (WPA2/WPA3-Personal, a range outside Docker's `172.17.0.0/16` and `172.18.0.0/16`, internet with NTP, mDNS allowed), as tested in step 3. Aspects 4 to 8 and per-interface routing (the cable finding of step 3) go into a new `idea` plan after 1.0.0. For 1.0.0 only documentation: the limits in the release notes (step 5) and, in the install guide, how the operator changes the Pi's address in its folder after a move. |
 | D2 | App version number of the final version: `0.9.0` as so far, or `1.0.0` together with the Pi? | **Decided 2026-12-20 (owner): `1.0.0`.** |
 | D3 | iPhone: only through Xcode (with a free Apple ID the app runs for 7 days, then has to be installed again), or TestFlight or the App Store (needs the paid Apple developer account)? | **Decided 2026-12-20 (owner): Xcode only.** Enough for the owner's own phones; for customers' iPhones it is not. |
-| D4 | Android has only run in the emulator, which cannot see the network's announcements. A real Android phone for rc.5 (discovery, finding the Pi again, app lock)? | **Decided 2026-12-20 (owner): the app release waits until the owner has tried it on a real Android phone.** |
+| D4 | Android has only run in the emulator, which cannot see the network's announcements. A real Android phone for rc.5 (discovery, finding the Pi again, app lock)? | **Decided 2026-12-20 (owner): the app release waits until the owner has tried it on a real Android phone.** Done 2026-12-23, see the log. |
 
 ## Log
 
@@ -241,7 +247,11 @@ and the release notes.
 | 2026-12-20 | 5, check | Card 3 (Stable, `1.0.0-rc.6`) was offered `1.0.0` (`15488f5`) after "Check now" and installed it from the System page; controller, playback agent and all three outputs fine. |
 | 2026-12-20 | 5, check | After #256 (`main` merged back into `develop`), card 3 on Development: "Newer installed", nothing offered; the newest development build was still `dev-106ea60`. |
 | 2026-12-20 | 6, decisions | D2: the app becomes `1.0.0`; D3: iPhone through Xcode only; D4: the app release waits for the owner's test on a real Android phone. |
+| 2026-12-20 | 5, check | `develop` after #258: card 3 on Development was offered `dev-2df788b` and installed it from the System page (tooling and web app). |
 | 2026-12-20 | 7 | Installer, guided first-time setup, Wi-Fi bootstrap, network relocation, and backup and restore renamed to `done`. New: [networks idea](general_idea_networks-beyond-a-home-network.md); B3 and B8 to the follow-ups. Open: the app finds its Pi, and this plan (both wait for the Android test). |
+| 2026-12-23 | 6, Android | The first installation for a customer, with `1.0.0` and the installer, went through without problems. The app (`1.0.0`, prepared) on a real Android phone worked against it, except that the reconnect screen often flashed for a moment when the app started: the first request failed and the next one answered right away, and the screen showed at once. |
+| 2026-12-24 | 6, rc.5 | MusicPi `v1.0.0-rc.5` (`9928997`, pre-release): the reconnect screen shows only after half a second without an answer (a second while the app is still checking) and then stays until the Pi answers. Reported working well on Android. |
+| 2026-12-31 | 6, 7 | MusicPi `v1.0.0` (`651098a`, `versionCode` 6) published, marked Latest, with the release notes. This plan and the app plan renamed to `done`. |
 
 ## Related
 
@@ -250,6 +260,6 @@ and the release notes.
 - [Wi-Fi bootstrap](general_done_wifi-bootstrap.md)
 - [Moving the installation to another network](general_done_network-relocation.md)
 - [Backup and restore](general_done_backup-and-restore.md)
-- [The app finds its Pi again](general_open_app-finds-its-pi.md)
+- [The app finds its Pi again](general_done_app-finds-its-pi.md)
 - [Release channels](general_done_release-channels.md)
 - [Docker image release](../documentation/docker-image-release.md)
